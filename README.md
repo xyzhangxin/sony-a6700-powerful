@@ -1,6 +1,6 @@
 # Powerful6700
 
-简体中文 · [English](应用/README.en.md) · [Español](应用/README.es.md)
+简体中文 · [English](README.en.md) · [Español](README.es.md)
 
 Sony A6700 固件与 USB 维护协议的个人研究项目。
 
