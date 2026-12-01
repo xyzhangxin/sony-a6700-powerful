@@ -7,8 +7,12 @@ from design import label,button,panel,row,column,Symbol,FEATURES,ACCENT,AMBER,li
 
 
 class OperationConfirmation(QDialog):
-    def __init__(self,parent,action,features,physical,skipped=0):
+    def __init__(self,parent,action,features,physical,skipped=0,*,migration=None):
         super().__init__(parent,Qt.WindowType.Dialog|Qt.WindowType.FramelessWindowHint)
+        if migration:
+            features = [row for row in parent.state['features']
+                        if row['id'] in migration['install_features']]
+            skipped = 0
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         updating=action=='unlock' and any(f.get('update_available') for f in features)
         self.setWindowTitle('确认解锁或更新功能' if updating else '确认解锁功能' if action=='unlock' else '确认关闭功能')
@@ -23,25 +27,27 @@ class OperationConfirmation(QDialog):
         head=row(body,12);head.addWidget(Symbol('sliders' if action=='unlock' else 'layers',36,ACCENT,True));titles=column(head,5,1)
         titles.addWidget(label('确认解锁或更新所选功能' if updating else '确认解锁所选功能' if action=='unlock' else '确认关闭所选功能','heading'))
         titles.addWidget(label('本次仅影响下列功能，其他项目保持现状。','muted'))
-        verb='解锁或更新' if updating else '解锁' if action=='unlock' else '关闭'
+        verb='重装' if migration else '解锁或更新' if updating else '解锁' if action=='unlock' else '关闭'
         _,listing=panel(body,'tint',16,10)
         count=label(f'将{verb} {len(features)} 项');count.setStyleSheet('font-size:21px;font-weight:700;');listing.addWidget(count)
         for feature in features:
             name,_,kind=FEATURES.get(feature['id'],(feature['name'],'','layers'))
             r=row(listing,10);r.addWidget(Symbol(kind,17));r.addWidget(label(name+(' · 更新' if feature.get('update_available') else '')));r.addStretch()
         if skipped:listing.addWidget(label(f'另有 {skipped} 项已符合目标，将自动跳过。','small'))
+        if migration:
+            body.addWidget(label(migration['message'], 'amber'))
         if physical:
             body.addWidget(label('将修改相机内部功能字段。执行前会再次检查；请保持供电和 USB 连接，等待写入及独立回读结果。','muted'))
         else:
             body.addWidget(label('当前为演示模式，不会连接或修改真实相机。','muted'))
         if action=='close':
             body.addWidget(label('将先恢复相关机身默认设置并独立回读，再关闭固件功能；设置结果不明时不会继续写固件。','muted'))
-        if any(f['id']=='fl23' for f in features):
+        if not migration and any(f['id']=='fl23' for f in features):
             body.addWidget(label('关闭 FL2／FL3 会完整卸载其专属支持，保留其他已解锁功能。完成后务必断电重启，再检查创意外观菜单。' if action=='close' else 'FL2／FL3 与其他功能依次执行、分别核验；若中途失败，已完成的部分不会自动全部撤回，请先检查结果。','muted'))
-        if any(f['id']=='creative_look_names' for f in features):
+        if not migration and any(f['id']=='creative_look_names' for f in features):
             body.addWidget(label('中文名称可独立关闭；未选择关闭的 FL2／FL3 保持。' if action=='close' else '中文名称覆盖主列表及编号 1～6；未选择的 FL2／FL3 保持当前状态。','muted'))
-        if any(f['id']=='custom_shutter_sound' for f in features):
-            body.addWidget(label('关闭自定义快门声会恢复 23 扇区菜单并清理 /setting/csnd；基础「电子快门声音」保留（除非一并勾选关闭）。' if action=='close' else '解锁自定义快门声会自动启用「电子快门声音」，写入 23 扇区菜单与十槽底座；断电取出电池至少 10 秒后装回，保持 USB 断开开机静置约 90 秒后再检查或连接。','muted'))
+        if not migration and any(f['id']=='custom_shutter_sound' for f in features):
+            body.addWidget(label('关闭会清除全部 10 个自定义声音槽及其设置。重新安装后，需要重新导入音频。基础「电子快门声音」可单独保留。' if action=='close' else '解锁自定义快门声会自动启用「电子快门声音」，写入 23 扇区菜单与十槽底座；断电取出电池至少 10 秒后装回，保持 USB 断开开机，待「电子快门声」显示槽位后再检查或连接。','muted'))
         line(body)
         buttons=row(body,10);buttons.addStretch()
         self.cancel_button=button(buttons,'返回调整',self.reject,'secondary')

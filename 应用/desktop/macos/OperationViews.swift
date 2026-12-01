@@ -63,6 +63,11 @@ struct OperationSuccessView: View {
     private var result: OperationResult? { model.state?.result }
     private var guide: Aftercare? { result?.aftercare }
     private var title: String {
+        if result?.reinstalled == true {
+            return result?.audio_cleared == true
+                ? "旧版已关闭，本版安装及回读通过。声音槽已清空，请重启后重新导入音频。"
+                : "旧版已关闭，本版安装及回读通过。请重启后检查功能。"
+        }
         if result?.status == "settings-prepared" { return (physical ? "" : "模拟") + "固件已关闭，设置已恢复" }
         if result?.status == "no-op" {
             return model.state?.action == "close" ? "所选功能固件已关闭" : "已经是目标状态"
@@ -172,7 +177,7 @@ struct OperationSuccessView: View {
         if !physical { return "合成数据演示已完成；真实相机没有被访问或修改。" }
         if result?.status == "settings-prepared" { return "固件此前已关闭，本次仅恢复机身设置并回读确认。菜单仍需完全断电重启后才会更新。" }
         if model.state?.action == "recover_custom_sound" {
-            return "已无损清除开机保护锁标记（原有 10 槽音频完整保留），并通过独立回读。请完全断电重启并静置约 90 秒后检查。"
+            return "已无损清除开机保护锁标记（原有 10 槽音频完整保留），并通过独立回读。请完全断电重启，待「电子快门声」显示槽位后检查。"
         }
         if model.state?.action == "close" {
             return result?.status == "no-op"
@@ -414,7 +419,7 @@ struct FailureFeedbackView: View {
             PageTitle(title: "上传本次异常日志", subtitle: "把这次操作的诊断报告发送给项目维护者。")
             VStack(alignment: .leading, spacing: 7) {
                 Label("随报告发送", systemImage: "doc.text").font(.system(size: 12, weight: .semibold))
-                Text("应用与系统版本、所选功能、连接和写入步骤及耗时、错误码和校验项编号。诊断附件包含已有的校验分类、回读和退出结果。")
+                Text("报告包含应用与系统版本、USB 模式与产品型号、驱动类别、错误编号和校验结果。诊断附件还包含本次功能包的脱敏子事务结果、写入计划和最近的请求及回包状态。")
                 Text("报告保留 30 天。请勿在说明中填写密码、序列号或其他私人信息。报告不包含固件、照片、备份或机内原始日志。")
                     .foregroundColor(UI.muted)
             }.font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)

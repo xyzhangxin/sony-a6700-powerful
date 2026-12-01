@@ -46,7 +46,7 @@ long fl23_commit_words(long pid,const struct word *words,u32 count,struct outcom
     r->phase=2;
     for(u32 i=0;i<count;i++) {
 #ifdef FL23_COMMIT_EXPIRED
-        if(FL23_COMMIT_EXPIRED()){r->error=-110;r->failed_index=i;goto rollback;}
+        if(FL23_COMMIT_EXPIRED()){r->error=-110;r->failed_index=i;if(!i)return 2;goto rollback;}
 #endif
         long rc=poke(pid,words[i].address,words[i].after,r);u64 value=0;
         long pr=peek(pid,words[i].address,&value,r);

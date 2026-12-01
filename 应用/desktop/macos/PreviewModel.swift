@@ -30,11 +30,19 @@ struct PreparationRow: Decodable, Identifiable {
 struct FeatureRow: Decodable, Identifiable {
     let id: String; let name: String; let state: String; let selected: Bool?
     let unlock_notice: String?
+    let observed_carrier_revision: Int?
+    let carrier_revision_label: String?
+    let inspection_note: String?
     let update_available: Bool?
+    let selectable_actions: [String]?
     let close_notice: String?
     let requires: [String]?
     let available: Bool?; let unavailable_reason: String?
     var isAvailable: Bool { available != false }
+    func canSelect(_ action: String) -> Bool {
+        if let selectable_actions { return selectable_actions.contains(action) }
+        return isAvailable && (action == "unlock" ? state != "enabled" || update_available == true : state != "disabled")
+    }
 }
 struct BackupRow: Decodable, Identifiable {
     let id: String; let name: String; let created_at: String; let size: Int
@@ -47,6 +55,8 @@ struct InspectSummary: Decodable {
     let features: [FeatureRow]
 }
 struct OperationResult: Decodable {
+    let reinstalled: Bool?
+    let audio_cleared: Bool?
     let status: String; let title: String; let detail: String; let success: Bool; let error: String
     let backup_path: String?; let backup_sha256: String?; let backup_id: String?
     let aftercare: Aftercare?; let cleanup_warning: String?
@@ -96,7 +106,16 @@ struct CameraDisconnectResult: Decodable {
     let cleanup_warning: String?
 }
 
+struct ReinstallationPlan: Decodable {
+    let confirmation: String
+    let message: String
+    let clears_audio: Bool
+    let install_features: [String]
+}
 struct Snapshot: Decodable {
+    let reinstallation: ReinstallationPlan?
+    let reinstallation_updates: [String: ReinstallationPlan?]?
+
     let usage: UsageState?
     let automatic_failure_feedback: Bool?
     let operation_id: String?

@@ -15,6 +15,16 @@ SOURCE = ROOT / "src/a6700_unlock/native/custom_sound_import.c"
 DESTINATION = ROOT / "src/a6700_unlock/data/custom-sound"
 
 
+def compile_binding_observer(source, binary, clang, linker):
+    with tempfile.TemporaryDirectory() as temporary:
+        obj = Path(temporary)/'probe.o'
+        subprocess.run([clang,'-target','aarch64-none-elf','-O2','-mgeneral-regs-only',
+            '-mstrict-align','-fPIC','-ffreestanding','-fno-builtin','-fno-stack-protector',
+            '-c',str(source/'probe.c'),'-o',str(obj)],check=True)
+        subprocess.run([linker,'-shared','-Bsymbolic','-z','defs','-z','noexecstack',
+            '--build-id=none','-o',str(binary),str(obj)],check=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clang", default=shutil.which("clang"))
@@ -37,13 +47,7 @@ def main() -> None:
         binary = args.output/'probe.elf'
         if binary.exists():
             raise SystemExit('Refusing to overwrite observer rebuild')
-        with tempfile.TemporaryDirectory() as temporary:
-            obj = Path(temporary)/'probe.o'
-            subprocess.run([args.clang,'-target','aarch64-none-elf','-O2','-mgeneral-regs-only',
-                '-mstrict-align','-fPIC','-ffreestanding','-fno-builtin','-fno-stack-protector',
-                '-c',str(source/'probe.c'),'-o',str(obj)],check=True)
-            subprocess.run([args.linker,'-shared','-Bsymbolic','-z','defs','-z','noexecstack',
-                '--build-id=none','-o',str(binary),str(obj)],check=True)
+        compile_binding_observer(source, binary, args.clang, args.linker)
         if hashlib.sha256(binary.read_bytes()).hexdigest() != manifest['files']['probe.elf']:
             raise SystemExit('Observer rebuild differs from verified payload')
         print('Binding observer rebuilt identically')

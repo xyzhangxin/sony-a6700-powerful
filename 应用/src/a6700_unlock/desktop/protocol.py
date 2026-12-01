@@ -20,9 +20,10 @@ _COMMAND_FIELDS = {
     "upload_failure_feedback": {"operation_id", "description", "email", "confirmed"},
     "environment": set(), "reset": {"scenario"}, "acknowledge": {"value"},
     "prepare": set(), "confirm": {"id", "value"}, "confirm_preparation": {"value"},
-    "restart_preparation": set(), "select_feature": {"id", "value"}, "select": {"mode"},
-    "acknowledge_check": set(), "inspect": set(), "unlock": set(), "close": set(),
-    "backup": set(), "restore": {"backup_id"}, "update_fl23": set(), "update_ftp": set(),
+    "restart_preparation": set(), "select_feature": {"id", "value", "selection_action"},
+    "select": {"mode", "selection_action"},
+    "acknowledge_check": set(), "inspect": set(), "unlock": {"reinstall_confirmation"}, "close": set(),
+    "backup": set(), "restore": {"backup_id"}, "update_fl23": {"reinstall_confirmation", "feature_id"}, "update_ftp": set(),
     "recover_custom_sound": set(),
     "takeover": {"confirmation", "confirmed"}, "cancel": set(), "disconnect": set(),
     "reconnect": set(), "home": set(), "shutdown": set(),
@@ -99,6 +100,13 @@ def decode_request(raw):
     request_id = request.get("request_id")
     if request_id is not None and (not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id)):
         raise ValueError("请求关联 ID 无效。")
+    if command == 'update_fl23' and request.get('feature_id', 'fl23') not in ('fl23', 'creative_look_names', 'custom_shutter_sound'):
+        raise ValueError('未知常驻功能。')
+    confirmation = request.get('reinstall_confirmation')
+    if request.get('selection_action') not in (None, 'unlock', 'close'):
+        raise ValueError('未知功能操作方式。')
+    if confirmation is not None and (not isinstance(confirmation, str) or not re.fullmatch(r"[a-f0-9]{64}", confirmation)):
+        raise ValueError("重装确认无效。")
     return request
 
 

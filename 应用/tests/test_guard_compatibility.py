@@ -97,8 +97,8 @@ class GuardCompatibilityTests(unittest.TestCase):
         with patch.object(device_profile, "_guard_compatibility_data", None):
             profile = load_device_profile(load_catalog())
             records = device_profile.guard_compatibility_overlay(profile)
-        self.assertEqual(sorted(records), [9, 12, 67, 90, 133])
-        self.assertEqual([len(records[i]) for i in sorted(records)], [1, 1, 1, 1, 15])
+        self.assertEqual(sorted(records), [9, 12, 29, 67, 90, 133])
+        self.assertEqual([len(records[i]) for i in sorted(records)], [1, 1, 1, 1, 1, 15])
         for index in records:
             self.assertEqual(profile.entries[index]["role"], "guard")
             self.assertEqual(profile.masks(writable_only=True)[index], bytes(64))

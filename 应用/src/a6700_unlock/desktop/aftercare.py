@@ -8,14 +8,11 @@ from __future__ import annotations
 from ..operation_workflow import build_evidence, build_workflow
 
 
-FL23_STARTUP_NOTICE = ('每次取出电池并重新装入后，开机需等待约 40 秒，'
-                       '待 FL2／FL3 自动加载后再使用。刚开机时未显示这两项，请先等待加载。')
-
-CUSTOM_SOUND_STARTUP_CHECK = ('开机后保持 USB 断开，先静置约 90 秒，再到相机的「声音选项」检查'
-                              '「电子快门声」及槽位。')
-CUSTOM_SOUND_STARTUP_NOTICE = ('包含自定义快门声时，每次取出电池并重新装入后，请保持 USB 断开、'
-                               '开机静置约 90 秒，待 FL2／FL3 与声音加载器全部就绪后再检查菜单或连接快门声市场；'
-                               '切勿在未等待约 90 秒时提前插线。')
+FL23_STARTUP_NOTICE = '开机约 15 秒后查看创意外观。出现 FL2 和 FL3 即可试拍。'
+NAMES_STARTUP_NOTICE = '开机后查看创意外观。出现中文名称即可继续。'
+CUSTOM_SOUND_STARTUP_CHECK = '开机后保持 USB 断开，到「设置 → 声音选项 → 电子快门声」查看。出现「默认」和槽位 1–10 后即可试听或连接快门声市场。'
+FL23_CUSTOM_SOUND_STARTUP_NOTICE = '同时启用 FL2／FL3 时，可在开机约 15 秒时首次检查。' + CUSTOM_SOUND_STARTUP_CHECK
+CUSTOM_SOUND_STARTUP_NOTICE = CUSTOM_SOUND_STARTUP_CHECK
 AUDIO_IMPORT_RESTART_NOTICE = (
     '全部声音写入完成后，关闭此窗口，在快门声市场点击「断开相机」。'
     '确认断开后正常关机，等存储指示灯熄灭，再拔 USB、取出电池并断开外接供电。'
@@ -23,7 +20,7 @@ AUDIO_IMPORT_RESTART_NOTICE = (
 )
 CUSTOM_SOUND_RECOVERY_NOTICE = (
     '请先断开相机 USB 与外接供电、取出电池至少 10 秒后装回再开机；' + CUSTOM_SOUND_STARTUP_CHECK
-    + '若完整等待约 90 秒后菜单仍不可用且确需重建加载环境，可在「功能管理」切换到「关闭」，仅勾选「自定义快门声」。'
+    + '若完整等待后菜单仍不可用且确需重建加载环境，可在「功能管理」切换到「关闭」，仅勾选「自定义快门声」。'
     '关闭会清除 `/setting/csnd` 下全部 10 槽音频与自定义快门声设置，完成后可重新解锁。'
 )
 
@@ -34,7 +31,7 @@ MENU_CHECKS = {
         unlock='主列表出现独立 FL2、FL3；图标、预览、说明、拍摄保存和回放正常。',
         close='断电重启后不再出现 FL2、FL3，原有外观仍可使用；未关闭的中文名称保持。',
         close_note='完整卸载后立即按步骤断电重启，先不要继续选择RAM中尚未退出的新增外观。其他未选功能保持原状；本操作不是整机恢复出厂。',
-        note='名称由“创意外观中文名称”选项独立控制。开机后等待约 40 秒加载，再检查图标、说明和拍摄。',
+        note='名称由“创意外观中文名称”选项独立控制。已启用原生加速，开机后等待约 15 秒加载，再检查图标、说明和拍摄。',
         unlock_notice=FL23_STARTUP_NOTICE),
     'creative_look_names': dict(
         path='MENU → 曝光/颜色 → 色调 → 创意外观（含编号 1～6）',
@@ -65,9 +62,9 @@ MENU_CHECKS = {
         close_note='若菜单停在已移除的选项、无法上下切换或高亮异常，用触摸选回“开”或“关”。'),
     'custom_shutter_sound': dict(
         path='MENU → 设置 → 声音选项 → 音频信号 ／ 电子快门声（含“默认”及槽位 1–10）',
-        unlock='取出电池并断开外接供电至少 10 秒后装回，保持 USB 断开开机静置约 90 秒加载完成，音频菜单显示“默认”与槽位 1–10；随后可在快门声市场导入并试听 WAV。',
+        unlock=CUSTOM_SOUND_STARTUP_CHECK,
         close='自定义快门声菜单 UI 已恢复并清除 `/setting/csnd` 下全部音频和设置文件；基础“电子快门声音”按你的选择保留或关闭。',
-        note='请先确保“电子快门声音”为开、静音模式为关；断电拔电池 10 秒冷启动后保持 USB 断开，静置约 90 秒再检查菜单或连接快门声市场。',
+        note='将静音模式设为关，选择电子快门和已有声音的槽位，拍一张核对实际声音。',
         unlock_notice=CUSTOM_SOUND_STARTUP_NOTICE,
         close_note='若同时关闭所有常驻功能（FL2／FL3、中文名称、自定义快门声），请断电重启使 RAM 中旧状态完全退出。'),
 }
@@ -89,12 +86,18 @@ def build_aftercare(action, report, selected, simulation):
         return None
     if action == 'recover_custom_sound':
         menu = MENU_CHECKS['custom_shutter_sound']
+        fl23_active = any(
+            isinstance(row, dict) and row.get('id') == 'fl23' and row.get('state') == 'enabled'
+            for row in (report.get('final_features') or (report.get('plan') or {}).get('features') or ())
+        )
+        wait_s = 15 if fl23_active else 0
+        notice = FL23_CUSTOM_SOUND_STARTUP_NOTICE if fl23_active else CUSTOM_SOUND_STARTUP_NOTICE
         outcome = '已升级常驻并无损清锁 · 回读通过' if report.get('package_updated') else '已无损清锁（10 槽音频完整保留） · 回读通过'
         checks = [dict(
             id='custom_shutter_sound',
             name='自定义快门声（保留原 10 槽音频）',
             path=menu['path'],
-            expected='取出电池并断开供电至少 10 秒后装回，保持 USB 断开开机静置约 90 秒；原有 10 槽音频完整保留，音频菜单显示“默认”与槽位 1–10 且可连接快门声市场。',
+            expected='检查原有槽位名称，选择一个已导入的声音试拍。',
             note=menu['note'],
             outcome=outcome,
         )]
@@ -104,10 +107,13 @@ def build_aftercare(action, report, selected, simulation):
             restart_required=True,
             steps=steps,
             features=checks,
-            startup_notice=CUSTOM_SOUND_STARTUP_NOTICE,
-            workflow=build_workflow(action, steps, checks, {'custom_shutter_sound'}, True, wait_seconds=90),
+            startup_notice=notice,
+            workflow=build_workflow(action, steps, checks, {'custom_shutter_sound'}, True, wait_seconds=wait_s),
             evidence=build_evidence(action, report, checks, True),
         )
+    reinstalled = set((report.get('reinstallation') or {}).get('install_features', []))
+    if reinstalled:
+        selected = sorted(set(selected or []) | reinstalled)
     target = 'enabled' if action == 'unlock' else 'disabled'
     before = {row['id']: row for row in report.get('plan', {}).get('features', [])}
     final = {row['id']: row for row in report.get('final_features', [])}
@@ -121,8 +127,8 @@ def build_aftercare(action, report, selected, simulation):
         if menu is None:
             continue
         updating=action=='unlock' and before.get(identifier,{}).get('update_available',False)
-        unchanged = report['status'] == 'no-op' or (before.get(identifier, {}).get('state') == target and not updating)
-        verb = '更新' if updating else '解锁' if action == 'unlock' else '关闭'
+        unchanged = report['status'] == 'no-op' or (identifier not in reinstalled and before.get(identifier, {}).get('state') == target and not updating)
+        verb = '重装' if identifier in reinstalled else '更新' if updating else '解锁' if action == 'unlock' else '关闭'
         row = final.get(identifier, before.get(identifier, {}))
         if not unchanged:
             changed_ids.add(identifier)
@@ -137,17 +143,19 @@ def build_aftercare(action, report, selected, simulation):
         if isinstance(row, dict) and row.get('state') == 'enabled'
     }
     resident_changed = changed_ids & {'fl23', 'creative_look_names', 'custom_shutter_sound'}
+    has_fl23_after = 'fl23' in enabled_after
     needs_custom_sound_wait = (
         action == 'unlock'
         and ('custom_shutter_sound' in changed_ids or (bool(resident_changed) and 'custom_shutter_sound' in enabled_after))
     )
     steps = [dict(step) for step in RESTART_STEPS]
-    startup_notice = (
-        CUSTOM_SOUND_STARTUP_NOTICE if needs_custom_sound_wait
-        else FL23_STARTUP_NOTICE if action == 'unlock' and resident_changed
-        else None
-    )
-    wait_seconds = 90 if needs_custom_sound_wait else 40
+    if needs_custom_sound_wait:
+        startup_notice = FL23_CUSTOM_SOUND_STARTUP_NOTICE if has_fl23_after else CUSTOM_SOUND_STARTUP_NOTICE
+    elif action == 'unlock' and resident_changed:
+        startup_notice = FL23_STARTUP_NOTICE if has_fl23_after else NAMES_STARTUP_NOTICE
+    else:
+        startup_notice = None
+    wait_seconds = 15 if has_fl23_after else 0
     restart_required = report['status'] != 'no-op'
     return dict(simulation=simulation, restart_required=restart_required,
                 steps=steps, features=checks, startup_notice=startup_notice,

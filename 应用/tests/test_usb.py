@@ -69,6 +69,11 @@ class UsbTests(unittest.TestCase):
         observe_patch=patch.object(legacy,'normal_mode_observed',return_value=False)
         self.observe=observe_patch.start()
         self.addCleanup(observe_patch.stop)
+        # Transport tests provide synthetic endpoints and authentication. Keep
+        # Windows driver discovery/elevation equally isolated from real USB.
+        driver_patch=patch('a6700_unlock.windows_driver.prepare',return_value=None)
+        driver_patch.start()
+        self.addCleanup(driver_patch.stop)
         self.profile=load_device_profile(load_catalog())
 
     def test_sequence_exhaustion_fails_before_any_usb_transfer(self):
@@ -140,7 +145,7 @@ class UsbTests(unittest.TestCase):
     def test_mac_auth_refreshes_context_after_capture_and_identity_transition(self):
         initial = SimpleNamespace(idProduct=0x0e76)
         service = SimpleNamespace(idProduct=0x0336)
-        target = SimpleNamespace(interface=SimpleNamespace(bInterfaceClass=0xff))
+        target = SimpleNamespace(product_id=0x0336, interface=SimpleNamespace(bInterfaceClass=0xff))
         with patch.object(self.legacy.sys, 'platform', 'darwin'), \
              patch.object(self.legacy, 'get_libusb_backend') as contexts, \
              patch.object(self.legacy, 'choose_initial_device', return_value=initial), \
@@ -152,10 +157,59 @@ class UsbTests(unittest.TestCase):
         self.assertEqual(len(contexts.call_args_list), 2)
         self.assertTrue(all(c.kwargs == {'fresh': True} for c in contexts.call_args_list))
 
+    def test_windows_waits_for_service_interface_without_reauthenticating_msc(self):
+        initial = SimpleNamespace(idProduct=0x0e76)
+        pending, ready = SimpleNamespace(idProduct=0x0336), SimpleNamespace(idProduct=0x0336)
+        initial_target = Mock()
+        service_target = SimpleNamespace(product_id=0x0336, interface=SimpleNamespace(bInterfaceClass=0xff))
+        with patch.object(self.legacy.sys, 'platform', 'win32'), \
+             patch.object(self.legacy, 'get_libusb_backend') as contexts, \
+             patch.object(self.legacy, 'choose_initial_device', return_value=initial), \
+             patch.object(self.legacy, 'wait_for_service_device', side_effect=[pending, ready]), \
+             patch.object(self.legacy, 'open_target', side_effect=[initial_target, NotImplementedError(), service_target]), \
+             patch.object(self.legacy, 'authenticate_target') as auth, \
+             patch.object(self.legacy, 'close_target'), \
+             patch.object(self.legacy.usb.util, 'dispose_resources') as dispose, \
+             patch.object(self.legacy.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
+            target, _ = self.legacy.run_authentication(None, 0x0336, 1, False)
+        self.assertIs(target, service_target)
+        self.assertEqual([call.args[0] for call in auth.call_args_list], [initial_target, service_target])
+        dispose.assert_called_once_with(pending)
+        self.assertEqual(contexts.call_count, 3)
+
+    def test_service_interface_wait_is_bounded_and_preserves_failure(self):
+        device = SimpleNamespace(idProduct=0x0336)
+        error = NotImplementedError('driver not ready')
+        with patch.object(self.legacy.sys, 'platform', 'win32'), \
+             patch.object(self.legacy, 'get_libusb_backend'), \
+             patch.object(self.legacy, 'wait_for_service_device', return_value=device), \
+             patch.object(self.legacy, 'open_target', side_effect=error) as opening, \
+             patch.object(self.legacy.usb.util, 'dispose_resources'), \
+             patch.object(self.legacy.time, 'monotonic', side_effect=[0, 0.1, 2]):
+            with self.assertRaises(NotImplementedError) as raised:
+                self.legacy.open_service_target(0x0e76, 0x0336, 1)
+        self.assertIs(raised.exception, error)
+        self.assertIn('退出尚未确认', error.cleanup_warning)
+        opening.assert_called_once()
+
+    def test_service_interface_wait_does_not_retry_access_denied_or_other_platforms(self):
+        for platform, error in [('win32', self.legacy.USBError('denied', error_code=-3)),
+                                ('darwin', NotImplementedError('unsupported'))]:
+            with self.subTest(platform=platform), patch.object(self.legacy.sys, 'platform', platform), \
+                 patch.object(self.legacy, 'get_libusb_backend'), \
+                 patch.object(self.legacy, 'wait_for_service_device', return_value=Mock()), \
+                 patch.object(self.legacy, 'open_target', side_effect=error) as opening, \
+                 patch.object(self.legacy.usb.util, 'dispose_resources'), \
+                 patch.object(self.legacy.time, 'sleep') as sleep:
+                with self.assertRaises(type(error)):
+                    self.legacy.open_service_target(0x0e76, 0x0336, 1)
+            opening.assert_called_once()
+            sleep.assert_not_called()
+
     def test_mac_auth_retries_initial_discovery_with_fresh_context(self):
         initial = SimpleNamespace(idProduct=0x0e76)
         service = SimpleNamespace(idProduct=0x0336)
-        target = SimpleNamespace(interface=SimpleNamespace(bInterfaceClass=0xff))
+        target = SimpleNamespace(product_id=0x0336, interface=SimpleNamespace(bInterfaceClass=0xff))
         with patch.object(self.legacy.sys, 'platform', 'darwin'), \
              patch.object(self.legacy, 'get_libusb_backend') as contexts, \
              patch.object(self.legacy, 'choose_initial_device',
@@ -298,6 +352,16 @@ class UsbTests(unittest.TestCase):
         self.assertIsNone(auth.call_args.args[0])
         self.assertEqual(auth.call_args.args[2], 45.0)
 
+    def test_macos_missing_camera_uses_passive_inventory_only_for_discovery_failure(self):
+        for pids, hint in (([0x0ec2], '数据传输'), ([0x0641], '电脑遥控'),
+                           ([0x0e76, 0x0e76], '多台'), ([0x9999], '唯一')):
+            with self.subTest(pids=pids), patch('sys.platform', 'darwin'), \
+                 patch.object(self.legacy, 'reset_libusb_backend'), \
+                 patch.object(self.legacy, 'observed_sony_product_ids', return_value=pids), \
+                 patch('a6700_unlock.usb.backend.capture_macos', side_effect=DeviceError('need exactly one Sony MSC camera')):
+                with self.assertRaisesRegex(DeviceError, hint):
+                    UsbBackend(self.profile).prepare_access()
+
     def test_audio_identity_requires_fresh_unique_msc_before_authentication(self):
         import hashlib
         backend = UsbBackend(self.profile)
@@ -310,6 +374,11 @@ class UsbTests(unittest.TestCase):
             self.assertEqual(backend.read_custom_sound_identity(),
                              hashlib.sha256(b'synthetic-body').hexdigest())
             scan.assert_called_once_with(fresh=True)
+            for pid in (0x0ec2, 0x0ec3):
+                receiver = SimpleNamespace(idVendor=0x054c, idProduct=pid)
+                scan.return_value = [receiver, camera]
+                self.assertEqual(backend.read_custom_sound_identity(),
+                                 hashlib.sha256(b'synthetic-body').hexdigest())
             for bad in ([], [camera, camera], [SimpleNamespace(idVendor=0x054c,idProduct=0x0336)]):
                 scan.return_value = bad
                 with self.assertRaises(DeviceError): backend.read_custom_sound_identity()
@@ -322,6 +391,12 @@ class UsbTests(unittest.TestCase):
             scan.assert_not_called()
 
     def test_normal_mode_requires_unique_msc_and_waits_past_stale_service(self):
+        from a6700_unlock.guided_diagnostics import observe_msc
+        for pids, expected in (([0x0ec2, 0x0e76], True), ([0x0ec3], False),
+                               ([0x0ec2, 0x0e76, 0x0e76], False), ([0x0e76, 0xffff], False)):
+            with patch.object(self.legacy, 'observed_sony_product_ids', return_value=pids):
+                self.assertEqual(self.original_observe(0), expected)
+                self.assertEqual(observe_msc(lambda: pids), expected)
         with patch.object(self.legacy,'observed_sony_product_ids',side_effect=[[0x0336],[0x0e76]]), \
              patch.object(self.legacy.time,'sleep'):
             self.assertTrue(self.original_observe())

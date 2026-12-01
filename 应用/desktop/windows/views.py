@@ -6,13 +6,20 @@ from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QPixmap, QIcon, QDesktopServices
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QScrollArea, QComboBox, QMenu, QDialog, QPlainTextEdit, QSizePolicy, QPushButton)
+    QScrollArea, QLayout, QComboBox, QMenu, QDialog, QPlainTextEdit, QSizePolicy, QPushButton)
 from a6700_unlock import __version__
 from a6700_unlock.notice import operation_notice
 from importlib.resources import files
 from design import (label,button,panel,line,row,column,pill,Segments,Symbol,CheckBox,
                     ACCENT,INK,MUTED,AMBER,FEATURES,ActivityIndicator,symbol_icon)
 from market_views import ShutterSoundMarketWidget
+
+
+class PageViewport(QScrollArea):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not self.widgetResizable() and self.widget() is not None:
+            self.widget().resize(self.viewport().size())
 
 
 def title(layout,text,subtitle=''):
@@ -90,7 +97,7 @@ class Views:
         self.return_market_banner.hide()
         self.outer.addWidget(self.return_market_banner)
         self._header_sep = line(self.outer)
-        self.scroll=QScrollArea();self.scroll.setWidgetResizable(True);self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff);self.outer.addWidget(self.scroll,1)
+        self.scroll=PageViewport();self.scroll.setWidgetResizable(True);self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff);self.outer.addWidget(self.scroll,1)
         self.market_widget = ShutterSoundMarketWidget(self.audio_market, self._market_controller(), self)
         self.market_widget.hide()
         self.outer.addWidget(self.market_widget, 1)
@@ -190,7 +197,7 @@ class Views:
         automatic.setChecked(prior_automatic is True)
         automatic.setEnabled(prior_automatic is not None and not self.inflight and not self.state.get('busy'))
         layout.addWidget(automatic)
-        layout.addWidget(label('默认开启。失败时在后台发送本次脱敏预检和操作结果，不含邮箱，保留 30 天。', 'muted'))
+        layout.addWidget(label('默认开启。失败时发送本次脱敏预检、写入计划、操作结果和最近的请求及回包状态。连接故障还记录 USB 模式与产品型号、驱动类别与系统错误编号。报告不含邮箱，保留 30 天。', 'muted'))
         actions = row(layout)
         actions.addStretch()
         button(actions, '保存', dialog.accept, 'primary')
@@ -241,6 +248,10 @@ class Views:
             self.return_to_market_after_connect = False
             self.viewing_market = True
         old=self.page_key;position=self.scroll.verticalScrollBar().value() if old==key else 0
+        feature_scroll = self.scroll.findChild(QScrollArea, 'featureListScroll')
+        feature_position = feature_scroll.verticalScrollBar().value() if old == key and feature_scroll else 0
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if phase == 'home' else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll.setWidgetResizable(phase != 'home')
         if old!=key:
             self.disclosures.clear()
             if phase=='progress':self.progress=[];self.cancel_requested=False;self.operation_started_at=time.monotonic()
@@ -254,13 +265,22 @@ class Views:
         elif hasattr(self,'_update_banner') and self._update_banner is not None:
             self._update_banner.hide()
         l=self.page('')
+        if phase == 'home':
+            l.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+            self.scroll.widget().setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         if phase in ('notice','preparation'):
             self.notice(l)
             self.preparation(l)
         elif phase=='home':self.workspace(l)
         elif phase=='progress':self.operation_progress(l)
         elif phase=='result':self.operation_result(l)
-        l.addStretch();self.render_footer(phase)
+        if phase != 'home':
+            l.addStretch()
+        else:
+            self.scroll.widget().resize(self.scroll.viewport().size())
+            feature_scroll = self.scroll.findChild(QScrollArea, 'featureListScroll')
+            QTimer.singleShot(0, lambda: feature_scroll.verticalScrollBar().setValue(feature_position))
+        self.render_footer(phase)
         QTimer.singleShot(0,lambda:self.scroll.verticalScrollBar().setValue(position))
 
     def _ensure_update_banner(self):
@@ -341,8 +361,19 @@ class Views:
             l.addWidget(label('首次连接可能请求管理员授权并自动准备驱动。MSC 提示消失后，请保持 USB 连接。','muted'))
             button(l,'驱动说明与恢复普通 SD 访问',self.driver_help,'link')
 
-    def set_action(self,action):
-        self.action=action;self.render()
+    def set_action(self, action):
+        if self.action == action:
+            self.render()
+            return
+        self.action = action
+        self.command('select', mode='none', selection_action=action)
+
+    def feature_selectable(self, feature):
+        if 'selectable_actions' in feature:
+            return self.action in feature['selectable_actions']
+        return bool(feature.get('available', True) and (
+            feature['state'] != 'enabled' or feature.get('update_available')
+            if self.action == 'unlock' else feature['state'] != 'disabled'))
 
     def dependency_issue(self,features,affected):
         selected={f['id'] for f in features if f.get('selected')};by_id={f['id']:f for f in features}
@@ -414,23 +445,48 @@ class Views:
         listbox.addWidget(w)
 
     def workspace(self,l):
-        s=self.state;features=s.get('features',[]);available=[f for f in features if f.get('available',True)];selected=[f for f in available if f.get('selected')]
+        s=self.state;features=s.get('features',[]);available=[f for f in features if f.get('available',True)]
+        eligible = [f for f in available if self.feature_selectable(f)]
+        selected = [f for f in eligible if f.get('selected')]
         affected=[f for f in selected if f['state']!=('enabled' if self.action=='unlock' else 'disabled') or (self.action=='unlock' and f.get('update_available'))]
+        migration=s.get('reinstallation') if self.action=='unlock' else None
+        if migration:
+            affected=[f for f in available if f['id'] in migration['install_features']]
         has_updates=self.action=='unlock' and any(f.get('update_available') for f in affected)
         r=row(l);r.addWidget(label('功能管理','title'));r.addStretch();r.addWidget(pill(('A6700' if self.physical else '演示设备')+' · 检查通过'))
         l.addWidget(label(f"已解锁 {sum(f['state']=='enabled' for f in available)} / {len(available)} 项",'muted'))
-        columns=row(l,18);left,listbox=panel(None,padding=0,spacing=0);left.setObjectName('panel');left.setObjectName('featureList');columns.addWidget(left,1,Qt.AlignmentFlag.AlignTop)
+        columns = row(l, 18)
+        l.setStretch(l.count() - 1, 1)
+        left, listbox = panel(None, padding=0, spacing=0)
+        left.setObjectName('featureList')
+        left.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        columns.addWidget(left, 1)
         toolbar=QWidget();t=QHBoxLayout(toolbar);t.setContentsMargins(14,13,14,13);t.setSpacing(14);t.addWidget(label('选择功能'));t.addStretch()
-        button(t,'选择未解锁或可更新' if self.action=='unlock' else '选择可关闭',lambda:self.command('select',mode='missing' if self.action=='unlock' else 'enabled'),'link')
-        button(t,'清空' if len(selected)==len(available) else '全选',lambda:self.command('select',mode='none' if len(selected)==len(available) else 'all'),'quiet');listbox.addWidget(toolbar);line(listbox)
+        all_selected = bool(eligible) and len(selected) == len(eligible)
+        button(t, '清空选择' if all_selected else '全选可解锁／更新' if self.action == 'unlock' else '全选可关闭',
+               lambda: self.command('select', mode='none' if all_selected else 'all', selection_action=self.action),
+               'link', bool(eligible))
+        listbox.addWidget(toolbar)
+        line(listbox)
+        feature_scroll = QScrollArea()
+        feature_scroll.setObjectName('featureListScroll')
+        feature_scroll.setWidgetResizable(True)
+        feature_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        listbox.addWidget(feature_scroll, 1)
+        rows = QWidget()
+        listbox = QVBoxLayout(rows)
+        listbox.setContentsMargins(0, 0, 0, 0)
+        listbox.setSpacing(0)
+        listbox.setAlignment(Qt.AlignmentFlag.AlignTop)
+        feature_scroll.setWidget(rows)
         has_custom_feature = any(item.get('id') == 'custom_shutter_sound' for item in features)
         custom_status = s.get('custom_sound') or {}
         by_id = {item['id']: item for item in features}
         for i,f in enumerate(features):
             if i:line(listbox)
             w=QWidget();r=QHBoxLayout(w);r.setContentsMargins(16,12,16,12);r.setSpacing(12)
-            check=CheckBox();check.setChecked(f.get('selected',False));check.setEnabled(f.get('available',True));check.setAccessibleName('选择功能：'+f['name'])
-            check.toggled.connect(lambda v,ident=f['id']:self.command('select_feature',id=ident,value=v));r.addWidget(check)
+            check=CheckBox();check.setChecked(self.feature_selectable(f) and f.get('selected',False));check.setEnabled(self.feature_selectable(f));check.setAccessibleName('选择功能：'+f['name'])
+            check.toggled.connect(lambda v,ident=f['id']:self.command('select_feature',id=ident,value=v,selection_action=self.action));r.addWidget(check)
             name,explanation,icon=FEATURES.get(f['id'],(f['name'],'按当前适配管理此功能','layers'))
             r.addWidget(Symbol(icon,34,ACCENT if f.get('available',True) else '#9cafa7',True));text=column(r,5,1)
             heading=label(name);heading.setStyleSheet('font-size:13px;font-weight:600;'+('color:#9da7a1;' if not f.get('available',True) else ''));text.addWidget(heading)
@@ -450,19 +506,23 @@ class Views:
                     detail.setObjectName('customSoundFailureDetail')
                     detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                     text.addWidget(detail)
+            if f.get('observed_carrier_revision'):
+                text.addWidget(label(f"{f.get('carrier_revision_label', '机身载体')} · 修订 {f['observed_carrier_revision']}", 'small'))
+            if f.get('inspection_note'):
+                text.addWidget(label(f['inspection_note'], 'small'))
             state_text='暂未开放' if not f.get('available',True) else {'enabled':'已解锁','disabled':'未解锁','partial':'部分解锁','unknown':'待核实','error':'校验失败'}.get(display_state,'待确认')
             if f.get('available',True) and f.get('update_available'):state_text+=' · 可更新'
             action_buttons = []
-            if f.get('update_available'):
+            if self.action == 'unlock' and f.get('update_available'):
                 is_ftp = f['id'] == 'ftp'
-                update = QPushButton('更新 FTP' if is_ftp else '更新 FL2／FL3')
+                update = QPushButton('更新 ' + f['name'])
                 update.setObjectName('ftpUpdateButton' if is_ftp else 'fl23UpdateButton')
                 update.setProperty('role', 'compactSecondary')
                 update.setStyleSheet('background:#f0f2f1;border:1px solid #dde3e0;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:500;')
                 update.setCursor(Qt.CursorShape.PointingHandCursor)
                 update.setEnabled(not self.inflight and not s.get('busy'))
-                update.setToolTip('仅更新当前功能，保留其他功能和设置')
-                update.clicked.connect(lambda _=False, is_ftp=is_ftp: self.command('update_ftp' if is_ftp else 'update_fl23'))
+                update.setToolTip('仅更新 FTP' if is_ftp else '确认关闭并重装相关组合，先核对弹窗中的影响范围')
+                update.clicked.connect(lambda _=False, is_ftp=is_ftp, fid=f['id']: self.command('update_ftp') if is_ftp else self.confirm_write('unlock', fl23_update=True, feature_id=fid))
                 action_buttons.append(update)
             if f['id'] == 'custom_shutter_sound':
                 if self.physical and display_state == 'error' and custom_status.get('installable') and custom_status.get('recoverable') is True:
@@ -482,15 +542,28 @@ class Views:
             if f['id'] == 'sound' and not has_custom_feature:
                 line(listbox)
                 self._custom_sound_fallback_row(listbox)
-        right,box=panel(None);right.setFixedWidth(270);right.setObjectName('actionPanel');columns.addWidget(right,0,Qt.AlignmentFlag.AlignTop)
-        box.addWidget(label('调整所选功能','heading'));box.addSpacing(4)
-        seg=Segments([('unlock','解锁'),('close','关闭')],self.action,self.set_action);seg.setAccessibleName('操作方式');box.addWidget(seg,0,Qt.AlignmentFlag.AlignLeft);box.addSpacing(10)
-        count=label(('将解锁或更新 ' if has_updates else '将解锁 ' if self.action=='unlock' else '将关闭 ')+str(len(affected))+' 项');count.setStyleSheet('font-size:21px;font-weight:700;');box.addWidget(count)
-        box.addWidget(label(f'已选 {len(selected)} 项 · 状态已符合的功能会跳过','small'));box.addSpacing(10)
-        tasks=QWidget();tasks.setMinimumHeight(94);body=QVBoxLayout(tasks);body.setContentsMargins(0,0,0,0);body.setSpacing(10)
-        if not affected:body.addWidget(label('本版可用功能都已解锁。如需撤销，切换到“关闭”并选择功能。' if self.action=='unlock' and all(f['state']=='enabled' for f in available) else '在左侧选择需要调整的功能。','muted'))
-        for f in affected:body.addWidget(label(('⊕  ' if self.action=='unlock' else '⊖  ')+FEATURES.get(f['id'],(f['name'],))[0]+(' · 更新' if self.action=='unlock' and f.get('update_available') else '')))
-        body.addStretch();box.addWidget(tasks)
+        right,box=panel(None);right.setFixedWidth(286);right.setObjectName('actionPanel');columns.addWidget(right,0,Qt.AlignmentFlag.AlignTop)
+        box.addWidget(label('选择操作', 'heading'))
+        modes = row(box, 8)
+        for value, text in (('unlock', '解锁／更新'), ('close', '关闭功能')):
+            choice = QPushButton(text)
+            choice.setCheckable(True)
+            choice.setAutoExclusive(True)
+            choice.setChecked(self.action == value)
+            choice.setMinimumHeight(64)
+            choice.setAccessibleName(text)
+            choice.setCursor(Qt.CursorShape.PointingHandCursor)
+            choice.setStyleSheet('QPushButton {background:white;border:1px solid #dde3e0;border-radius:8px;font-size:12px;font-weight:600;} QPushButton:checked {background:#edf5f1;border:2px solid '+ACCENT+';color:'+ACCENT+';}')
+            choice.clicked.connect(lambda _, action=value: self.set_action(action))
+            modes.addWidget(choice, 1)
+        box.addWidget(label('选择未解锁或有更新的功能' if self.action == 'unlock' else '选择已启用的功能进行关闭', 'small'))
+        count=label(('将重装 ' if migration else '将解锁或更新 ' if has_updates else '将解锁 ' if self.action=='unlock' else '将关闭 ')+str(len(affected))+' 项');count.setStyleSheet('font-size:21px;font-weight:700;');box.addWidget(count)
+        if migration:
+            box.addWidget(label('包含需要一同重装的已安装功能', 'small'))
+        selection_text = '、'.join(FEATURES.get(f['id'], (f['name'],))[0] + ('（更新）' if self.action == 'unlock' and f.get('update_available') else '') for f in affected)
+        if not selection_text:
+            selection_text = ('当前功能均已是最新版' if self.action == 'unlock' else '当前没有可关闭的功能') if not eligible else '请在左侧勾选功能'
+        box.addWidget(label(selection_text, 'muted'))
         issue=self.dependency_issue(features,affected)
         if issue:box.addWidget(label(issue,'amber'))
         if self.action=='unlock':
@@ -509,9 +582,9 @@ class Views:
             for text in notices:
                 notice=label(text,'amber');notice.setObjectName('fl23StartupNotice');box.addWidget(notice)
         if self.action=='close':box.addWidget(label('一次完成：先恢复相关机身默认设置，再关闭固件功能并独立回读。','muted'))
-        execute=button(box,('' if self.physical else '演示：')+('解锁或更新 ' if has_updates else '解锁 ' if self.action=='unlock' else '恢复设置并关闭 ')+str(len(affected))+' 项',lambda:self.confirm_write(self.action),'primary' if self.action=='unlock' else 'destructive',bool(affected) and not issue and s.get('compatible',False))
+        execute=button(box,('' if self.physical else '演示：')+('重装 ' if migration else '解锁或更新 ' if has_updates else '解锁 ' if self.action=='unlock' else '恢复设置并关闭 ')+str(len(affected))+' 项',lambda:self.confirm_write(self.action),'primary' if self.action=='unlock' else 'destructive',bool(affected) and not issue and s.get('compatible',False))
         execute.setAccessibleName('解锁所选功能' if self.action=='unlock' else '关闭所选功能')
-        box.addWidget(label('只修改所选功能，每次执行前会重新检查。' if self.physical else '演示不会连接或修改真实相机。','small'))
+        box.addWidget(label((('确认后先关闭上述组合，再安装最新版。'+('自定义声音槽将清空。' if migration.get('clears_audio') else '')) if migration else '只修改所选功能，每次执行前会重新检查。') if self.physical else '演示不会连接或修改真实相机。','small'))
 
     def request_cancel(self):
         self.cancel_requested=True;self.command('cancel');self.render()
@@ -571,7 +644,10 @@ class Views:
         text='已经是目标状态' if r.get('status')=='no-op' else ('固件已关闭，设置已恢复' if r.get('status')=='settings-prepared' else '无损恢复完成' if action=='recover_custom_sound' else '关闭完成' if action=='close' else '解锁或更新完成')
         if not self.physical and r.get('status')!='no-op':text='模拟'+text
         head=row(l,13);head.addWidget(Symbol('success',30),0,Qt.AlignmentFlag.AlignTop);titles=column(head,7,1)
-        subtitle=('所选功能已符合目标，未重复写入。请在相机上确认实际表现。' if r.get('status')=='no-op' else '已无损清除开机保护锁标记（原有 10 槽音频完整保留），并通过独立回读。请完全断电重启并静置约 90 秒后检查。' if action=='recover_custom_sound' else '写入与独立回读通过，实际功能还需在相机上确认。') if self.physical else '合成数据演示已完成；真实相机没有被访问或修改。'
+        subtitle=('所选功能已符合目标，未重复写入。请在相机上确认实际表现。' if r.get('status')=='no-op' else '已无损清除开机保护锁标记（原有 10 槽音频完整保留），并通过独立回读。请完全断电重启，待「电子快门声」显示槽位后检查。' if action=='recover_custom_sound' else '写入与独立回读通过，实际功能还需在相机上确认。') if self.physical else '合成数据演示已完成；真实相机没有被访问或修改。'
+        if r.get('reinstalled'):
+            subtitle = ('旧版已关闭，本版安装及回读通过。声音槽已清空，请重启后重新导入音频。'
+                        if r.get('audio_cleared') else '旧版已关闭，本版安装及回读通过。请重启后检查功能。')
         title(titles,text,subtitle);head.addWidget(pill('待机身验收' if self.physical else '仅演示结果'),0,Qt.AlignmentFlag.AlignTop)
         self.close_preparation_panel(l,r.get('close_preparation'))
         if self.state.get('action')=='close':

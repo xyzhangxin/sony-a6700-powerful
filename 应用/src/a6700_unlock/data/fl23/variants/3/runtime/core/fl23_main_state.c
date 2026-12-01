@@ -82,8 +82,9 @@ static int main_capture_active(u64 address,int returning,const struct main_state
  return 0;
 }
 static int main_capture_cohort_busy;
+static u64 fast_busy_tid,fast_busy_addr;
 static int main_capture_cohort(const struct main_state_capture_args *a){
- main_capture_cohort_busy=0;u32 busy=0;
+ main_capture_cohort_busy=0;fast_busy_tid=0;fast_busy_addr=0;u32 busy=0;
  const u64 *h=(const void*)a->cohort;
  if(h[0]!=0x0000000141333246ULL||h[1]!=a->pid||!h[2]||h[2]>=0x80000000ULL||
     !h[3]||h[3]>=0x80000000ULL||h[3]!=main_capture_sc(172,0,0,0,0)||h[3]!=main_capture_sc(178,0,0,0,0)||h[3]==h[1]||
@@ -110,11 +111,12 @@ static int main_capture_cohort(const struct main_state_capture_args *a){
   if(!sp||(sp&15)||sp>=0x8000000000ULL||!pc||(pc&3)||pc>=0x8000000000ULL||main_capture_u64(row+592+33*8)&15)return 0;
   u64 lr=main_capture_u64(row+592+30*8);
   if((lr&3)||lr>=0x8000000000ULL)return 0;
-  busy|=main_capture_active(pc,0,a)||main_capture_active(lr,1,a);
+  if(main_capture_active(pc,0,a)){busy=1;if(!fast_busy_tid){fast_busy_tid=tid;fast_busy_addr=pc;}}
+  if(main_capture_active(lr,1,a)){busy=1;if(!fast_busy_tid){fast_busy_tid=tid;fast_busy_addr=lr;}}
   for(u32 j=0;j<frames;j++){
    if(!fl23_stack_frame(sp,fp,stack_lo[i],stack_hi[i]))return 0;
    u64 next=main_capture_u64(row+864+j*16),lr=main_capture_u64(row+872+j*16);
-   if((next&&next<=fp)||(lr&3)||lr>=0x8000000000ULL)return 0;busy|=main_capture_active(lr,1,a);fp=next;
+   if((next&&next<=fp)||(lr&3)||lr>=0x8000000000ULL)return 0;if(main_capture_active(lr,1,a)){busy=1;if(!fast_busy_tid){fast_busy_tid=tid;fast_busy_addr=lr;}}fp=next;
   }
   if(fp)return 0;
  }

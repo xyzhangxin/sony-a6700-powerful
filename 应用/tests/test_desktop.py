@@ -143,6 +143,40 @@ class DesktopTests(unittest.TestCase):
             expected = next(f for f in catalog if f['id'] == row['id']).get('requires', [])
             self.assertEqual(row['requires'], expected)
 
+    def test_operation_selection_excludes_already_matching_features(self):
+        self.inspect('partial')
+        state = self.controller.select_features('all', action='unlock')
+        rows = {row['id']: row for row in state['features']}
+        self.assertFalse(rows['ftp']['selected'])
+        self.assertTrue(rows['sound']['selected'])
+        self.assertEqual(rows['ftp']['selectable_actions'], ['close'])
+        self.assertEqual(rows['sound']['selectable_actions'], ['unlock'])
+        self.assertEqual(rows['pixel_shift']['selectable_actions'], [])
+        with self.assertRaises(ValueError):
+            self.controller.set_feature_selection('ftp', True, action='unlock')
+        self.controller.select_features('none', action='close')
+        state = self.controller.select_features('all', action='close')
+        self.assertEqual({row['id'] for row in state['features'] if row['selected']}, {'ftp'})
+        with self.assertRaises(ValueError):
+            self.controller.set_feature_selection('sound', True, action='close')
+        self.assertEqual(self.controller.service.backend.writes, 0)
+
+    def test_operation_selection_keeps_updates_partial_states_and_legacy_callers(self):
+        self.inspect('partial')
+        ftp = next(row for row in self.controller.features if row['id'] == 'ftp')
+        ftp['update_available'] = True
+        state = self.controller.select_features('all', action='unlock')
+        row = next(row for row in state['features'] if row['id'] == 'ftp')
+        self.assertTrue(row['selected'])
+        self.assertEqual(row['selectable_actions'], ['unlock', 'close'])
+        ftp.update(state='partial', update_available=False)
+        state = self.controller.set_feature_selection('ftp', True, action='close')
+        self.assertTrue(next(row for row in state['features'] if row['id'] == 'ftp')['selected'])
+        state = self.controller.select_features('all')
+        self.assertTrue(next(row for row in state['features'] if row['id'] == 'sound')['selected'])
+        with self.assertRaises(ValueError):
+            self.controller.select_features('all', action='invalid')
+
     def test_simulated_environment_failure_cannot_be_confirmed_away(self):
         self.controller.reset('environment-missing')
         state = self.controller.check_environment()
@@ -572,6 +606,28 @@ class PhysicalDesktopTests(unittest.TestCase):
         controller.begin_preparation()
         for ident in STEP_IDS:
             controller.confirm(ident, True)
+
+    def test_connection_result_explains_busy_interface_without_relabeling_raw_error(self):
+        controller = self.physical_controller()
+        self.prepare(controller)
+        controller.reserve('inspect')
+        with patch.object(controller.service, 'perform', return_value=dict(status='error', error='LIBUSB_ERROR_BUSY')):
+            result = controller.run_reserved()['result']
+        self.assertEqual(result['title'], '相机连接未完成')
+        self.assertIn('结束传输', result['detail'])
+        self.assertEqual(result['error'], 'LIBUSB_ERROR_BUSY')
+
+    def test_only_observed_content_mismatch_says_camera_was_read(self):
+        for issues, read in (([dict(kind='sector-guard-mismatch', role='guard')], True), ([], False)):
+            with self.subTest(issues=issues):
+                controller = self.physical_controller()
+                self.prepare(controller)
+                controller.reserve('inspect')
+                outcome = dict(status='blocked', plan=dict(issues=issues))
+                with patch.object(controller.service, 'perform', return_value=outcome):
+                    result = controller.run_reserved()['result']
+                self.assertEqual('已读取相机' in result['title'], read)
+                self.assertFalse(result['success'])
 
     def test_physical_selection_keeps_fl23_and_other_features(self):
         controller=self.physical_controller()
@@ -1160,8 +1216,8 @@ class PhysicalDesktopTests(unittest.TestCase):
         self.assertEqual(recovered['result']['status'], 'completed')
         self.assertTrue(recovered['result']['success'])
         self.assertTrue(recovered['result']['aftercare']['restart_required'])
-        self.assertIn('90 秒', recovered['result']['aftercare']['startup_notice'])
-        self.assertTrue(any(s.get('id') == 'fl23_ready' and s['timing']['seconds'] == 90
+        self.assertIn('15 秒', recovered['result']['aftercare']['startup_notice'])
+        self.assertTrue(any(s.get('id') == 'fl23_ready' and s['timing']['seconds'] == 15
                             for s in recovered['result']['aftercare']['workflow']['steps']))
         self.assertFalse(recovered['compatible'])
         self.assertTrue(backend.closed)

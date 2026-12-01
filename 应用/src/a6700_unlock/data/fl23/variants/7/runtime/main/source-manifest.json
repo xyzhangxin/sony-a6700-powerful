@@ -1,0 +1,32 @@
+{
+  "sources": {
+    "main-slot-storage.c": "37a157c9ddb28d23ddc9cefc04faff563d49186e8201e1775cabe6245186b7cb",
+    "main-rule-bridges.c": "575df983bf28312b610f4efac0a0204cab39d211e9fdc59b11fe94cfa1bb443c",
+    "main-parameter-inputs.c": "8c1fc92d6cd39b6cca7f1c18da0dcffe061688a86307498f897bcee0573487dd",
+    "main-parameter-flag-cache.c": "4b2dbc3fbe87e1069b8deb9468a48032d2dfac204bc2b0b1c4cc13cc278b29b4",
+    "main-slot-dispatch.c": "10412f232cbfefc391dd9507e0265d3b8cb8d330f48fd6ff1854dd651ce5a140",
+    "main-slot-menu-helpers.c": "7a5e255a0f18c0ce9f8e333b5250bbd8fb97e31d19e0b38ad09134c8d6009872",
+    "main-slot-setters.c": "febd98d609c286ede720a7508c283c508c1fd6b600a3f68dc9a17ce1fe7e1e53",
+    "main-slot-presenters.c": "f7229c9a1f7b2d99dadf7e9fcec6dbe9212d6092c34b53604f4788777333b60f",
+    "main-slot-ram-save.c": "c0f791b3aadefd1fb9b2de27afe83e636bfd889895937716ebd318c7724c89ee",
+    "main-slot-file-state.c": "1ca93e272b01ec59e8532be906387680699c70ee743e717b7eeb70dddfab5ef4",
+    "main-slot-option-consumer.c": "842344fbc39552d1432e677e4bc9b60ebffe0999b0ee285d613cb882a66ffe32",
+    "main-runtime.ld": "34cdc16c63bc296a64912999a5021f9906d9e0111416124846d8041ea675cf52",
+    "osd-notify.S": "781b995d564fc104dd271cdb5ec62b8cc0bb8b0a0d8e8d230e955f28a1459169"
+  },
+  "library_sha256": "904e11c3767fde95688e7363bf9668cc4a89dccd31cc3b14b92016585a2099be",
+  "scope": "flags7 normal Backup restore; other combinations retain generation repair",
+  "source_order": [
+    "main-slot-storage.c",
+    "main-rule-bridges.c",
+    "main-parameter-inputs.c",
+    "main-parameter-flag-cache.c",
+    "main-slot-dispatch.c",
+    "main-slot-menu-helpers.c",
+    "main-slot-setters.c",
+    "main-slot-presenters.c",
+    "main-slot-ram-save.c",
+    "main-slot-file-state.c",
+    "main-slot-option-consumer.c"
+  ]
+}

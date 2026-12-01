@@ -1977,8 +1977,21 @@
       "purpose": "current product column menu permission"
     },
     {
+      "disabled": "1f",
+      "enabled": "0e",
+      "feature": "sound",
+      "id": "cp-5d38b5",
+      "image": "cpapp",
+      "known_values": [
+        "1f",
+        "0e"
+      ],
+      "offset": 6109365,
+      "purpose": "CP exposure-start sound mark tbb[1] (electronic shutter): cpapp-b.bin 0x3878b5 0x1f -> 0x0e to jump directly to [r4,#0x5c24]=3 without affecting mechanical/EFCS tbb[0] (FX2 v1.01 reference)"
+    },
+    {
       "disabled": "00",
-      "enabled": "03",
+      "enabled": "00",
       "feature": "sound",
       "id": "cp-5d3900",
       "image": "cpapp",
@@ -1987,7 +2000,7 @@
         "03"
       ],
       "offset": 6109440,
-      "purpose": "CP exposure-start sound mark: cpapp-b.bin 0x387900 movne r1,#0 -> movne r1,#3 (A7C II reference)"
+      "purpose": "CP exposure-start sound mark common tail: cpapp-b.bin 0x387900 pinned to 00 (movne r1,#0) so mechanical/EFCS tbb[0] stays silent; legacy 03 is repaired back to 00"
     },
     {
       "disabled": "00",
@@ -5794,7 +5807,7 @@
       "limits": [
         "声音增量与灵活曝光字段不重叠；sound-after-exposure 是验证基线，不是运行时依赖；单独选择声音只改声音字段",
         "2026-10-20 实机：菜单 4 项正常，电子快门有“克哒”声，“除快门以外”与“关”静音，重启保持由用户确认",
-        "CP 字节位于 /dev/nflasha8 扇区 11932（扇区内 256）；回退由同一字段写回 00，不影响菜单"
+        "CP 触发字节位于 /dev/nflasha8 扇区 11932（扇区内 181，tbb[1] 1f→0e 仅电子快门分支跳入发声；扇区内 256 固定 00 保持机械/电子前帘静音并自动修复旧 03），回退由同一扇区写回 1f/00，不影响菜单"
       ],
       "name": "电子快门声音",
       "verification": "hardware-playback-verified"

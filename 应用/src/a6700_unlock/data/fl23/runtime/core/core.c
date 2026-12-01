@@ -613,7 +613,7 @@ cleanup:
 #endif
 #define AT_SIZE (AT_ROWS+MAX_TASKS*AT_ROW+FL23_AUDIT_EXTRA)
 #define AT_ALLOC ((AT_SIZE+4095u)&~4095u)
-#define AT_BUDGET 250000000ULL
+#define AT_BUDGET 500000000ULL
 static u8 *shared;
 static u64 target_pid,target_tid;
 static char maps_path[64];
@@ -665,24 +665,24 @@ __attribute__((noreturn,noinline)) static void controller(void){
         stat_path(path,first[i]);long n=read_text(path,row+80,512);if(n<=0){h[28]=n;status=5;goto done;}put32(row+72,n);h[6]++;
         u32 close=0;for(u32 j=0;j<(u32)n;j++)if(row[80+j]==')')close=j;
         u8 state=close+3<(u32)n?row[80+close+2]:0;
-        if(!close||row[80+close+1]!=' '||(state!='R'&&state!='S'&&state!='D')){h[28]=-22;status=5;goto done;}
+        if(!close||row[80+close+1]!=' '||(state!='R'&&state!='S')){h[28]=(state=='D')?(u64)first[i]:(u64)-22;status=5;goto done;}
     }
     h[15]=now();if(!h[15]){status=6;goto done;}
     for(u32 i=0;i<(u32)count;i++){
-        if(expired(h[15])){status=7;h[29]=1;goto cleanup;}
+        if(expired(h[15])){status=7;h[28]=(1ULL<<32)|(u64)first[i];h[29]=1;goto cleanup;}
         u8 *row=shared+AT_ROWS+i*AT_ROW;long rc=sc(117,0x4206,first[i],0,0,0,0);set64(row+16,rc);
         if(rc){status=8;goto cleanup;}put32(row+4,1);h[7]++;
     }
     h[16]=now();
     for(u32 i=0;i<(u32)count;i++){
-        if(expired(h[15])){status=7;h[29]=1;goto cleanup;}
+        if(expired(h[15])){status=7;h[28]=(2ULL<<32)|(u64)first[i];h[29]=1;goto cleanup;}
         u8 *row=shared+AT_ROWS+i*AT_ROW;long rc=sc(117,0x4207,first[i],0,0,0,0);set64(row+24,rc);
         if(rc){status=9;goto cleanup;}put32(row+4,get32(row+4)|2);h[8]++;
     }
     for(u32 i=0;i<(u32)count;i++){
         u8 *row=shared+AT_ROWS+i*AT_ROW;int event=0;long rc=0;
         for(u32 attempt=0;attempt<250;attempt++){
-            if(expired(h[15])){status=7;h[29]=1;goto cleanup;}
+            if(expired(h[15])){status=7;h[28]=(u64)first[i];h[29]=1;goto cleanup;}
             rc=sc(260,first[i],(long)&event,0x40000001,0,0,0);
             if(rc==first[i]||(rc<0&&rc!=-4))break;
             delay(1000000);
@@ -701,7 +701,7 @@ __attribute__((noreturn,noinline)) static void controller(void){
         long n=read_text(maps_path,shared+AT_MAPS,131072);if(n<=0){h[28]=n;status=4;goto cleanup;}h[5]=n;
     }
     for(u32 i=0;i<(u32)count;i++){
-        if(expired(h[15])){status=7;h[29]=1;goto cleanup;}
+        if(expired(h[15])){status=7;h[28]=(3ULL<<32)|(u64)first[i];h[29]=1;goto cleanup;}
         u8 *row=shared+AT_ROWS+i*AT_ROW;struct {u64 base,length;} iov={(u64)(row+592),272};
         long rc=sc(117,0x4204,first[i],1,(long)&iov,0,0);set64(row+40,rc);set64(row+56,iov.length);
         if(rc||iov.length!=272){status=12;goto cleanup;}put32(row+4,get32(row+4)|8);h[10]++;
@@ -800,7 +800,8 @@ static long trial_mem_close(void){
 #define sc main_commit_core_sc
 #define word main_commit_core_word
 #define outcome main_commit_core_outcome
-#define FL23_COMMIT_EXPIRED() main_capture_expired()
+static int fast_in_revert;
+#define FL23_COMMIT_EXPIRED() (!fast_in_revert && main_capture_expired())
 #include "fl23_ptrace_words.c"
 #undef FL23_COMMIT_EXPIRED
 #undef outcome
@@ -887,7 +888,7 @@ long fl23_main_commit_stopped(const struct main_state_capture_args *a,
  r->commit_rc=fl23_commit_words(a->pid,r->words,MAIN_COMMIT_WORDS,&r->outcome);
  if(r->outcome.uncertain){r->lifecycle=MAIN_COMMIT_UNCERTAIN;r->owner_retained=1;r->tracer_required=1;}
  else if(!r->commit_rc&&r->outcome.committed){r->lifecycle=MAIN_COMMIT_PUBLISHED;r->owner_retained=1;r->tracer_required=1;}
- else if(r->outcome.rollback_verified){r->lifecycle=MAIN_COMMIT_ROLLED_BACK;r->tracer_required=1;}
+ else if(r->outcome.rollback_verified&&r->outcome.poke_calls){r->lifecycle=MAIN_COMMIT_ROLLED_BACK;r->tracer_required=1;}
  else if(r->outcome.poke_calls){
   /* A changed core contract must fail closed even if its uncertain flag
    * was accidentally omitted. No completed inverse is not a no-write. */
@@ -1140,7 +1141,9 @@ static long selection_revert_main(const struct main_state_capture_args *a,
  u64 prior_pokes=r->outcome.poke_calls,prior_peeks=r->outcome.peek_calls;
  for(u32 i=0;i<MAIN_COMMIT_WORDS;i++)reverse[i]=(struct main_commit_core_word){
   r->words[i].address,r->words[i].after,r->words[i].before};
+ fast_in_revert=1;
  long rc=fl23_commit_words(a->pid,reverse,MAIN_COMMIT_WORDS,&undone);
+ fast_in_revert=0;
  if(rc||!undone.committed||undone.uncertain||undone.confirmed_after!=MAIN_COMMIT_WORDS)return rc?rc:-116;
  /* Convert a completed reverse commit into the original-direction rollback
   * record. Counts are actual forward+reverse IO; finalizer independently
@@ -1161,6 +1164,30 @@ static long main_publish_reader_gate(const struct main_state_capture_args *a,
  long closed=trial_mem_close();
  return gate?gate:closed;
 }
+static long fast_icon_preflight_stopped(const struct main_state_capture_args *a,struct icon_report *r){
+ for(u32 i=0;i<sizeof(*r)/8;i++)((u64*)r)[i]=0;
+ r->magic=ICON_MAGIC;r->version=1;r->lifecycle=MAIN_COMMIT_NO_WRITE;
+ long rc=icon_maps_bind(r);if(rc)return rc;
+ u64 v=0;
+ if((rc=icon_peek(a,r->lib+ICON_ENGINE_SLOT,&r->engine)))return rc;
+ if(!main_pub_span(r->engine,ICON_REGISTRY_FIELD+8))return -116;
+ if((rc=icon_peek(a,r->engine+ICON_REGISTRY_FIELD,&r->registry)))return rc;
+ if(!main_pub_span(r->registry,ICON_SOURCE_COUNT+8))return -116;
+ if((rc=icon_peek(a,r->registry+ICON_SOURCE_COUNT,&v)))return rc;
+ r->sources=v&0xffffffffULL;if(r->sources)return -95;
+ if((rc=icon_peek(a,r->bank,&v)))return rc;
+ if(v!=0x0000000007647875ULL)return -116;
+ for(u32 i=0;i<4;i++){
+  u64 at=r->bank+16+2u*icon_indices[i];
+  if((rc=icon_peek(a,at&~7ULL,&v)))return rc;
+  if(((v>>((at&7)*8))&0xffff)!=0xffff)return -116;
+ }
+ for(u32 k=0;k<OSD_TABLES;k++){
+  if((rc=icon_peek(a,a->bias+osd_got[k],&v)))return rc;
+  if(v!=a->bias+osd_table[k])return -116;
+ }
+ return 0;
+}
 static long audit_extension(u64 *h,long count){
  (void)h;(void)count;
  u8 *extra=shared+TRIAL_EXTRA;u64 *out=(void*)extra;
@@ -1172,6 +1199,19 @@ static long audit_extension(u64 *h,long count){
  struct main_state_capture_args args={target_pid,trial_bias,trial_owned,(u64)shared,MAIN_COHORT_SIZE,{0}};
  for(u32 i=0;i<16;i++)args.nonce[i]=request[8+i];
  trial_bulk[0]=1;u64 start=now();
+ {
+  struct icon_report *pre_icon=(void*)(extra+MAIN_PUBLISH_ICON_OFFSET);
+  long pre_rc=fast_icon_preflight_stopped(&args,pre_icon);
+  if(pre_rc){
+   pre_icon->status=(u64)pre_rc;
+   for(u32 i=0;i<sizeof(*commit)/8;i++)((u64*)commit)[i]=0;
+   commit->magic=MAIN_COMMIT_MAGIC;commit->version=1;
+   commit->lifecycle=MAIN_COMMIT_NO_WRITE;commit->plan_rc=pre_rc;
+   out[6]=now()-start;out[7]=MAIN_COMMIT_NO_WRITE;
+   __asm__ volatile("dmb ish":::"memory");
+   return pre_rc;
+  }
+ }
  long life=fl23_main_commit_stopped(&args,main_publish_reader_gate,commit);
  long closed=trial_mem_close();
  /* This second attempt is a no-op when the gate already closed its fd.
@@ -1180,6 +1220,9 @@ static long audit_extension(u64 *h,long count){
  for(u32 i=0;i<sizeof(commit->plan)/8;i++)((u64*)(extra+368))[i]=((u64*)&commit->plan)[i];
  for(u32 i=0;i<8;i++)((u64*)(extra+544))[i]=trial_bulk[i];
  _Static_assert(sizeof(fl23_main_readers_last)<=128,"reader export bound");
+ if(commit->plan.state.status==4&&commit->plan.state.error==-16&&!fl23_main_readers_last.first_tid&&fast_busy_tid){
+  fl23_main_readers_last.first_tid=fast_busy_tid;fl23_main_readers_last.first_address=fast_busy_addr;
+ }
  for(u32 i=0;i<sizeof(fl23_main_readers_last);i++)extra[MAIN_PUBLISH_READERS_OFFSET+i]=((u8*)&fl23_main_readers_last)[i];
  long rc=fl23_main_commit_finalize_stopped(&args,commit,final);
  out[6]=now()-start;out[7]=commit->lifecycle;
@@ -1327,4 +1370,560 @@ static void finish(u32 status) {
 const u8 *fl23_self_publish_reply(void){
  u32 state=__atomic_load_n(&self_state,__ATOMIC_ACQUIRE);
  return state==2||state==3?result:(const u8*)0;
+}
+
+
+/* --- Fast Native Startup Extension (derived from verified core.c) --- */
+#define FAST_BOOT_STATE_RVA 0x148e8bc0ULL
+#define FAST_BOOT_READY_RVA 0x148e8bc8ULL
+#define FAST_BOOT_STOCK_ROW_RVA 0x148e8bd0ULL
+#define FAST_BOOT_STOCK_STORAGE_RVA 0x148e8cf0ULL
+#define FAST_BOOT_DISPATCH_RVA 0x148e8cc0ULL
+#define FAST_BOOT_PUBLISH_RVA 0x378e180ULL
+#define FAST_BOOT_CONVERT_RVA 0x34e55f0ULL
+#define FAST_BOOT_MODEL_GATE_RVA 0x8d22a18ULL
+#define FAST_BOOT_STOCK_GETTER_RVA 0x2fac320ULL
+#define FAST_LOOK_STAGING 0x1e4000u
+#define FAST_STAGED_LOOK_OFFSET 0x1e5100u
+#define FAST_APPLY_SAVED_OFFSET 0x1e6000u
+
+static const u8 fast_apply_saved_code[828] = {255,131,1,209,253,123,2,169,253,131,0,145,248,95,3,169,246,87,4,169,244,79,5,169,66,1,0,180,72,0,64,249,243,3,2,170,232,0,0,180,104,6,64,249,168,0,0,181,104,10,64,249,8,77,0,209,31,9,0,177,2,1,0,84,32,0,128,146,244,79,69,169,246,87,68,169,248,95,67,169,253,123,66,169,255,131,1,145,192,3,95,214,244,3,3,170,245,3,0,170,96,14,128,146,232,3,52,42,31,5,64,242,161,254,255,84,104,18,64,249,159,18,0,241,246,3,1,170,0,33,65,250,1,254,255,84,104,14,64,249,137,246,126,146,63,1,8,235,129,253,255,84,23,121,145,82,215,145,162,114,168,2,23,139,8,253,223,200,31,1,20,235,193,252,255,84,8,100,152,82,0,166,128,82,72,95,160,114,184,2,8,139,0,3,63,214,104,178,64,185,31,65,0,113,0,8,80,122,128,11,0,84,31,60,0,113,72,3,0,84,31,0,0,113,0,9,80,122,4,16,72,122,193,2,0,84,8,67,133,82,72,26,161,114,169,106,104,56,63,5,0,113,33,10,0,84,8,1,21,139,9,13,64,249,10,29,64,249,63,1,10,235,129,9,0,84,233,2,21,139,41,225,0,145,42,253,223,200,106,0,0,180,224,1,128,146,199,255,255,23,42,13,64,185,232,11,0,249,160,195,31,184,95,13,0,113,105,0,0,84,96,14,128,146,192,255,255,23,40,93,64,249,233,7,0,249,106,0,0,52,31,1,20,235,96,254,255,84,168,0,0,180,9,5,64,146,31,1,20,235,32,153,67,250,161,254,255,84,106,10,64,249,232,7,64,249,140,91,130,82,233,3,31,170,203,122,68,145,10,9,0,185,202,2,12,139,11,41,1,169,63,225,1,241,224,0,0,84,106,2,9,139,11,1,9,139,41,17,0,145,74,41,64,185,106,33,0,185,249,255,255,23,201,34,51,145,9,77,0,249,9,20,128,82,63,193,2,241,160,0,0,84,106,106,105,184,10,105,41,184,41,17,0,145,251,255,255,23,169,195,95,184,20,93,0,249,31,13,0,185,9,177,0,185,169,2,23,139,40,253,223,200,31,1,20,235,129,250,255,84,0,166,128,82,0,3,63,214,168,195,95,184,31,0,8,107,225,249,255,84,232,11,64,249,9,129,65,248,8,129,67,248,63,1,8,235,65,1,0,84,232,7,64,249,20,253,159,200,8,57,146,82,168,70,160,114,96,18,64,185,168,2,8,139,0,1,63,214,224,3,31,170,130,255,255,23,224,3,21,170,225,3,22,170,226,3,19,170,227,3,20,170,244,79,69,169,246,87,68,169,248,95,67,169,253,123,66,169,255,131,1,145,1,0,0,20,9,121,145,82,201,145,162,114,10,0,9,139,72,225,3,145,11,253,223,200,76,253,223,200,159,1,3,235,129,5,0,84,12,33,0,145,140,253,223,200,159,1,0,235,1,5,0,84,12,65,0,145,140,253,223,200,159,1,1,235,129,4,0,84,12,97,0,145,140,253,223,200,159,1,2,235,1,4,0,84,127,1,3,235,160,2,0,84,171,0,0,180,108,5,64,146,127,1,3,235,128,57,67,250,33,3,0,84,12,253,95,200,159,1,11,235,161,0,0,84,3,253,13,200,141,255,255,53,45,0,128,82,3,0,0,20,237,3,31,42,95,63,3,213,235,3,12,170,13,252,255,52,9,0,9,139,41,253,223,200,63,1,3,235,97,0,0,84,64,1,128,146,192,3,95,214,9,253,95,200,63,1,3,235,129,0,0,84,31,253,9,200,137,255,255,53,2,0,0,20,95,63,3,213,96,14,128,146,192,3,95,214};
+
+struct fl23_fast_staged_look {
+    u64 loaded;
+    long status;
+    u64 selector;
+    u64 startup_word;
+    u64 owner;
+    u32 page[30];
+    u32 mirror[4];
+    u32 original_selector;
+};
+
+struct fl23_fast_dispatch_record {
+    u64 ready;
+    u64 bias;
+    u64 owned;
+    u64 report;
+    u64 entry;
+};
+
+struct fl23_fast_request {
+    u32 magic;
+    u32 version;
+    u64 bias;
+    u64 generation;
+    u64 owned_out;
+    u64 status_detail;
+    u64 saved_selector;
+    u64 ap_published;
+    u64 dispatch_armed;
+    u64 controller_unresolved;
+};
+
+struct fl23_fast_request_v3 {
+    struct fl23_fast_request base;
+    /* Extended cold-boot diagnostics (written only when version >= 3). */
+    u64 ctrl_attempts;
+    u64 last_h14;
+    u64 last_lifecycle;
+    u64 last_plan_rc;
+    u64 last_plan_error;
+    u64 last_state_status;
+    u64 last_state_error;
+    u64 last_readers_status;
+    u64 last_readers_tid;
+    u64 last_readers_addr;
+    u64 last_icon_status;
+    u64 last_icon_lifecycle;
+    u64 last_elapsed_stop_ns;
+    u64 last_elapsed_total_ns;
+    u64 uptime_entry_ns;
+    u64 uptime_done_ns;
+    u64 uptime_icon_ready_ns;
+    u64 d_state_refusals;
+    u64 budget_refusals;
+    u64 last_h4_threads;
+    u64 last_h7_seized;
+    u64 last_h9_stopped;
+    u64 last_h28_detail;
+    u64 last_h29_expired;
+    u64 pre_quiesce_skips;
+    u64 other_refusals;
+    u64 first_fail_h14;
+    u64 first_fail_detail;
+};
+
+static long fast_read_app(u64 pid, u64 source, u64 destination, u64 bytes) {
+    if (pid != 1 || ((source | destination | bytes) & 7)) return -22;
+    const volatile u64 *src = (const u64 *)source;
+    volatile u64 *dst = (u64 *)destination;
+    for (u64 i = 0; i < bytes / 8; ++i) dst[i] = src[i];
+    return bytes;
+}
+
+static int fast_has_time(void) { return 0; }
+
+static int fast_verify_ap_and_publish(u64 bias, u64 owned, u64 generation) {
+    const u64 *ready = (const void *)(bias + FAST_BOOT_READY_RVA);
+    if ((__atomic_load_n(ready, __ATOMIC_ACQUIRE) >> 2) != generation) return -101;
+    if (*(const volatile u32 *)(bias + MAIN_PUB_ROW + 0x40) != 19u) return -102;
+    if (owned) {
+        if (*(const volatile u64 *)(bias + MAIN_PUB_ROW + 0x48) != owned + MAIN_MENU + 0x100) return -103;
+        const volatile u64 *enum_rec = (const volatile u64 *)(owned + MAIN_MAIN_ENUM);
+        const volatile u64 *orig_enum = (const volatile u64 *)(bias + MAIN_PUB_ENUM_RECORD);
+        if (enum_rec[0] != 0x0000000100000530ULL || enum_rec[1] != orig_enum[1] ||
+            enum_rec[2] != orig_enum[2] || enum_rec[3] != 19ULL ||
+            enum_rec[4] != owned + MAIN_MAIN_ENUM + 40) return -104;
+    }
+    void (*convert)(u32, u32, u8 *) = (void *)(bias + FAST_BOOT_CONVERT_RVA);
+    u8 fl2 = 0xff, fl3 = 0xff;
+    convert(17, 10, &fl2);
+    convert(18, 11, &fl3);
+    if (fl2 != 19 || fl3 != 20) return -105;
+    int (*publish)(u64, u32) = (void *)(bias + FAST_BOOT_PUBLISH_RVA);
+    for (u32 attempt = 0; attempt < 3; ++attempt) {
+        int st = publish(generation, 1);
+        if (st != 2) return st ? -106 : 0;
+    }
+    return -11;
+}
+
+static int fast_model_queue_empty(u64 bias) {
+    const volatile u64 *queue = (const void *)(bias + 0x8d22a20);
+    return queue[2] == queue[6];
+}
+
+static int fast_icon_ready_once(u64 bias) {
+    struct icon_report probe;
+    for (u32 i = 0; i < sizeof(probe) / 8; ++i) ((u64 *)&probe)[i] = 0;
+    if (icon_maps_bind(&probe)) return 0;
+    u64 guard_buf[ICON_GUARD_WORDS];
+    if (!checked_copy(probe.lib + ICON_GUARD_START, (u8 *)guard_buf, sizeof(guard_buf))) return 0;
+    for (u32 i = 0; i < ICON_GUARD_WORDS; ++i)
+        if (guard_buf[i] != icon_guard[i]) return 0;
+    u64 engine = 0, registry = 0, v = 0;
+    if (!checked_copy(probe.lib + ICON_ENGINE_SLOT, (u8 *)&engine, 8) ||
+        !main_pub_span(engine, ICON_REGISTRY_FIELD + 8) ||
+        !checked_copy(engine + ICON_REGISTRY_FIELD, (u8 *)&registry, 8) ||
+        !main_pub_span(registry, ICON_SOURCE_COUNT + 8) ||
+        !checked_copy(registry + ICON_SOURCE_COUNT, (u8 *)&v, 8) ||
+        (v & 0xffffffffULL) != 0)
+        return 0;
+    if (!checked_copy(probe.bank, (u8 *)&v, 8) || v != 0x0000000007647875ULL) return 0;
+    for (u32 i = 0; i < 4; ++i) {
+        u64 at = probe.bank + 16 + 2u * icon_indices[i];
+        if (!checked_copy(at & ~7ULL, (u8 *)&v, 8) ||
+            (((v >> ((at & 7) * 8)) & 0xffff) != 0xffff))
+            return 0;
+    }
+    for (u32 h = 0; h < OSD_HOOK_WORDS; ++h) {
+        if (!checked_copy(bias + osd_hooks[h][0], (u8 *)&v, 8) || v != osd_hooks[h][1]) return 0;
+    }
+    u64 cave_buf[OSD_CODE_WORDS];
+    if (!checked_copy(bias + OSD_CAVE, (u8 *)cave_buf, sizeof(cave_buf))) return 0;
+    for (u32 i = 0; i < OSD_CODE_WORDS; ++i)
+        if (cave_buf[i]) return 0;
+    for (u32 k = 0; k < OSD_TABLES; ++k) {
+        if (!checked_copy(bias + osd_got[k], (u8 *)&v, 8) || v != bias + osd_table[k]) return 0;
+    }
+    return 1;
+}
+
+static long fast_wait_icon_ready(u64 bias, u64 generation) {
+    const u64 *ready_ptr = (const void *)(bias + FAST_BOOT_READY_RVA);
+    for (u32 poll = 0; poll < 300; ++poll) {
+        if ((__atomic_load_n(ready_ptr, __ATOMIC_ACQUIRE) >> 2) != generation) return -116;
+        if (fast_icon_ready_once(bias)) return 0;
+        if (poll + 1 < 300) delay(50000000ULL);
+    }
+    return -110;
+}
+
+/* Parent-side read-only thread quiescence check BEFORE clone():
+ * avoids fork()/mmap_sem/COW/PTRACE storms while boot threads are in D-state or churning. */
+static int fast_parent_threads_clean(u32 *ids, long *count_out) {
+    long n = enumerate(ids);
+    if (n <= 0) return 0;
+    u8 sbuf[512];
+    char path[64];
+    for (u32 i = 0; i < (u32)n; ++i) {
+        stat_path(path, ids[i]);
+        long r = read_text(path, sbuf, sizeof(sbuf));
+        if (r <= 0) return 0;
+        u32 close = 0;
+        for (u32 j = 0; j < (u32)r; ++j) if (sbuf[j] == ')') close = j;
+        u8 state = close + 3 < (u32)r ? sbuf[close + 2] : 0;
+        if (!close || sbuf[close + 1] != ' ' || (state != 'R' && state != 'S')) return 0;
+    }
+    *count_out = n;
+    return 1;
+}
+
+static long fast_wait_quiescent(u64 bias, u64 generation, u32 *skips_out) {
+    const u64 *ready_ptr = (const void *)(bias + FAST_BOOT_READY_RVA);
+    target_pid = sc(172, 0, 0, 0, 0, 0, 0);
+    process_path(task_root, target_pid, "/task");
+    for (u32 poll = 0; poll < 150; ++poll) {
+        if ((__atomic_load_n(ready_ptr, __ATOMIC_ACQUIRE) >> 2) != generation) return -116;
+        long n1 = 0, n2 = 0;
+        if (!fast_parent_threads_clean(first, &n1)) {
+            ++(*skips_out);
+            delay(100000000ULL);
+            continue;
+        }
+        delay(50000000ULL);
+        if ((__atomic_load_n(ready_ptr, __ATOMIC_ACQUIRE) >> 2) != generation) return -116;
+        if (!fast_parent_threads_clean(second, &n2) || !same_ids(second, n2, n1)) {
+            ++(*skips_out);
+            delay(100000000ULL);
+            continue;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* Return 0=non-transient, 1=transient boot/cohort/reader/budget no-write, 2=transient icon preflight no-write, 3=transient clean budget rollback before icon stage. */
+static int fast_is_transient_no_write(const u8 *snapshot, const u64 *report) {
+    const u64 *h = (const void *)snapshot;
+    u64 audit_status = h[14];
+    /* Clean controller refusal BEFORE audit_extension (thread churn, D-state, AT_BUDGET, transient GETREGSET). */
+    if ((audit_status == 5 || audit_status == 7 || audit_status == 8 ||
+         audit_status == 9 || audit_status == 10 || audit_status == 11 ||
+         audit_status == 12 || audit_status == 13) && !report[7])
+        return 1;
+    if (audit_status != 15) return 0;
+    const struct main_commit_report *commit = (const void *)((const u8 *)report + MAIN_PUBLISH_COMMIT_OFFSET);
+    const struct main_commit_finalization *final = (const void *)((const u8 *)report + MAIN_PUBLISH_FINAL_OFFSET);
+    const struct icon_report *icon = (const void *)((const u8 *)report + MAIN_PUBLISH_ICON_OFFSET);
+    if (report[7] == MAIN_COMMIT_ROLLED_BACK) {
+        if (commit->magic == MAIN_COMMIT_MAGIC && commit->version == 1 &&
+            commit->lifecycle == MAIN_COMMIT_ROLLED_BACK && !commit->owner_retained &&
+            commit->outcome.rollback_verified && !commit->outcome.committed &&
+            !commit->outcome.uncertain && commit->outcome.error == -110 &&
+            final->magic == MAIN_COMMIT_FINALIZE_MAGIC && final->version == 1 &&
+            final->lifecycle == MAIN_COMMIT_ROLLED_BACK && final->resume_authorized == 1 &&
+            final->retire_unpublished == 1 && !final->error &&
+            !icon->data && !icon->status && !icon->words)
+            return 3;
+        return 0;
+    }
+    if (report[7] != MAIN_COMMIT_NO_WRITE) return 0;
+    if (commit->magic != MAIN_COMMIT_MAGIC || commit->version != 1 ||
+        commit->lifecycle != MAIN_COMMIT_NO_WRITE || commit->owner_retained ||
+        commit->tracer_required || commit->outcome.poke_calls ||
+        commit->outcome.committed || commit->outcome.rollback_verified ||
+        commit->outcome.uncertain)
+        return 0;
+    /* Stopped icon preflight refused before planner/pokes (transient UXC/icon race). */
+    if (!commit->plan.version && commit->plan_rc) return 2;
+    /* Clean zero-write AT_BUDGET expiry inside fl23_commit_words (Phase 1 or Phase 2 i==0). */
+    if (!commit->plan_rc && commit->commit_rc == 2 && commit->outcome.error == -110) return 1;
+    /* Same exact transient no-write refusals proven in release stage.c, plus early-boot
+     * cohort capture unwind races (state.status == 4 && state.error == -116, distinct from
+     * any app/guard mismatch which happens after state capture succeeds with state.status == 0). */
+    long rc = commit->plan_rc;
+    long err = commit->plan.error;
+    if (rc == -16 || rc == -110 || (rc == 2 && err == -110)) return 1;
+    if (rc == 2 && err == 4 && !commit->word_count &&
+        commit->plan.state.version == 1 && commit->plan.state.status == 4 &&
+        (commit->plan.state.error == -16 || commit->plan.state.error == -116)) return 1;
+    if (rc == 2 && err == 2 && !commit->word_count &&
+        commit->plan.state.version == 1 && commit->plan.state.status == 2 &&
+        commit->plan.state.error == -110) return 1;
+    return 0;
+}
+
+static void fast_fill_v3_diag(struct fl23_fast_request *req, u32 attempts,
+                              u32 d_refusals, u32 budget_refusals,
+                              const u8 *snapshot, const u64 *report) {
+    if (req->version < 3) return;
+    struct fl23_fast_request_v3 *v3 = (void *)req;
+    const u64 *h = (const void *)snapshot;
+    const struct main_commit_report *commit = (const void *)((const u8 *)report + MAIN_PUBLISH_COMMIT_OFFSET);
+    const struct main_readers_report *readers = (const void *)((const u8 *)report + MAIN_PUBLISH_READERS_OFFSET);
+    const struct icon_report *icon = (const void *)((const u8 *)report + MAIN_PUBLISH_ICON_OFFSET);
+    v3->ctrl_attempts = attempts;
+    v3->last_h14 = h[14];
+    v3->last_lifecycle = report[7];
+    v3->last_plan_rc = (u64)commit->plan_rc;
+    v3->last_plan_error = (u64)commit->plan.error;
+    v3->last_state_status = commit->plan.state.status;
+    v3->last_state_error = (u64)commit->plan.state.error;
+    v3->last_readers_status = readers->status;
+    v3->last_readers_tid = readers->first_tid;
+    v3->last_readers_addr = readers->first_address;
+    v3->last_icon_status = icon->status;
+    v3->last_icon_lifecycle = icon->lifecycle;
+    v3->last_elapsed_stop_ns = (h[17] >= h[15] && h[15]) ? (h[17] - h[15]) : 0;
+    v3->last_elapsed_total_ns = (h[19] >= h[15] && h[15]) ? (h[19] - h[15]) : 0;
+    v3->d_state_refusals = d_refusals;
+    v3->budget_refusals = budget_refusals;
+    v3->last_h4_threads = h[4];
+    v3->last_h7_seized = h[7];
+    v3->last_h9_stopped = h[9];
+    v3->last_h28_detail = h[28];
+    v3->last_h29_expired = (h[29] & 0xffffffffULL) | (target_tid << 32);
+}
+
+__attribute__((visibility("default")))
+long fl23_fast_publish_core(struct fl23_fast_request *req) {
+    if (!req || req->magic != 0x54533346u || (req->version != 2 && req->version != 3) ||
+        !req->bias || (req->bias & 4095) || !req->generation || req->generation >= (1ULL << 62))
+        return -22;
+    if (req->version >= 3) ((struct fl23_fast_request_v3 *)req)->uptime_entry_ns = now();
+    u64 bias = req->bias, generation = req->generation;
+    u64 *ready_ptr = (void *)(bias + FAST_BOOT_READY_RVA);
+    u64 *stock_row_ptr = (void *)(bias + FAST_BOOT_STOCK_ROW_RVA);
+    u64 stock_storage = bias + FAST_BOOT_STOCK_STORAGE_RVA;
+    u64 observed = __atomic_load_n(ready_ptr, __ATOMIC_ACQUIRE);
+    if ((observed >> 2) != generation) return -116;
+
+    /* Already-published fast path (e.g. snapshot taken after publication). */
+    if (*(const volatile u32 *)(bias + MAIN_PUB_ROW + 0x40) == 19u &&
+        __atomic_load_n(stock_row_ptr, __ATOMIC_ACQUIRE) == stock_storage) {
+        int st = fast_verify_ap_and_publish(bias, 0, generation);
+        if (st) return st;
+        req->ap_published = 1;
+        return 0;
+    }
+
+    u32 expected_state = 0;
+    if (!__atomic_compare_exchange_n(&self_state, &expected_state, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return expected_state == 1 ? -16 : -114;
+
+    memset(result, 0, sizeof(result));
+    memset(words, 0, sizeof(words));
+    words[0] = 1; words[1] = sc(172, 0, 0, 0, 0, 0, 0); words[2] = sc(178, 0, 0, 0, 0, 0, 0);
+    u64 hint = 0, roots[4];
+    long status = 0;
+    u64 *report = (void *)(result + 44 + 256 + TRIAL_EXTRA);
+    report[0] = TRIAL_MAGIC;
+
+    /* Read-only wait for libObj.so + image_02_32_IPSX.uxc + icon/OSD guards BEFORE mmap/clone. */
+    long wait_rc = fast_wait_icon_ready(bias, generation);
+    if (wait_rc) {
+        status = 14;
+        req->status_detail = (u64)wait_rc;
+        goto done;
+    }
+    if (req->version >= 3) ((struct fl23_fast_request_v3 *)req)->uptime_icon_ready_ns = now();
+
+    if (!prep_maps(&trial_bias, &hint) || trial_bias != bias || !main_guard_check(trial_bias)) {
+        status = 3; goto done;
+    }
+    if (!prep_roots(trial_bias, roots, trial_prepare_data + 256)) {
+        status = 4; goto done;
+    }
+
+    long mapped = sc(222, hint, MAIN_RESERVE, 3, 0x21, -1, 0);
+    if ((u64)mapped >= (u64)-4095) { status = 5; goto done; }
+    trial_owned = (u64)mapped;
+    u64 owned = trial_owned;
+    req->owned_out = owned;
+    words[4] = bias; words[5] = owned; words[6] = MAIN_RESERVE; trial_prepare_words[5] = owned;
+    if (!prep_address(bias, owned) || main_fill((u8 *)owned, bias, owned)) { status = 5; goto cleanup; }
+    if (prep_protect(owned)) { status = 6; goto cleanup; }
+    for (u32 i = 0; i < sizeof(main_permissions) / sizeof(main_permissions[0]); ++i)
+        if (main_permissions[i].permissions & 4) prep_cache(owned + main_permissions[i].offset, 4096);
+    trial_code_ready = 1;
+    if (main_ro_check(owned, bias, &words[7])) { status = 6; goto cleanup; }
+
+    status = prep_cycle(bias, owned, roots, trial_prepare_data);
+    for (u32 i = 0; i < 32; ++i) trial_prepare_words[i] = words[i];
+    if (status) goto cleanup;
+    status = fl23_main_publication_bind(bias, owned, &trial_binding);
+    if (status) { status = 7; goto cleanup; }
+
+    /* Restore both looks' adjustments before the first menu read and bind
+     * the live extension so native SAVE persists /setting/fl23nbk. */
+    u64 context = owned + MAIN_CONTEXT;
+    if (CALL1(FL23_STATE_BIND_EXTENSION, context)) {
+        status = 7; goto cleanup;
+    }
+    struct fl23_fast_staged_look *staged = (void *)(owned + FAST_STAGED_LOOK_OFFSET);
+    for (u32 i = 0; i < sizeof(*staged); ++i) ((volatile u8 *)staged)[i] = 0;
+    u32 selector = 0xffffffffu;
+    int saved_st = (int)CALL2(FL23_STATE_LOAD, context, &selector);
+    if (!saved_st) {
+        CALL1(FL23_STATE_SET_SELECTOR, selector);
+        if (CALL3(FL23_MAIN_PACK_SHADOW, context, staged->page, sizeof(staged->page)) ||
+            (selector >= 17 && selector <= 18 &&
+             CALL4(FL23_MAIN_MODEL_PROJECTION, context, bias, selector, staged->mirror)))
+            saved_st = -22;
+    }
+    staged->loaded = 1;
+    staged->status = saved_st;
+    staged->selector = saved_st ? 0xffffffffu : selector;
+    staged->owner = owned;
+    staged->startup_word = generation << 2;
+    staged->original_selector = ((u32(*)(u32))(bias + FAST_BOOT_STOCK_GETTER_RVA))(0x530);
+    if (saved_st && staged->original_selector < 16)
+        CALL1(FL23_STATE_SET_SELECTOR, staged->original_selector);
+    req->saved_selector = staged->selector;
+
+    volatile u8 *apply_dst = (volatile u8 *)(owned + FAST_APPLY_SAVED_OFFSET);
+    for (u32 i = 0; i < sizeof(fast_apply_saved_code); ++i) apply_dst[i] = fast_apply_saved_code[i];
+    if (sc(226, owned + FAST_APPLY_SAVED_OFFSET, 4096, 5, 0, 0, 0)) {
+        status = 6; goto cleanup;
+    }
+    prep_cache(owned + FAST_APPLY_SAVED_OFFSET, 4096);
+
+    /* Menu readers can hold this pointer across a failed publication. The
+     * immutable copy lives in App state and is independent of trial_owned. */
+    const u8 *orig_row = (const u8 *)(bias + MAIN_PUB_ROW);
+    u64 original_fallback = __atomic_load_n(stock_row_ptr, __ATOMIC_ACQUIRE);
+    if (*(const volatile u32 *)(orig_row + 0x40) != 17u ||
+        *(const volatile u64 *)(orig_row + 0x48) != bias + MAIN_PUB_LEAVES ||
+        (original_fallback && (original_fallback != stock_storage ||
+                              !same((const u8 *)stock_storage, orig_row, 80)))) {
+        status = 7; goto cleanup;
+    }
+    if (!original_fallback) {
+        for (u32 i = 0; i < 80; ++i) ((volatile u8 *)stock_storage)[i] = orig_row[i];
+        __atomic_store_n(stock_row_ptr, stock_storage, __ATOMIC_RELEASE);
+    }
+
+    /* Run the exact proven stop-the-world atomic publication controller, with parent-side
+     * pre-clone quiescence (0 forks, 0 freezes during boot D-state/churn) and 500ms backoff
+     * after any actual clone() transient refusal to protect appFw/CP heartbeat duty cycle. */
+    u32 icon_pre_refusals = 0, d_refusals = 0, budget_refusals = 0, rollback_refusals = 0, other_refusals = 0, pre_skips = 0;
+    u64 first_fail_h14 = 0, first_fail_detail = 0;
+    for (u32 ctrl_attempt = 0; ctrl_attempt < 64; ++ctrl_attempt) {
+        if ((__atomic_load_n(ready_ptr, __ATOMIC_ACQUIRE) >> 2) != generation) {
+            status = 11; goto cleanup;
+        }
+        if (fast_wait_quiescent(bias, generation, &pre_skips)) {
+            status = 11; goto cleanup;
+        }
+        memset(words, 0, sizeof(words)); words[0] = 1;
+        target_pid = sc(172, 0, 0, 0, 0, 0, 0); target_tid = sc(178, 0, 0, 0, 0, 0, 0);
+        words[1] = target_pid; words[2] = target_tid;
+        process_path(task_root, target_pid, "/task");
+        process_path(maps_path, target_pid, "/maps");
+        long region = sc(222, 0, AT_ALLOC, 3, 0x21, -1, 0);
+        if ((u64)region >= (u64)-4095) { status = 8; goto cleanup; }
+        shared = (void *)region; words[7] = region;
+        for (u32 i = 0; i < AT_ALLOC; i += 4096) ((volatile u8 *)shared)[i] = 0;
+        req->controller_unresolved = 1;
+        long child = sc(220, 0, 0, 0, 0, 0, 0);
+        if (!child) controller();
+        words[3] = child;
+        if (child < 0) {
+            req->controller_unresolved = 0;
+            words[8] = sc(215, region, AT_ALLOC, 0, 0, 0, 0);
+            status = 9; goto cleanup;
+        }
+        int exit_status = 0; long waited = 0;
+        for (u32 i = 0; i < 1000; ++i) {
+            waited = sc(260, child, (long)&exit_status, 0x40000001, 0, 0, 0);
+            if (waited == child) { if (((u32)exit_status & 255) == 127) waited = -1000; break; }
+            if (waited < 0 && waited != -4) break;
+            delay(5000000);
+        }
+        words[4] = waited; words[5] = (u32)exit_status;
+        if (waited != child) { words[8] = -999; status = 10; goto done; }
+        req->controller_unresolved = 0;
+        __asm__ volatile("dmb ish" ::: "memory");
+        for (u32 i = 0; i < AT_SIZE; ++i) result[44 + 256 + i] = shared[i];
+        words[6] = AT_SIZE;
+        words[8] = sc(215, region, AT_ALLOC, 0, 0, 0, 0);
+        words[9] = sc(172, 0, 0, 0, 0, 0, 0); words[10] = sc(178, 0, 0, 0, 0, 0, 0);
+        {
+            const u64 *snap_h = (const void *)(result + 44 + 256);
+            if (snap_h[14] == 5) ++d_refusals;
+            if (snap_h[14] == 7) ++budget_refusals;
+            if (snap_h[14] && !first_fail_h14) {
+                first_fail_h14 = snap_h[14];
+                if (snap_h[14] == 15) {
+                    const struct main_commit_report *cm = (const void *)((const u8 *)report + MAIN_PUBLISH_COMMIT_OFFSET);
+                    const struct main_readers_report *rd = (const void *)((const u8 *)report + MAIN_PUBLISH_READERS_OFFSET);
+                    first_fail_detail = (((u64)(u32)cm->plan_rc) << 32) |
+                                        (((u64)(cm->plan.state.status & 0xffffu)) << 16) |
+                                        ((u64)(rd->status & 0xffffu));
+                } else {
+                    first_fail_detail = snap_h[28];
+                }
+            }
+        }
+        fast_fill_v3_diag(req, ctrl_attempt + 1, d_refusals, budget_refusals, result + 44 + 256, report);
+        if (req->version >= 3) {
+            struct fl23_fast_request_v3 *v3 = (void *)req;
+            v3->pre_quiesce_skips = pre_skips;
+            v3->other_refusals = other_refusals;
+            v3->first_fail_h14 = first_fail_h14;
+            v3->first_fail_detail = first_fail_detail;
+        }
+        if (!exit_status && !words[8] && words[9] == target_pid && words[10] == target_tid &&
+            report[7] == MAIN_COMMIT_PUBLISHED) {
+            status = 0;
+            break;
+        }
+        int transient = fast_is_transient_no_write(result + 44 + 256, report);
+        u64 snap_status = ((const u64 *)(result + 44 + 256))[14];
+        if (transient == 2) ++icon_pre_refusals;
+        else if (transient == 3) ++rollback_refusals;
+        else if (transient == 1 && snap_status != 5 && snap_status != 7) ++other_refusals;
+        if (req->version >= 3) ((struct fl23_fast_request_v3 *)req)->other_refusals = other_refusals;
+        int allow_retry = 0;
+        if (transient == 2) allow_retry = icon_pre_refusals < 16;
+        else if (transient == 3) allow_retry = rollback_refusals < 3;
+        else if (transient == 1) {
+            if (snap_status == 5) allow_retry = d_refusals < 40;
+            else if (snap_status == 7) allow_retry = budget_refusals < 6;
+            else allow_retry = other_refusals < 16;
+        }
+        if (!words[8] && words[9] == target_pid && words[10] == target_tid &&
+            !((u32)exit_status & 0x7fu) && ctrl_attempt + 1 < 64 && allow_retry) {
+            delay(snap_status == 5 ? 150000000ULL : 500000000ULL);
+            continue;
+        }
+        status = 11;
+        if (((u32)exit_status & 0x7fu) || words[8] || words[9] != target_pid || words[10] != target_tid ||
+            (report[7] != MAIN_COMMIT_NO_WRITE && report[7] != MAIN_COMMIT_ROLLED_BACK &&
+             !(report[7] == 0 && transient)))
+            goto done;
+        goto cleanup;
+    }
+
+    /* Verify runtime AP projection and publish AP ready bit (1). */
+    int ap_st = fast_verify_ap_and_publish(bias, owned, generation);
+    if (ap_st) { status = 13; req->status_detail = (u64)(long)ap_st; goto done; }
+    req->ap_published = 1;
+
+    /* Arm saved-look dispatch record for native model-gate / worker-unlock hooks. */
+    if (staged->loaded && !staged->status && (staged->selector == 17 || staged->selector == 18)) {
+        u64 ready_both = (generation << 2) | 3ULL;
+        struct fl23_fast_dispatch_record *rec = (void *)(bias + FAST_BOOT_DISPATCH_RVA);
+        rec->bias = bias;
+        rec->owned = owned;
+        rec->report = owned + FAST_STAGED_LOOK_OFFSET;
+        rec->entry = owned + FAST_APPLY_SAVED_OFFSET;
+        __atomic_store_n(&rec->ready, ready_both, __ATOMIC_RELEASE);
+        req->dispatch_armed = 1;
+        /* If the native model gate already opened and its queue is empty, claim once immediately. */
+        if (*(const volatile u8 *)(bias + FAST_BOOT_MODEL_GATE_RVA) == 1 &&
+            __atomic_load_n(ready_ptr, __ATOMIC_ACQUIRE) == ready_both &&
+            fast_model_queue_empty(bias)) {
+            u64 expected = ready_both;
+            if (__atomic_compare_exchange_n(&rec->ready, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                ((long(*)(u64, u64, u64, u64))(owned + FAST_APPLY_SAVED_OFFSET))(
+                    bias, owned, owned + FAST_STAGED_LOOK_OFFSET, ready_both);
+            }
+        }
+    }
+    goto done;
+
+cleanup:
+    if (report[7] != MAIN_COMMIT_PUBLISHED) {
+        report[5] = trial_release();
+        if (report[5]) status = 12;
+        else req->owned_out = 0;
+    }
+done:
+    if (status != 13 && status != 14) req->status_detail = (u64)status;
+    if (req->version >= 3) ((struct fl23_fast_request_v3 *)req)->uptime_done_ns = now();
+    __atomic_store_n(&self_state, status ? 3u : 2u, __ATOMIC_RELEASE);
+    return status;
 }

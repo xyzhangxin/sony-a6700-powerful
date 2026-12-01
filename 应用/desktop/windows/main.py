@@ -663,10 +663,14 @@ class Window(Views,QMainWindow):
         box.addButton(QMessageBox.StandardButton.Close);box.exec()
         if box.clickedButton()==link:QDesktopServices.openUrl(QUrl('https://zadig.akeo.ie/'))
 
-    def confirm_write(self, action):
+    def confirm_write(self, action, *, fl23_update=False, feature_id="fl23"):
         if self.inflight or self.state.get('busy'):
             return
         rows = [r for r in self.state.get('features', []) if r.get('selected') and r.get('available', True)]
+        revision = self.state.get('revision')
+        if fl23_update:
+            rows = [r for r in self.state.get('features', []) if r['id'] == feature_id
+                    and r.get('available', True) and r.get('update_available')]
         if not rows:
             return
         target='enabled' if action=='unlock' else 'disabled'
@@ -674,14 +678,25 @@ class Window(Views,QMainWindow):
         if not affected:
             return
         selection={r['id'] for r in rows}
-        dialog=OperationConfirmation(self,action,affected,self.physical,len(rows)-len(affected))
+        migration = ((self.state.get('reinstallation_updates') or {}).get(feature_id)
+                     if fl23_update else self.state.get('reinstallation') if action == 'unlock' else None)
+        dialog=OperationConfirmation(self,action,affected,self.physical,len(rows)-len(affected), migration=migration)
         try:
             result=dialog.exec()
         finally:
             dialog.dim.hide();dialog.dim.deleteLater();dialog.deleteLater()
         current={r['id'] for r in self.state.get('features',[]) if r.get('selected') and r.get('available',True)}
-        if result==OperationConfirmation.DialogCode.Accepted and current==selection and not self.inflight and self.state.get('compatible'):
-            self.command(action)
+        if result != OperationConfirmation.DialogCode.Accepted or self.inflight or not self.state.get('compatible'):
+            return
+        if self.state.get('revision') != revision:
+            return
+        extra = {'reinstall_confirmation': migration['confirmation']} if migration else {}
+        if fl23_update:
+            if feature_id != 'fl23':
+                extra['feature_id'] = feature_id
+            self.command('update_fl23', **extra)
+        elif current == selection:
+            self.command(action, **extra)
 
     def closeEvent(self, event: QCloseEvent):
         if self.state.get('busy') or self.inflight or self.audio_import_flow_active:

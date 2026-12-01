@@ -30,14 +30,14 @@ class WindowsDriverTests(unittest.TestCase):
 
     def test_prepare_is_silent_when_both_identities_are_ready(self):
         def state(pid):
-            return dict(present=pid == 0x0E76, winusb=True)
+            return dict(pid=pid, present_count=int(pid == 0x0E76), present=pid == 0x0E76, winusb=True)
         with patch('sys.platform', 'win32'), patch.object(driver, 'driver_state', side_effect=state), \
              patch.object(driver, 'DriverSession', side_effect=AssertionError('unexpected UAC')):
             self.assertIsNone(driver.prepare(Path('unused')))
 
     def test_prepare_starts_one_driver_only_elevated_session(self):
         def state(pid):
-            return dict(present=pid == 0x0E76, winusb=pid == 0x0E76)
+            return dict(pid=pid, present_count=int(pid == 0x0E76), present=pid == 0x0E76, winusb=pid == 0x0E76)
         session = Mock(); session.start.return_value = session
         with patch('sys.platform', 'win32'), patch.object(driver, 'driver_state', side_effect=state), \
              patch.object(driver, 'service_staged', return_value=False), \
@@ -52,20 +52,74 @@ class WindowsDriverTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 session=driver.DriverSession(folder)
                 session.status.write_text(json.dumps(dict(stage=stage,pid=0x0336)), encoding='utf-8')
-                with patch.object(driver,'_runas',return_value=123),                      patch.object(driver.time,'sleep',side_effect=AssertionError('must not wait')):
-                    self.assertIs(session.start(),session)
+                with patch.object(driver, '_runas', return_value=123), \
+                     patch.object(driver, '_current_msc', return_value=dict(winusb=True)):
+                    self.assertIs(session.start(), session)
 
-    def test_driver_session_uses_actual_driver_state_when_status_is_unavailable(self):
+    def test_staged_service_waits_for_current_msc_binding(self):
         with tempfile.TemporaryDirectory() as folder:
-            session=driver.DriverSession(folder)
-            with patch.object(driver,'_runas',return_value=123),                  patch.object(driver,'driver_state',return_value=dict(winusb=False)),                  patch.object(driver,'service_staged',return_value=True),                  patch.object(driver.time,'sleep',side_effect=AssertionError('must not wait')):
-                self.assertIs(session.start(),session)
+            session = driver.DriverSession(folder)
+            with patch.object(driver, '_runas', return_value=123), \
+                 patch.object(driver, '_current_msc', side_effect=[dict(winusb=False), dict(winusb=True)]), \
+                 patch.object(driver, 'driver_state', return_value=dict(winusb=False)), \
+                 patch.object(driver, 'service_staged', return_value=True), \
+                 patch.object(driver.time, 'sleep') as wait:
+                self.assertIs(session.start(), session)
+                wait.assert_called_once()
+
+    def test_helper_error_wins_over_staged_driver_and_closes_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = driver.DriverSession(folder)
+            session.status.write_text(json.dumps(dict(stage='error', error='fixture')))
+            with patch('sys.platform', 'win32'), patch.object(driver, 'DriverSession', return_value=session), \
+                 patch.object(driver, '_runas', return_value=None), \
+                 patch.object(driver, '_current_msc', return_value=dict(winusb=False)), \
+                 patch.object(driver, 'service_staged', return_value=True):
+                with self.assertRaisesRegex(DeviceError, 'fixture'):
+                    driver.prepare(folder)
+            self.assertTrue(session.stop.exists())
+
+    def test_driver_state_prefers_present_port_and_rejects_duplicate_camera(self):
+        old = dict(pid=0x0e76, service='winusb')
+        current = dict(pid=0x0e76, service='usbstor')
+        with patch.object(driver, 'devices', side_effect=[[old, current], [current]]):
+            self.assertFalse(driver.driver_state(0x0e76)['winusb'])
+        with patch.object(driver, 'devices', side_effect=[[old], []]):
+            self.assertFalse(driver.driver_state(0x0e76)['winusb'])
+        with patch.object(driver, 'devices', return_value=[current, old]):
+            with self.assertRaisesRegex(DeviceError, '多台'):
+                driver._current_msc()
+
+    def test_prepare_waits_for_newly_enumerated_msc_before_driver_decision(self):
+        current = dict(pid=0x0e76, winusb=False)
+        with patch('sys.platform', 'win32'), patch.object(driver, '_current_msc', side_effect=[None, current]), \
+             patch.object(driver, 'devices', side_effect=[[], [dict(pid=0x0e76)]]), \
+             patch.object(driver.time, 'sleep') as wait, patch.object(driver, 'DriverSession') as session:
+            self.assertIs(driver.prepare(Path('unused')), session.return_value.start.return_value)
+            wait.assert_called_once_with(.5)
+            session.return_value.start.assert_called_once()
+
+    def test_prepare_without_msc_explains_known_modes_and_preserves_unknown_fallback(self):
+        for pids, message in (([], '数据线|数据传输'), ([0x0ec2], '数据传输'),
+                              ([0x0ec3, 0x0e78], '电脑遥控'), ([0x04ef], '供电'),
+                              ([0xabcd], None)):
+            with self.subTest(pids=pids), patch('sys.platform', 'win32'), \
+                 patch.object(driver, '_current_msc', return_value=None), \
+                 patch.object(driver, 'devices', return_value=[dict(pid=p) for p in pids]), \
+                 patch.object(driver.time, 'sleep') as sleep, patch.object(driver, 'DriverSession') as session:
+                if message:
+                    with self.assertRaisesRegex(DeviceError, message):
+                        driver.prepare(Path('unused'))
+                else:
+                    self.assertIsNone(driver.prepare(Path('unused')))
+                self.assertLessEqual(sleep.call_count, 8)
+                session.assert_not_called()
 
     def test_worker_binds_msc_then_service_with_one_process(self):
         calls = []
         def state(pid):
             present = pid != 0x047D and (pid != 0x0336 or 0x0336 in calls)
-            return dict(present=present, winusb=pid in calls)
+            return dict(pid=pid, present_count=int(present), present=present, winusb=pid in calls)
         def bind(pid, destination):
             calls.append(pid)
         with tempfile.TemporaryDirectory() as folder:

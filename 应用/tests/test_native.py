@@ -178,6 +178,19 @@ class NativeTests(unittest.TestCase):
         raw=bytearray(request(self.profile,self.nonce,self.before,self.after));raw[24]^=1
         result,_,machine=self.writer(config=bytes(raw))
         self.assertEqual(result['status'],2);self.assertEqual(machine.write_count,0)
+    def test_sound_cp_sector_mask_allows_tbb1_and_legacy_tail_only(self):
+        row=self.profile.entries[258]
+        self.assertEqual((row['device'],row['device_offset'],row['edit_ids']),(2,6109184,['cp-5d38b5','cp-5d3900']))
+        before=list(self.before);after=list(self.before)
+        b_sec=bytearray(512);b_sec[181]=0x1f;b_sec[256]=0x03
+        a_sec=bytearray(512);a_sec[181]=0x0e;a_sec[256]=0x00
+        before[258]=bytes(b_sec);after[258]=bytes(a_sec)
+        cfg=request(self.profile,self.nonce,before,after)
+        result,blocks,machine=self.writer(current=before,config=cfg)
+        self.assertEqual(result['status'],0);self.assertEqual(blocks[258],after[258]);self.assertEqual(machine.write_count,1)
+        forged=bytearray(cfg);forged[56+258*1024+512+180]=0x99
+        bad,blocks2,machine2=self.writer(current=before,config=bytes(forged))
+        self.assertEqual(bad['status'],2);self.assertEqual(machine2.write_count,0);self.assertEqual(blocks2,before)
 
 
 if __name__=='__main__':unittest.main()

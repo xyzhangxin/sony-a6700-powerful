@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import socket
+import subprocess
 import threading
 from types import SimpleNamespace
 import unittest
@@ -68,6 +69,7 @@ class BundledTests(unittest.TestCase):
         self.assertEqual(args[0],'/usr/bin/osascript')
         self.assertIn('quoted form',args[2])
         self.assertIn('administrator privileges',args[2])
+        self.assertNotIn('System Events', args[2])
         self.assertNotIn('>/dev/null 2>&1 &',args[2])
         self.assertEqual(args[-3],str(self.root/'capture'))
         self.assertEqual(run.call_count,1)
@@ -78,6 +80,36 @@ class BundledTests(unittest.TestCase):
              patch('a6700_unlock.usb.backend.subprocess.run',return_value=SimpleNamespace(returncode=1)) as run:
             with self.assertRaises(DeviceError):capture_macos(lambda _:None)
         self.assertEqual(run.call_count,1)
+
+    def test_macos_authorization_errors_are_actionable_and_hide_command_arguments(self):
+        results = [(subprocess.TimeoutExpired(['/private/host-path'], 120), '授权超时'),
+                   (SimpleNamespace(returncode=1, stderr='User canceled. (-128)'), '授权已取消')]
+        for result, message in results:
+            with self.subTest(message=message), patch('a6700_unlock.usb.backend.subprocess.run') as run:
+                if isinstance(result, Exception):
+                    run.side_effect = result
+                else:
+                    run.return_value = result
+                with self.assertRaisesRegex(DeviceError, message) as caught:
+                    _CaptureSession(self.root/'capture', lambda _: None)
+                self.assertNotIn('/private/', str(caught.exception))
+                run.assert_called_once()
+
+    def test_closed_capture_stream_discards_session_until_next_explicit_connection(self):
+        from a6700_unlock.usb import backend
+        session = object.__new__(_CaptureSession)
+        session.stream = Mock()
+        session.stream.readline.return_value = b''
+        replacement = Mock()
+        with patch.object(backend, '_capture_session', session), \
+             patch.object(session, 'close') as close, \
+             patch.object(backend, '_CaptureSession', return_value=replacement) as create:
+            with self.assertRaisesRegex(DeviceError, '连接中断'):
+                backend._bundled_capture(self.root/'capture', lambda _: None)
+            close.assert_called_once()
+            create.assert_not_called()
+            backend._bundled_capture(self.root/'capture', lambda _: None)
+            replacement.capture.assert_called_once()
 
     def test_capture_session_reuses_one_socket_for_capture_and_shutdown(self):
         finished = threading.Event()

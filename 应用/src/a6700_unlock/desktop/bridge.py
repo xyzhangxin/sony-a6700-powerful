@@ -57,9 +57,9 @@ def main():
                     thread.start()
                     continue
                 if command in ('inspect', 'unlock', 'close', 'backup', 'restore', 'update_fl23', 'update_ftp'):
-                    if command=='update_fl23':controller.reserve_fl23_update()
+                    if command=='update_fl23':controller.reserve_update(request.get('feature_id', 'fl23'), request.get('reinstall_confirmation'))
                     elif command=='update_ftp':controller.reserve_ftp_update()
-                    else:controller.reserve(command, request.get('backup_id') if command == 'restore' else None)
+                    else:controller.reserve(command, request.get('backup_id') if command == 'restore' else None, reinstall_confirmation=request.get('reinstall_confirmation'))
                     emit('state', state=controller.snapshot(), request_id=request_id)
                     thread = Thread(target=run, args=(request_id,), daemon=True)
                     thread.start()
@@ -80,9 +80,9 @@ def main():
                 elif command == 'restart_preparation':
                     state = controller.restart_preparation()
                 elif command == 'select_feature':
-                    state = controller.set_feature_selection(request.get('id'), request.get('value'))
+                    state = controller.set_feature_selection(request.get('id'), request.get('value'), action=request.get('selection_action'))
                 elif command == 'select':
-                    state = controller.select_features(request.get('mode'))
+                    state = controller.select_features(request.get('mode'), action=request.get('selection_action'))
                 elif command == 'acknowledge_check':
                     state = controller.acknowledge_check()
                 elif command == 'shutdown':

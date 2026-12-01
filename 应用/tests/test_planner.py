@@ -291,13 +291,62 @@ class PlannerTests(unittest.TestCase):
         catalog = load_catalog()
         self.assertEqual({f["id"] for f in catalog.data["features"]},
                          {"ftp", "shutter", "exposure", "sound", "pixel_shift", "dynamic_active"})
-        self.assertEqual(len(catalog.edits), 357)
+        self.assertEqual(len(catalog.edits), 358)
         self.assertEqual(catalog.data["historical_app_only_parent_permission_bytes"], 12)
         self.assertEqual(catalog.summary()["images"]["app"]["changed_bytes"], 123)
         self.assertEqual(catalog.summary()["images"]["wbi"]["changed_bytes"], 228)
         self.assertEqual(catalog.summary()["images"]["cpapp"]["changed_bytes"], 1)
         sound = next(f for f in catalog.data["features"] if f["id"] == "sound")
         self.assertNotIn("requires", sound)
+        by_id = {e.id: e for e in catalog.edits if e.feature == "sound"}
+        self.assertEqual((by_id["cp-5d38b5"].disabled, by_id["cp-5d38b5"].enabled), (b"\x1f", b"\x0e"))
+        self.assertEqual((by_id["cp-5d3900"].disabled, by_id["cp-5d3900"].enabled), (b"\x00", b"\x00"))
+        self.assertEqual(by_id["cp-5d3900"].state(b"\x00"), "neutral")
+        self.assertEqual(by_id["cp-5d3900"].state(b"\x03"), "legacy")
+
+    def test_sound_cp_legacy_mecha_tail_repairs_to_tbb1_without_extra_sectors(self):
+        from a6700_unlock.device_profile import DeviceProfile, inspect_sectors, load_device_profile
+        catalog = load_catalog()
+        real = load_device_profile(catalog)
+        data = deepcopy(real.data)
+        sectors = [bytearray(512) for _ in data["entries"]]
+        by_file = {(r.get("image"), r.get("file_offset")): r["index"]
+                   for r in data["entries"] if r["role"] == "target"}
+        for edit in catalog.edits:
+            for at, byte in zip(range(edit.offset, edit.end), edit.disabled):
+                sectors[by_file[(edit.image, at // 512 * 512)]][at % 512] = byte
+        for row, raw, mask in zip(data["entries"], sectors, real.masks()):
+            if row["role"] == "target":
+                norm = bytearray(raw)
+                for at in range(512):
+                    if mask[at // 8] & (1 << (at % 8)):
+                        norm[at] = 0
+                row["unmanaged_sha256"] = hashlib.sha256(norm).hexdigest()
+            else:
+                row["sha256"] = hashlib.sha256(raw).hexdigest()
+        profile = DeviceProfile.from_dict(data, catalog)
+        stock = list(map(bytes, sectors))
+        plan0, unlocked = inspect_sectors(profile, stock, "unlock", features=["sound"])
+        self.assertTrue(plan0["compatible"])
+        self.assertEqual(unlocked[258][181], 0x0E)
+        self.assertEqual(unlocked[258][256], 0x00)
+        legacy = list(map(bytearray, unlocked))
+        legacy[258][181] = 0x1F
+        legacy[258][256] = 0x03
+        legacy = list(map(bytes, legacy))
+        inspected, _ = inspect_sectors(profile, legacy, "inspect")
+        sound_row = next(f for f in inspected["features"] if f["id"] == "sound")
+        self.assertTrue(inspected["compatible"])
+        self.assertEqual(sound_row["state"], "partial")
+        fix_plan, fixed = inspect_sectors(profile, legacy, "unlock", features=["sound"])
+        self.assertEqual((fix_plan["status"], fix_plan["changed_sectors"], fix_plan["changed_bytes"]), ("ready", 1, 2))
+        self.assertEqual(fix_plan["changed_indices"], [258])
+        self.assertEqual((fixed[258][181], fixed[258][256]), (0x0E, 0x00))
+        after_inspect, _ = inspect_sectors(profile, fixed, "inspect")
+        self.assertEqual(next(f for f in after_inspect["features"] if f["id"] == "sound")["state"], "enabled")
+        _, closed = inspect_sectors(profile, fixed, "close", features=["sound"])
+        self.assertEqual((closed[258][181], closed[258][256]), (0x1F, 0x00))
+        self.assertEqual(closed, stock)
 
 
 if __name__ == "__main__":

@@ -113,7 +113,7 @@ def run(window, report):
         right=window.scroll.widget().findChild(QWidget,'actionPanel')
         assert left is not None and right is not None
         assert right.x()>left.x()+left.width()
-        assert right.width()==270
+        assert right.width()==286
         assert window.footer_host.isVisible()
         assert window.footer_host.geometry().bottom()<=window.centralWidget().height()
         from PySide6.QtWidgets import QLabel as _QLabel
@@ -130,20 +130,64 @@ def run(window, report):
         assert window.camera_tab.font().pixelSize() == window.market_tab.font().pixelSize()
         checks.append('feature-status-right-aligned-and-market-button-left')
         checks.append('mac-layout-two-column-workspace-and-fixed-footer')
+        from PySide6.QtWidgets import QScrollArea
+        window.resize(980, 720)
+        for _ in range(8): app.processEvents()
+        feature_scroll = left.findChild(QScrollArea, 'featureListScroll')
+        capture('minimum-size')
+        assert feature_scroll is not None and feature_scroll.verticalScrollBar().maximum() > 0, 'Feature list has no independent scroll range'
+        assert window.scroll.verticalScrollBar().maximum() == 0, f'Outer range {window.scroll.verticalScrollBar().maximum()}, page {window.scroll.widget().height()}, viewport {window.scroll.viewport().height()}'
+        before = right.mapTo(window, right.rect().topLeft())
+        feature_scroll.verticalScrollBar().setValue(feature_scroll.verticalScrollBar().maximum())
+        app.processEvents()
+        assert right.mapTo(window, right.rect().topLeft()) == before
+        assert right.mapTo(window, right.rect().bottomRight()).y() < window.footer_host.y(), 'Action panel extends behind footer'
+        assert any(b.text() == '关闭功能' and b.isVisible() for b in right.findChildren(QPushButton))
+        capture('independent-feature-scroll')
+        feature_scroll.verticalScrollBar().setValue(0)
+        window.resize(1060, 770)
+        checks.append('independent-feature-scroll-keeps-action-panel-visible-at-minimum-size')
+
         # The native row action must expose the 0.4.1 repair update without
         # requiring a simulated legacy package or touching a real device.
         saved=window.state
         rows=[dict(row) for row in saved['features']]
         legacy=next(row for row in rows if row['id']=='fl23')
-        legacy.update(state='enabled',selected=True,update_available=True,installed_revision=1,target_revision=2)
-        window.state=dict(saved,features=rows);window.set_action('unlock');app.processEvents()
+        legacy.update(state='enabled',selected=True,update_available=True,installed_revision=7,target_revision=8)
+        for row in rows:
+            if row['id'] in ('fl23', 'creative_look_names', 'custom_shutter_sound', 'sound'):
+                row.update(state='enabled')
+                if row['id'] != 'sound':
+                    row.update(observed_carrier_revision=7, reinstall_required=True)
+        from a6700_unlock.reinstallation import plan_reinstallation
+        migration = plan_reinstallation(rows, ['fl23'])
+        legacy_state=dict(saved,features=rows,reinstallation_updates={'fl23': migration})
+        window.state=legacy_state;window.set_action('unlock');app.processEvents()
         update=window.scroll.widget().findChild(QPushButton,'fl23UpdateButton')
         assert update is not None and update.isEnabled()
         from PySide6.QtWidgets import QLabel
         assert any('已解锁 · 可更新' in item.text() for item in window.scroll.widget().findChildren(QLabel))
         capture('fl23-update')
         with patch.object(window.client,'send') as send:
-            update.click();send.assert_called_once_with('update_fl23')
+            descriptions=[]
+            def cancel_migration():
+                dialog=app.activeModalWidget()
+                descriptions.append(' '.join(item.text() for item in dialog.findChildren(QLabel)))
+                dialog.reject()
+            QTimer.singleShot(100, cancel_migration)
+            update.click()
+            send.assert_not_called()
+            assert '将重装 4 项' in descriptions[0] and '10 个自定义声音槽' in descriptions[0]
+            def invalidate_migration():
+                window.state=dict(legacy_state,revision=legacy_state['revision']+1)
+                app.activeModalWidget().accept()
+            QTimer.singleShot(100, invalidate_migration)
+            update.click()
+            send.assert_not_called()
+            window.state=legacy_state
+            QTimer.singleShot(100, lambda: app.activeModalWidget().accept())
+            update.click()
+            send.assert_called_once_with('update_fl23',reinstall_confirmation=migration['confirmation'])
         assert window.inflight=='update_fl23'
         window.inflight=None;window.operation_started=False;window.state=saved;window.scroll.setEnabled(True);window.render()
         ftp_row = next(row for row in rows if row['id'] == 'ftp')
@@ -161,12 +205,13 @@ def run(window, report):
         checks.append('legacy-fl23-status-and-exclusive-update-command')
         for action in ('unlock','close'):
             window.set_action(action)
+            until(lambda: not window.inflight)
             window.command('select', mode='all')
             until(lambda: all(row.get('selected') for row in window.state['features'] if row.get('available',True)))
             from PySide6.QtWidgets import QLabel
             notices=window.scroll.widget().findChildren(QLabel,'fl23StartupNotice')
             assert bool(notices)==(action=='unlock')
-            if action=='unlock':assert '90 秒' in notices[0].text()
+            if action=='unlock':assert '槽位' in notices[0].text()
             if action=='unlock':
                 choose_confirmation(action,False)
                 choose_confirmation(action,False,escape=True)
@@ -185,9 +230,9 @@ def run(window, report):
             notices=window.scroll.widget().findChildren(QLabel,'fl23StartupNotice')
             assert bool(notices)==(action=='unlock')
             if action=='unlock':
-                assert '90 秒' in notices[0].text()
+                assert '15 秒' in notices[0].text()
                 assert '10 秒' in result['aftercare']['steps'][3]['title']
-                assert '90 秒' in result['aftercare']['startup_notice']
+                assert '15 秒' in result['aftercare']['startup_notice']
             checks.append(action+'-result-six-steps-and-menu-checks')
             capture(action+'-result')
             window.command('restart_preparation')
@@ -201,7 +246,7 @@ def run(window, report):
                 ('fl23','unlock',{'fl23','creative_look_names'}),
                 ('fl23','close',{'creative_look_names'}),
                 ('creative_look_names','close',set())):
-            window.set_action(action);window.command('select',mode='none')
+            window.set_action(action);until(lambda: not window.inflight);window.command('select',mode='none')
             until(lambda:not any(f.get('selected') for f in window.state['features']))
             window.command('select_feature',id=feature,value=True)
             until(lambda:{f['id'] for f in window.state['features'] if f.get('selected')}=={feature})
@@ -332,7 +377,7 @@ def run(window, report):
         until(lambda:window.state.get('scenario')=='close-active' and window.state.get('phase')=='notice')
         window.command('acknowledge', value=True);until(lambda:window.state.get('notice_acknowledged'))
         window.command('prepare');until(lambda:window.state.get('phase')=='preparation');prepare()
-        window.set_action('close');window.command('select',mode='enabled')
+        window.set_action('close');until(lambda: not window.inflight);window.command('select',mode='enabled')
         until(lambda:all(row.get('selected') for row in window.state['features'] if row.get('available',True) and row.get('state')!='disabled'))
         choose_confirmation('close',True)
         until(lambda:window.state.get('phase')=='result' and not window.inflight)

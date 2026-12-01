@@ -12,11 +12,41 @@ int fl23_main_unpack_shadow(void *extension,const u8 *page,u32 bytes);
 
 static const char STATE_PATH[]="/setting/fl23nbk";
 static const u8 STATE_MAGIC_BYTES[8]={'F','L','2','3','S','T','0','1'};
-static const void *state_extension;
-static u32 state_selector;
+static void *state_extension;
+static volatile u32 state_selector;
+static volatile u32 state_lock;
 static u8 state_saved_page[PAGE_BYTES];
 static u32 state_saved_selector;
 static int state_saved_valid;
+
+static void state_lock_acquire(void) {
+    u32 tmp,status;
+    __asm__ volatile(
+        "1: ldaxr %w0, [%2]\n"
+        "   cbnz %w0, 1b\n"
+        "   mov %w0, #1\n"
+        "   stlxr %w1, %w0, [%2]\n"
+        "   cbnz %w1, 1b\n"
+        :"=&r"(tmp),"=&r"(status):"r"(&state_lock):"memory","cc");
+}
+
+static void state_lock_release(void) {
+    __asm__ volatile("stlr wzr, [%0]"::"r"(&state_lock):"memory");
+}
+
+static u32 state_get_selector_atomic(void) {
+    u32 value;
+    __asm__ volatile("ldar %w0, [%1]":"=r"(value):"r"(&state_selector):"memory");
+    return value;
+}
+
+static void state_sync_extension(void *extension) {
+    if(!extension||((u64)extension&15))return;
+    const u64 *hdr=(const u64*)extension;
+    u32 *words=(u32*)extension;
+    if(hdr[0]!=0x314e49414d333246ULL||words[2]!=2u||words[3]!=1u)return;
+    for(u32 i=0;i<22u;i++)words[136u+i]=words[4u+i*6u+1u];
+}
 
 static long state_sc(long n,long a,long b,long c,long d,long e,long f) {
     register long x8 __asm__("x8")=n,x0 __asm__("x0")=a,x1 __asm__("x1")=b,
@@ -95,11 +125,14 @@ static void state_record_make(u8 *record,u32 selector,u32 generation,const u8 *p
 
 int fl23_state_bind_extension(const void *extension) {
     if(!extension||((u64)extension&15))return -22;
-    state_extension=extension;state_saved_valid=0;return 0;
+    state_lock_acquire();
+    state_extension=(void*)extension;state_saved_valid=0;
+    state_lock_release();
+    return 0;
 }
 
 void fl23_state_set_selector(u32 selector) {
-    state_selector=selector;
+    __asm__ volatile("stlr %w0, [%1]"::"r"(selector),"r"(&state_selector):"memory");
 }
 
 static int state_page_same(const u8 *page,u32 selector) {
@@ -149,7 +182,7 @@ static int state_write(const void *extension,u32 selector) {
     long close_rc=state_close(fd);return close_rc<0?close_rc:0;
 }
 
-int fl23_state_save(const void *extension,u32 selector) {
+static int state_save_locked(const void *extension,u32 selector) {
     if(!extension||!state_selector_valid(selector))return -22;
     u8 page[PAGE_BYTES];
     if(fl23_main_pack_shadow(extension,page,PAGE_BYTES))return -22;
@@ -159,32 +192,46 @@ int fl23_state_save(const void *extension,u32 selector) {
     return result;
 }
 
+int fl23_state_save(const void *extension,u32 selector) {
+    state_lock_acquire();
+    int result=state_save_locked(extension,selector);
+    state_lock_release();
+    return result;
+}
+
 int fl23_state_save_bound(void) {
-    if(!state_extension)return -19;
-    return fl23_state_save(state_extension,state_selector);
+    state_lock_acquire();
+    void *ext=state_extension;
+    if(!ext){state_lock_release();return -19;}
+    state_sync_extension(ext);
+    int result=state_save_locked(ext,state_get_selector_atomic());
+    state_lock_release();
+    return result;
 }
 
 int fl23_state_load(void *extension,u32 *selector) {
     if(!extension||!selector)return -22;
+    state_lock_acquire();
     long fd=state_sc(56,-100,(long)STATE_PATH,0x88000,0,0,0);
-    if(fd<0)return fd;
+    if(fd<0){state_lock_release();return fd;}
     long size=state_sc(62,fd,0,2,0,0,0);
-    if(size<0){long close_rc=state_close(fd);return close_rc<0?close_rc:size;}
+    if(size<0){long close_rc=state_close(fd);state_lock_release();return close_rc<0?close_rc:size;}
     if(size!=STATE_FILE_BYTES) {
-        long close_rc=state_close(fd);return close_rc<0?close_rc:-1;
+        long close_rc=state_close(fd);state_lock_release();return close_rc<0?close_rc:-1;
     }
     u8 records[2][STATE_BYTES];
     if(!state_io(67,fd,records[0],STATE_BYTES,0)||!state_io(67,fd,records[1],STATE_BYTES,STATE_BYTES)) {
-        long close_rc=state_close(fd);return close_rc<0?close_rc:-5;
+        long close_rc=state_close(fd);state_lock_release();return close_rc<0?close_rc:-5;
     }
-    long close_rc=state_close(fd);if(close_rc<0)return close_rc;
+    long close_rc=state_close(fd);if(close_rc<0){state_lock_release();return close_rc;}
     int valid0=state_record_valid(records[0]),valid1=state_record_valid(records[1]);
-    if(!valid0&&!valid1)return -1;
+    if(!valid0&&!valid1){state_lock_release();return -1;}
     u32 gen0=valid0?state_get32(records[0]+16):0,gen1=valid1?state_get32(records[1]+16):0;
     const u8 *chosen=(valid1&&(!valid0||gen1>gen0))?records[1]:records[0];
     u8 page[PAGE_BYTES];state_copy(page,chosen+32,PAGE_BYTES);
     *selector=state_get32(chosen+20);
-    if(fl23_main_unpack_shadow(extension,page,PAGE_BYTES))return -22;
+    if(fl23_main_unpack_shadow(extension,page,PAGE_BYTES)){state_lock_release();return -22;}
     if(extension==state_extension)state_cache_update(page,*selector);
+    state_lock_release();
     return 0;
 }

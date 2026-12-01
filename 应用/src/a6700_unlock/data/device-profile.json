@@ -1,5 +1,5 @@
 {
-  "catalog_sha256": "fc40afbe086347ff9d9e30254e92bf1b42a63a798e3c5bfadf09940f13bee57c",
+  "catalog_sha256": "01bae0fa47d16224a96358c104515fa22c1ab2f96511f5159e7077fd3dfb02d9",
   "devices": [
     "/dev/nflasha15",
     "/dev/nflasha5",
@@ -2762,13 +2762,14 @@
       "device": 2,
       "device_offset": 6109184,
       "edit_ids": [
+        "cp-5d38b5",
         "cp-5d3900"
       ],
       "file_offset": 6109184,
       "image": "cpapp",
       "index": 258,
       "role": "target",
-      "unmanaged_sha256": "7c81312ebb915642eb6888f8be3905533afb642e8f1bebc0a38c9c28c2986465"
+      "unmanaged_sha256": "dcd80fecbfe2f63d2af3279f80097cc8d1c72caa0c50062f903dbfe5e2743d31"
     },
     {
       "device": 2,

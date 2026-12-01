@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "guard-compatibility-overlay",
-  "profile_sha256": "c2860f5a1687d0190ac74d9500b971fa8301ff12784c7c567cee0d5c20a056fb",
+  "profile_sha256": "de0757d937ca87d07d46b034a3d6cdd517ccae29b71cd4110633133faa4a5fa1",
   "source": {
     "name": "SonyCameraTool 1.0.0 FTP playback filter",
     "url": "https://github.com/mingwucn/SonyCameraTool_Download",
@@ -75,6 +75,19 @@
           "sha256": "1eab3c8d96b11f3fab309cfee74df26e33cab4244a20d441171814655ed9a104",
           "patches": [
             "custom-sound-ten-slot-descriptors"
+          ]
+        }
+      ]
+    },
+    "29": {
+      "device": 0,
+      "device_offset": 156667904,
+      "original_sha256": "bb2a64b249713f0a66591715f9184c137419e42c3e6d934980fa88d67e69648f",
+      "variants": [
+        {
+          "sha256": "b7f6f65cbc1a8c6303d2f8a871ded3f9349dd91bfc80b1393b127e20aba44ce7",
+          "patches": [
+            "fl23-native-startup-inode"
           ]
         }
       ]

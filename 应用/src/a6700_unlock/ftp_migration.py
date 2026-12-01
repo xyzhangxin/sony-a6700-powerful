@@ -58,8 +58,11 @@ def load_bundle():
     assets = {name: root.joinpath("native/" + name + ".elf").read_bytes() for name in ("reader", "writer")}
     if any(sha(assets[name]) != native["payloads"][name]["sha256"] for name in assets):
         raise DeviceError("迁移原生载荷校验失败")
-    if files("a6700_unlock").joinpath("data/guard-volatile.json").read_bytes() != root.joinpath(
-            "generic-guard-volatile.json").read_bytes():
+    shipped_volatile = json.loads(files("a6700_unlock").joinpath("data/guard-volatile.json").read_bytes())
+    generic_volatile = json.loads(root.joinpath("generic-guard-volatile.json").read_bytes())
+    if (generic_volatile.get("profile_sha256") != generic.digest
+            or {k: v for k, v in shipped_volatile.items() if k != "profile_sha256"}
+            != {k: v for k, v in generic_volatile.items() if k != "profile_sha256"}):
         raise DeviceError("通用版 inode 守卫规则不匹配")
     return MigrationBundle(profile, generic, assets, sha(raw))
 

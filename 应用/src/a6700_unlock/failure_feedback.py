@@ -7,7 +7,8 @@ import sys
 import uuid
 import time
 import zipfile
-from .diagnostic_records import FEATURES, custom_sound_runtime_summary, feature_rows
+from .host_diagnostics import host_events, host_runtime, usb_error_category
+from .diagnostic_records import FEATURES, PACKAGE_REQUEST_LIMIT, custom_sound_runtime_summary, feature_rows
 
 FAILURES = {
     'error', 'blocked', 'rejected', 'uncertain', 'verification-failed',
@@ -17,6 +18,25 @@ FAILURES = {
 ACTIONS = {'inspect', 'unlock', 'close', 'update_fl23', 'update_ftp', 'recover_custom_sound', 'restore'}
 CHECK_IDS = {'python', 'platform', 'pyusb', 'capture-compiler', 'libusb', 'payload-integrity'}
 SUPERBLOCK_DIFFERENCES = {'magic_mismatch', 'runtime_fields_only', 'other_fields_changed'}
+PACKAGE_PHASES = {
+    'preflight': 'inspect', 'startup_pause': 'execute', 'carrier_replace': 'execute',
+    'sound_menu': 'execute', 'cp_update': 'execute', 'startup_commit': 'execute',
+    'carrier_clear': 'execute', 'clear_sound_lock': 'execute', 'final_verify': 'verify',
+}
+PACKAGE_REQUESTS = frozenset((
+    'prepare_service', 'restore_service', 'reader', 'writer', 'menu_read', 'menu_write',
+    'carrier_probe', 'carrier_read', 'carrier_begin', 'carrier_chunk', 'carrier_commit',
+    'carrier_audit', 'carrier_clear', 'carrier_other', 'cp_read', 'cp_write', 'cp_save',
+    'read_selection', 'read_ap_setting', 'csnd-wipe', 'csnd-clear-pending',
+))
+TRANSPORT_STAGES = frozenset((
+    'mount_service', 'save_service_files', 'configuration', 'execute', 'fetch_reply',
+    'restore_alias', 'restore_files', 'restore_readback', 'cp_read_terminator',
+))
+MENU_PARTS = frozenset(('part-01-append', 'part-02-size', 'part-03-index',
+                        'part-04-prepare', 'part-05-lookup', 'part-06-publish'))
+REPLY_STATES = {'not_observed': 'unknown', 'received': 'observed', 'accepted': 'observed',
+                'rejected': 'failed', 'invalid': 'failed'}
 COMPATIBILITY_DETAILS = {
     'structure': '相机固件结构与本版本的适配记录不一致',
     'target-content': '相机功能所在区域的内容与本版本的适配记录不一致',
@@ -24,6 +44,7 @@ COMPATIBILITY_DETAILS = {
     'feature-dependency': '功能依赖状态不符合预期',
 }
 STAGES = (
+    ('首次连接需要准备 WinUSB', 'host_driver_prepare', 'connect'),
     ('正在寻找唯一的 MSC 相机', 'find_msc', 'connect'),
     ('第一次 USB 认证', 'authenticate_msc', 'connect'),
     ('等待相机进入服务模式', 'wait_service', 'connect'),
@@ -107,7 +128,7 @@ class FailureTrace:
                     self.add(step, phase, 'passed' if step in ('readback_passed', 'plan_ready') else 'started')
                 return
 
-    def report(self, snapshot, outcome=None):
+    def report(self, snapshot, outcome=None, host_evidence=None):
         result = operation_failure(snapshot)
         if result and self.identity == snapshot.get('operation_id'):
             result['events'] = list(self.events)
@@ -122,6 +143,9 @@ class FailureTrace:
                 if type(value) is bool:
                     step = field + ('_yes' if value else '_no')
                     result['events'].append(dict(step_id=step, phase=phase, status='observed', source='core', elapsed_ms=elapsed))
+                elif field == 'write_attempted' and outcome is not None and field in outcome:
+                    result['events'].append(dict(step_id='write_attempted_unknown', phase=phase, status='unknown',
+                                                 source='core', elapsed_ms=elapsed))
             categories = summary.get('compatibility_checks', ())
             for category in COMPATIBILITY_DETAILS:
                 if category in categories:
@@ -153,9 +177,87 @@ class FailureTrace:
             if cleanup in ('stop-sent', 'msc-observed', 'unconfirmed'):
                 result['events'].append(dict(step_id='exit_' + cleanup, phase='exit',
                                              status='unknown' if cleanup == 'unconfirmed' else 'observed', source='core', elapsed_ms=elapsed))
+            if snapshot.get('action') == 'inspect' and summary.get('status') == 'blocked' and not categories:
+                child = (outcome or {}).get('fl23_inspection') or {}
+                if child.get('status') in FAILURES:
+                    result['events'].append(dict(step_id='inspection_package_check_failed', phase='inspect',
+                        status='failed', source='core', elapsed_ms=elapsed))
+                    code = failure_error_code('error', str(child.get('error') or ''))
+                    if not compatibility_checks(child.get('plan') or {}):
+                        result['error_code'] = code
+                    result['stage_id'] = 'inspect'
+                elif not isinstance(plan, dict) or not plan.get('issues'):
+                    message = str(summary.get('error') or '')
+                    result['error_code'] = failure_error_code('error', message)
+                    result['events'].append(dict(step_id='inspection_block_reason_unavailable', phase='inspect',
+                        status='unknown', source='core', elapsed_ms=elapsed))
+            for _, child in reversed(package_subtransactions(outcome or {})):
+                if child.get('status') in FAILURES and child.get('transaction_phase') in PACKAGE_PHASES:
+                    phase = PACKAGE_PHASES[child['transaction_phase']]
+                    tail = safe_request_steps(child)
+                    last = tail[-1] if tail else None
+                    if last and last['operation'] == 'restore_service' and last['reply'] != 'accepted':
+                        phase = 'exit'
+                    result['stage_id'] = phase
+                    if last and last['operation'] == 'restore_service' and last['reply'] == 'accepted':
+                        last = tail[-2] if len(tail) > 1 else None
+                    if last:
+                        step_id = f"package_{last['phase']}_{last['operation']}"
+                        if last.get('transport_stage'):
+                            step_id += '_' + last['transport_stage']
+                        step_id += '_' + last['reply']
+                        result['events'].append(dict(step_id=step_id, phase=phase,
+                                                     status=REPLY_STATES[last['reply']],
+                                                     source='core', elapsed_ms=elapsed))
+                    break
+            if host_evidence:
+                result['host_connection'] = dict(host_evidence, runtime=host_runtime())
+                result['events'].extend(host_events(host_evidence, result['stage_id'], elapsed))
+                if result['error_code'] == 'unknown':
+                    result['error_code'] = usb_error_category(host_evidence)
+            reason = host_failure_reason(summary.get('error') or summary.get('detail') or '')
+            if reason:
+                result['events'].append(dict(step_id=reason, phase='connect', status='failed',
+                                             source='core', elapsed_ms=elapsed))
             result['events'].append(dict(step_id='operation_result', phase=result['stage_id'],
                                          status='failed', source='core', elapsed_ms=elapsed))
         return result
+
+
+def host_failure_reason(message):
+    markers = (
+        ('管理员授权超时', 'host_authorization_timeout'), ('管理员授权已取消', 'host_authorization_cancelled'),
+        ('本机授权接管组件连接中断', 'host_helper_disconnected'), ('Windows USB 设备列表读取失败', 'host_inventory_failed'),
+        ('多台 Sony MSC', 'host_multiple_msc'), ('multiple Sony MSC', 'host_multiple_msc'),
+        ('WinUSB 绑定未获确认', 'host_driver_binding_unconfirmed'), ('WinUSB 准备程序返回', 'host_driver_installer_failed'),
+    )
+    return next((reason for marker, reason in markers if marker in message), None)
+
+
+def failure_error_code(status, message):
+    if status == 'connection-busy':
+        return 'device_busy'
+    if status in ('blocked', 'rejected'):
+        return 'guard_mismatch'
+    if status == 'verification-failed':
+        return 'readback_failed'
+    if 'macOS 管理员授权已取消' in message:
+        return 'cancelled'
+    if '本机授权接管组件连接中断' in message or 'Windows USB 设备列表读取失败' in message:
+        return 'internal_error'
+    if re.search(r'LIBUSB_ERROR_NO_DEVICE|no such device', message, re.I):
+        return 'usb_disconnected'
+    if re.search(r'LIBUSB_ERROR_BUSY|resource busy', message, re.I):
+        return 'device_busy'
+    if re.search(r'timeout|timed out|超时', message, re.I):
+        return 'usb_timeout'
+    if re.search(r'need exactly one Sony MSC camera|未找到唯一 Sony MSC 相机', message, re.I):
+        return 'device_missing'
+    if re.search(r'permission|access denied|权限|授权', message, re.I):
+        return 'permission_denied'
+    if re.search(r'no Sony|未发现|未找到|没有找到', message, re.I):
+        return 'device_missing'
+    return 'unknown'
 
 
 def operation_failure(snapshot):
@@ -166,21 +268,7 @@ def operation_failure(snapshot):
         return None
     operation_id = str(uuid.UUID(snapshot['operation_id']))
     message = str(result.get('error') or result.get('detail') or '')
-    code = 'unknown'
-    if result['status'] == 'connection-busy':
-        code = 'device_busy'
-    elif result['status'] in ('blocked', 'rejected'):
-        code = 'guard_mismatch'
-    elif result['status'] == 'verification-failed':
-        code = 'readback_failed'
-    elif re.search(r'timeout|timed out|超时', message, re.I):
-        code = 'usb_timeout'
-    elif re.search(r'need exactly one Sony MSC camera|未找到唯一 Sony MSC 相机', message, re.I):
-        code = 'device_missing'
-    elif re.search(r'permission|access denied|权限|授权', message, re.I):
-        code = 'permission_denied'
-    elif re.search(r'no Sony|未发现|未找到|没有找到', message, re.I):
-        code = 'device_missing'
+    code = failure_error_code(result['status'], message)
     status_code = re.search(r'状态[：:]\s*([0-9a-fA-F]{8})(?![0-9a-fA-F])', message)
     transaction = {
         'verification-failed': 'error', 'recovery-required': 'uncertain',
@@ -206,11 +294,94 @@ def valid_check_index(value):
     return type(value) is int and 0 <= value <= 65535
 
 
+def package_subtransactions(outcome):
+    """Take only the current result and its known, directly linked stages."""
+    stages = [(name, outcome.get(name)) for name in
+              ('package_unlock_preflight', 'package_close_preflight', 'fl23_inspection')]
+    for component in outcome.get('components', ())[:8]:
+        if component.get('name') in ('ordinary', 'fl23'):
+            stages.append((component['name'], component.get('result')))
+    if 'transaction_phase' in outcome:
+        stages.append(('fl23', outcome))
+    return [(name, child) for name, child in stages if isinstance(child, dict)]
+
+
+def safe_request_steps(child):
+    output = []
+    for row in child.get('request_steps', ())[-PACKAGE_REQUEST_LIMIT:]:
+        if (not isinstance(row, dict) or row.get('phase') not in PACKAGE_PHASES
+                or row.get('operation') not in PACKAGE_REQUESTS
+                or row.get('request') not in ('not_attempted', 'attempted')
+                or row.get('reply') not in REPLY_STATES or not valid_check_index(row.get('sequence'))):
+            continue
+        step = {key: row[key] for key in ('sequence', 'phase', 'operation', 'request', 'reply')}
+        for key in ('local_sequence', 'chunk_index', 'parameter_index'):
+            if valid_check_index(row.get(key)):
+                step[key] = row[key]
+        code = row.get('native_status')
+        if type(code) is int and 0 <= code <= 0xffffffff:
+            step['native_status'] = code
+        if row.get('menu_part') in MENU_PARTS:
+            step['menu_part'] = row['menu_part']
+        if row.get('transport_stage') in TRANSPORT_STAGES:
+            step['transport_stage'] = row['transport_stage']
+        output.append(step)
+    return output
+
+
+def subtransaction_files(outcome):
+    files = {}
+    for index, (name, child) in enumerate(package_subtransactions(outcome), 1):
+        prefix = f'subtransactions/{index:02d}-{name}'
+        result = {}
+        if child.get('action') in ACTIONS | {'recover-custom-sound', 'update'}:
+            result['action'] = child['action']
+        status = child.get('status')
+        if status in FAILURES | {'inspected', 'completed', 'no-op', 'dry-run', 'settings-prepared'}:
+            result['status'] = status
+            if status in FAILURES:
+                result['error_code'] = failure_error_code(status, str(child.get('error') or ''))
+        for key in ('write_attempted', 'settings_write_attempted', 'verified', 'service_restore_verified',
+                    'rolled_back', 'restart_required', 'package_updated'):
+            if type(child.get(key)) is bool:
+                result[key] = child[key]
+        if child.get('transaction_phase') in PACKAGE_PHASES:
+            result['transaction_phase'] = child['transaction_phase']
+        plan = child.get('plan') or {}
+        checks = compatibility_checks(plan)
+        if checks:
+            result['compatibility_checks'] = checks
+        result['observed_features'] = feature_rows(plan.get('features'))
+        result['final_features'] = feature_rows(child.get('final_features'))
+        files[prefix + '/result.json'] = result
+        intent = child.get('write_intent')
+        if isinstance(intent, dict):
+            safe = {}
+            if intent.get('action') in ('unlock', 'close', 'recover-custom-sound'):
+                safe['action'] = intent['action']
+            for key, limit in (('before_flags', 7), ('after_flags', 7), ('installed_revision', 255),
+                               ('target_revision', 255), ('changed_bytes', 1048576)):
+                value = intent.get(key)
+                if type(value) is int and 0 <= value <= limit:
+                    safe[key] = value
+            if type(intent.get('package_update')) is bool:
+                safe['package_update'] = intent['package_update']
+            selected = intent.get('selected_features', ())
+            safe['selected_features'] = sorted({f for f in selected if isinstance(f, str) and f in FEATURES})
+            files[prefix + '/write-intent.json'] = safe
+        steps = safe_request_steps(child)
+        if steps:
+            files[prefix + '/requests.json'] = {'steps': steps}
+    return files
+
+
 def failure_details(report, outcome, snapshot, known_edits=()):
     """Use the same allowlist for the ZIP and the desktop's offline export."""
     outcome = outcome or {}
     result = {key: report[key] for key in ('operation_id', 'action', 'error_code', 'events')}
     result.update(status=report['transaction_status'], stage=report['stage_id'])
+    if report.get('host_connection'):
+        result['host_connection'] = report['host_connection']
     if report.get('camera_status_code'):
         result['camera_status_code'] = report['camera_status_code']
     for key in ('write_attempted', 'settings_write_attempted', 'verified', 'rolled_back'):
@@ -269,6 +440,12 @@ def failure_details(report, outcome, snapshot, known_edits=()):
                         issue[key] = value
                 issues.append(issue)
         safe_plan = dict(issues=issues, features=feature_rows(plan.get('features')))
+        for key in ('read_sectors', 'read_bytes'):
+            count = plan.get(key)
+            if type(count) is int and 0 <= count <= 2**32:
+                safe_plan[key] = count
+        if isinstance(plan.get('issues'), list):
+            safe_plan['issue_count'] = len(plan['issues'])
         if type(plan.get('compatible')) is bool:
             safe_plan['compatible'] = plan['compatible']
         # The adapter and profile digests identify shipped definitions, rather
@@ -282,6 +459,7 @@ def failure_details(report, outcome, snapshot, known_edits=()):
         if known_indices:
             safe_plan['recognized_guard_indices'] = known_indices
         files['plan.json'] = safe_plan
+    files.update(subtransaction_files(outcome))
     return files
 
 

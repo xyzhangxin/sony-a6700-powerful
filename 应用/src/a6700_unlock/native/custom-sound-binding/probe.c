@@ -133,10 +133,11 @@ static long bs_pread(long fd,u8 *p,u32 bytes,u64 at){
 /* Observe the fixed active sound host and its pinned menu spans. */
 #include "host-probe-profile.h"
 
-static int owned_image(long fd, u64 base) {
+static int owned_image(long fd, u64 base, u32 profile) {
+    const struct code_guard *guards = profile ? code_guards_v1 : code_guards_v0;
     u8 code[64];
     for (u32 i = 0; i < 2; ++i) {
-        const struct code_guard *guard = code_guards + i;
+        const struct code_guard *guard = guards + i;
         if (bs_pread(fd, code, sizeof(code), base + guard->offset) != sizeof(code) ||
             !same(code, guard->bytes, sizeof(code))) return 0;
     }
@@ -296,33 +297,40 @@ static u32 host_probe(void) {
     if (!same(result+300,expected_boot_id,36)) return 8;
 #endif
     int matched_receipt = 0;
+    u32 profile = 0;
     for (u32 i = 0; i < (u32)(sizeof(host_receipts) / sizeof(host_receipts[0])); ++i) {
-        if (same(page + 1120, host_receipts[i], 512)) { matched_receipt = 1; break; }
+        if (same(page + 1120, host_receipts[i].bytes, 512)) {
+            matched_receipt = 1;
+            profile = host_receipts[i].profile;
+            break;
+        }
     }
+    u64 host_bytes = profile ? HOST_BYTES_V1 : HOST_BYTES_V0;
+    const struct extent *active_fields = profile ? fields_v1 : fields_v0;
     if (!matched_receipt || words[6] != APP_BIAS ||
         bs_u64(page + 264) != 6 || bs_u64(page + 272) != EXPECT_STARTUP_STATUS || bs_u64(page + 312) != EXPECT_STARTUP_STATUS ||
         bs_u64(startup) != 0x314c444e554f5343ULL || bs_u64(startup + 8) != 1 ||
         bs_u64(startup + 16) != EXPECT_STARTUP_STATUS || bs_u64(startup + 24) != 6 ||
         bs_u64(startup + 176) != PUBLISHED_MASK || bs_u64(startup + 256) != EXPECT_STARTUP_STATE ||
-        base < 4096 || (base & 4095) || base > 0x8000000000ULL - HOST_BYTES ||
-        bs_u64(page + 336) != HOST_BYTES || api <= base || api >= base + HOST_BYTES) return 8;
-    if (base < APP_BIAS + 0x4489000ULL && APP_BIAS < base + HOST_BYTES) return 8;
+        base < 4096 || (base & 4095) || base > 0x8000000000ULL - host_bytes ||
+        bs_u64(page + 336) != host_bytes || api <= base || api >= base + host_bytes) return 8;
+    if (base < APP_BIAS + 0x4489000ULL && APP_BIAS < base + host_bytes) return 8;
     diagnostic[3] = base;
     long fd = sc(56, -100, (long)"/proc/self/mem", 0x80000, 0, 0, 0);
     if (fd < 0) return 9;
     u32 status = 10;
-    if (!owned_image(fd, base)) goto done;
+    if (!owned_image(fd, base, profile)) goto done;
     for (u32 pass = 0; pass < 2; ++pass) {
         u8 *scalar = result + 44 + SCALARS_OFFSET + pass * FIELD_COUNT * 8;
         for (u32 i = 0; i < FIELD_COUNT; ++i) {
-            const struct extent *field = fields + i;
+            const struct extent *field = active_fields + i;
             if (bs_pread(fd, scalar + 8 * i, field->bytes, base + field->offset) != field->bytes) {
                 status = 11;
                 goto done;
             }
         }
         if (bs_u64(scalar + OWNER_BASE_FIELD * 8) != base ||
-            bs_u64(scalar + OWNER_SIZE_FIELD * 8) != HOST_BYTES) {
+            bs_u64(scalar + OWNER_SIZE_FIELD * 8) != host_bytes) {
             status = 12;
             goto done;
         }
@@ -353,7 +361,7 @@ static u32 host_probe(void) {
 #endif
         ++diagnostic[1];
     }
-    if (!owned_image(fd, base) || bs_pread(fd, bs_second, 4096, words[11]) != 4096 ||
+    if (!owned_image(fd, base, profile) || bs_pread(fd, bs_second, 4096, words[11]) != 4096 ||
         !same(bs_second, page, 4096)) goto done;
     status = 0;
 done:

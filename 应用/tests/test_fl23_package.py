@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
-from a6700_unlock.fl23_package import service_files,Session
+from a6700_unlock.fl23_package import PackageTrace, service_files,Session
 
 from a6700_unlock.fl23_package import plan_blocks,Profile,Package
 from a6700_unlock.device_protocol import DeviceError,request,response
@@ -45,10 +45,47 @@ class PlanningTests(unittest.TestCase):
         with self.assertRaises(DeviceError):plan_blocks(self.package,[bytes(data)],'unlock')
         data[4]=0;data[5]=1
         with self.assertRaises(DeviceError):plan_blocks(self.package,[bytes(data)],'unlock')
+    def test_exact_previous_cp_sector_upgrades_and_closes(self):
+        zero=bytes(512)
+        prior=b'\x10\x01'+zero[2:]
+        current=b'\x10\x02'+zero[2:]
+        entry=dict(device=2,index=0,device_offset=0,native_only=True,
+                   unmanaged_sha256=sha(zero),edits=[dict(offset=0,disabled='0000',enabled='1002')],
+                   sector_states={sha(zero):'disabled',sha(prior):'previous',sha(current):'enabled'})
+        package=SimpleNamespace(profile=Profile(dict(profile_sha256=sha(zero),entries=[entry])))
+        for initial in (zero,prior,current):
+            with self.subTest(initial=initial[:2]):
+                detail,after=plan_blocks(package,[initial],'unlock')
+                self.assertEqual(after,[current])
+                self.assertEqual(detail['cp_update_pending'],initial==prior)
+                self.assertEqual(plan_blocks(package,[initial],'close')[1],[zero])
+        for invalid in (b'\x00\x02'+zero[2:],current[:-1]+b'\x01'):
+            with self.assertRaises(DeviceError):
+                plan_blocks(package,[invalid],'unlock')
     def test_close_restores_cp_support_to_original(self):
         recipe=synthetic();recipe['entries'][0]['device']=2
         p=SimpleNamespace(profile=Profile(recipe));value=bytearray(512);value[4]=1
         self.assertEqual(plan_blocks(p,[bytes(value)],'close')[1],[bytes(512)])
+
+    def test_legacy_gamma_with_native_edits_in_the_same_sector(self):
+        recipe = synthetic()
+        entry = recipe['entries'][0]
+        entry.update(device=2, scope='cp_fl23')
+        entry['edits'].append(dict(offset=8, disabled='00', enabled='03', native_only=True))
+        package = SimpleNamespace(profile=Profile(recipe))
+        previous = bytearray(512)
+        previous[4] = 2
+        detail, upgraded = plan_blocks(package, [bytes(previous)], 'unlock')
+        self.assertTrue(detail['cp_legacy_gamma'])
+        self.assertEqual(upgraded[0][4], 1)
+        self.assertEqual(upgraded[0][8], 3)
+        self.assertEqual(plan_blocks(package, [bytes(previous)], 'close')[1], [bytes(512)])
+        self.assertFalse(plan_blocks(package, [bytes(512)], 'inspect')[0]['cp_legacy_gamma'])
+        previous[8] = 3
+        self.assertFalse(plan_blocks(package, [bytes(previous)], 'inspect')[0]['cp_legacy_gamma'])
+        previous[8] = 4
+        with self.assertRaises(DeviceError):
+            plan_blocks(package, [bytes(previous)], 'inspect')
 
 
 class ServiceTests(unittest.TestCase):
@@ -90,6 +127,38 @@ class ServiceTests(unittest.TestCase):
             with self.assertRaises(OSError),service_files(wire,Path(tmp)) as invoke:invoke(b'new native',b'config')
         self.assertEqual(sum(code==0x4007 for code,_ in wire.calls),1)
         self.assertFalse(wire.alias);self.assertIsNotNone(wire.cleanup_warning)
+
+    def test_timeout_remembers_which_transport_step_lost_its_reply(self):
+        for command, stage in ((0x4010, 'configuration'), (0x4007, 'execute'), (0x4008, 'fetch_reply')):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:
+                wire = self.Wire()
+                original_command = wire._command
+                def fail_during_exchange(code, data):
+                    if code == command:
+                        raise TimeoutError('synthetic timeout')
+                    return original_command(code, data)
+
+                trace = PackageTrace()
+                package = SimpleNamespace(profile=SimpleNamespace(digest='a' * 64),
+                                          payloads={'files': b'carrier executor'})
+                with self.assertRaises(TimeoutError), service_files(wire, Path(tmp), trace=trace) as invoke:
+                    session = Session(package, wire, invoke, Path(tmp))
+                    session.trace = trace
+                    trace.phase = 'startup_pause'
+                    session.exchange_payload('writer', b'code writer', b'first request',
+                                             lambda _: {'status': 0})
+                    trace.phase = 'carrier_replace'
+                    wire._command = fail_during_exchange
+                    session.file(2, 65536, b'next chunk', flags=7)
+
+                confirmed, unconfirmed = list(trace.steps)[-2:]
+                self.assertEqual((confirmed['operation'], confirmed['reply']), ('writer', 'accepted'))
+                self.assertEqual(unconfirmed, dict(sequence=3, local_sequence=2, phase='carrier_replace',
+                    operation='carrier_chunk', request='attempted', reply='not_observed',
+                    chunk_index=1, transport_stage=stage))
+                self.assertTrue((Path(tmp) / '002-files.request').exists())
+                self.assertFalse((Path(tmp) / '002-files.reply').exists())
+                self.assertFalse(wire.alias)
     def test_unstable_backup_stops_before_upload(self):
         wire=self.Wire();wire.files[0]=b''
         with tempfile.TemporaryDirectory() as tmp:
@@ -185,7 +254,7 @@ class UninstallTests(unittest.TestCase):
         import contextlib
         import a6700_unlock.fl23_package as package
         @contextlib.contextmanager
-        def files(*_):yield None
+        def files(*_, **_kwargs):yield None
         with mock.patch.object(package,'Package',return_value=self.package),mock.patch.object(package,'Session',self.fake_session),mock.patch.object(package,'service_files',files):
             return package.perform(self.backend,action,self.directory)
     def test_full_close_restores_startup_then_parameters_then_code_then_files(self):
@@ -230,11 +299,43 @@ class UninstallTests(unittest.TestCase):
         self.package.carriers={1:self.package.carrier,2:b'names',3:b'both'}
         self.installed(startup=False,mask=4)
         @contextlib.contextmanager
-        def files(*_):yield None
+        def files(*_, **_kwargs):yield None
         with mock.patch.object(module,'Session',self.fake_session),mock.patch.object(module,'service_files',files):
             result=perform_options(self.package,self.backend,'close',self.directory,lambda _:None,['fl23'])
         self.assertTrue(result['verified'],result);self.assertEqual(self.mask,0)
         self.assertEqual(self.unit,b'\0\0');self.assertTrue(all(c==bytes(512) for c in self.code))
+
+
+class InspectionCombinationTests(unittest.TestCase):
+    def test_registered_carrier_combinations_and_original_cp_parameters(self):
+        from a6700_unlock.fl23_package import inspect
+
+        manifest = json.loads((ROOT / 'src/a6700_unlock/data/fl23/manifest.json').read_text())
+        combinations = [(item['flags'], item['revision']) for item in manifest['legacy_carriers'].values()]
+        combinations.extend((flags, manifest['carrier_revision']) for flags in range(1, 8))
+        spec = dict(before_sha256=sha(b'original'), after_sha256=sha(b'active'))
+        session = mock.Mock()
+        session.package = SimpleNamespace(recipe={'cp_units': [spec, spec]}, carriers=dict.fromkeys(range(1, 8)),
+                                          manifest=manifest, menu_ui=None)
+        for flags, revision in [(0, None), *combinations]:
+            with self.subTest(flags=flags, revision=revision):
+                state = 'enabled' if flags & 1 else 'disabled'
+                detail = dict(startup='enabled' if flags else 'disabled', cp=state,
+                              native_fl23=state, cp_update_pending=False)
+                session.file.side_effect = lambda *args: dict(mask=int(bool(flags)), present=bool(flags),
+                                                              flags=flags, revision=revision)
+                session.units.return_value = [b'active' if flags & 1 else b'original'] * 2
+                with mock.patch('a6700_unlock.fl23_package.plan_blocks', return_value=(detail, [])):
+                    row, observed, *_ = inspect(session)
+                    self.assertEqual(row['state'], state)
+                    self.assertEqual(observed.get('observed_carrier_revision'), revision)
+                    self.assertEqual(observed['names_state'], 'enabled' if flags & 2 else 'disabled')
+                    self.assertEqual(observed['custom_sound_state'], 'enabled' if flags & 4 else 'disabled')
+                    if flags & 1:
+                        session.units.return_value = [b'original'] * 2
+                        partial, *_ = inspect(session)
+                        self.assertEqual(partial['state'], 'partial')
+                        self.assertTrue(partial['reinstallable'])
 
 
 class IndependentOptionsTests(unittest.TestCase):
@@ -288,7 +389,7 @@ class IndependentOptionsTests(unittest.TestCase):
                         return dict(present=bool(actual),mask=int(bool(actual)),flags=actual,
                             data=package.carriers[actual][offset:offset+length] if actual and length else b'')
                 @contextlib.contextmanager
-                def files(*_):yield None
+                def files(*_, **_kwargs):yield None
                 with mock.patch.object(module,'Session',Fake),mock.patch.object(module,'service_files',files):
                     result=module.perform_options(package,backend,action,Path(tmp),lambda _:None,[feature])
                 self.assertTrue(result['verified'],result);self.assertEqual(state['flags'],wanted)
@@ -315,7 +416,7 @@ class FileMachine(native.Machine):
                 if c&0x200:self.file=bytearray()
             elif path=='/setting':
                 if c!=0x84000:raise AssertionError('wrong directory UAPI')
-            elif path in ('/setting/fl23','/setting/fl23.new','/setting/fl23.off'):
+            elif path in ('/setting/fl23','/setting/fl23.new','/setting/fl23.off','/setting/fl23gen'):
                 if c&0x88000!=0x88000:raise AssertionError('missing AArch64 NOFOLLOW/CLOEXEC')
                 if c&0x80 and path in self.fs:self.ret(-17);return
                 if path not in self.fs:
@@ -328,7 +429,7 @@ class FileMachine(native.Machine):
             del self.fds[a]
         elif nr==35:
             path=self.cstring(b)
-            if a!=(1<<64)-100 or c or path not in ('/setting/fl23','/setting/fl23.new','/setting/fl23.off'):
+            if a!=(1<<64)-100 or c or path not in ('/setting/fl23','/setting/fl23.new','/setting/fl23.off','/setting/fl23gen'):
                 raise AssertionError('unbounded unlink')
             if self.fail=='unlink':rc=-5
             elif path not in self.fs:rc=-2
@@ -351,7 +452,7 @@ class FileMachine(native.Machine):
                 if nr==63:self.fds[a][1]+=rc
             else:
                 at=position if nr==64 else d
-                if path!='/tmp/jiritsu/tmmc.jit' and path!='/setting/fl23.new':raise AssertionError('non-staging file write')
+                if path not in ('/tmp/jiritsu/tmmc.jit','/setting/fl23.new','/setting/fl23gen'):raise AssertionError('non-staging file write')
                 if len(content)<at+c:content.extend(bytes(at+c-len(content)))
                 content[at:at+c]=u.mem_read(b,c);rc=c
                 if nr==64:self.fds[a][1]+=rc
@@ -494,7 +595,8 @@ class FileRevisionNativeTests(unittest.TestCase):
     LEGACY_SPECS=((257,1,1,1150),(259,3,1,1250),(513,1,2,1350),(514,2,2,1450),(515,3,2,1550),
                   (772,4,3,1650),(773,5,3,1750),(774,6,3,1850),(775,7,3,1950),
                   (1028,4,4,2050),(1029,5,4,2150),(1030,6,4,2250),(1031,7,4,2350),
-                  (1284,4,5,2450),(1285,5,5,2550),(1286,6,5,2650),(1287,7,5,2750))
+                  (1284,4,5,2450),(1285,5,5,2550),(1286,6,5,2650),(1287,7,5,2750),
+                  (1537,1,6,2850),(1539,3,6,2950),(1541,5,6,3050),(1543,7,6,3150))
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();p=Path(cls.temp.name);cls.recipe=synthetic()
@@ -537,7 +639,7 @@ class FileRevisionNativeTests(unittest.TestCase):
             self.assertEqual(p.file_specs[ident]['revision'],rev)
         for f in range(1,8):
             self.assertEqual(p.file_specs[f]['flags'],f)
-            self.assertEqual(p.file_specs[f]['revision'],6)
+            self.assertEqual(p.file_specs[f]['revision'],7)
         backend=SimpleNamespace()
         def invoke(binary,cfg):
             return struct.pack('<4sI16s5I',b'A67F',1,cfg[8:24],0,0,1|(515<<8),0,0)
@@ -550,9 +652,39 @@ class FileRevisionNativeTests(unittest.TestCase):
         self.assertTrue(custom_sound_availability())
         p=Package()
         self.assertEqual(set(p.carriers),{1,2,3,4,5,6,7})
-        self.assertEqual(p.manifest['carrier_revision'],6)
+        self.assertEqual(p.manifest['carrier_revision'],12)
+        self.assertEqual(len(p.recipe['entries']),68)
         self.assertIsNotNone(p.menu_ui)
         self.assertEqual(p.menu_ui['manifest']['sector_count'],23)
+    def test_fl23gen_ensure_preserve_corrupt_and_clear(self):
+        # 1. op=7 creates valid 49152B /setting/fl23gen when absent (detail=3)
+        fs={}
+        status,detail,_,_=self.run_job(fs,7)
+        self.assertEqual((status,detail),(0,3))
+        self.assertIn('/setting/fl23gen',fs)
+        self.assertEqual(len(fs['/setting/fl23gen']),49152)
+        tag,slot0,gen0,inv0=struct.unpack_from('<4Q',fs['/setting/fl23gen'],0)
+        self.assertEqual((tag,slot0,gen0,inv0),(0x314e454733324c46,0,7,(~7)&0xffffffffffffffff))
+        # 2. op=7 preserves existing higher generation (gen=62) without rewinding (detail=1)
+        high=bytearray(49152)
+        for s in range(3):
+            struct.pack_into('<2Q',high,s*16384,0x314e454733324c46,s)
+            for off in range(16,4096,16):
+                struct.pack_into('<2Q',high,s*16384+off,62,(~62)&0xffffffffffffffff)
+        fs={'/setting/fl23gen':bytearray(high)}
+        status,detail,_,_=self.run_job(fs,7)
+        self.assertEqual((status,detail),(0,1))
+        self.assertEqual(bytes(fs['/setting/fl23gen']),bytes(high))
+        # 3. op=8 cleanly removes valid /setting/fl23gen and is idempotent when absent
+        status,detail,_,_=self.run_job(fs,8)
+        self.assertEqual((status,detail),(0,0))
+        self.assertNotIn('/setting/fl23gen',fs)
+        self.assertEqual(self.run_job(fs,8)[:2],(0,0))
+        # 4. Unknown/corrupt /setting/fl23gen is strictly refused by both op=7 and op=8
+        bad={' /setting/fl23gen'.strip():bytearray(b'unknown-gen-data')}
+        self.assertEqual(self.run_job(bad,7)[0],1)
+        self.assertEqual(self.run_job(bad,8)[0],1)
+        self.assertEqual(bytes(bad['/setting/fl23gen']),b'unknown-gen-data')
 
 
 class RevisionUpdateTests(unittest.TestCase):
@@ -601,7 +733,7 @@ class RevisionUpdateTests(unittest.TestCase):
                 return dict(present=True,flags=actual,file_id=ident,revision=1 if ident&4 else 2,
                     mask=1,owned_mask=1,data=package.carriers[actual][offset:offset+length] if length else b'')
         @contextlib.contextmanager
-        def files(*_):yield None
+        def files(*_, **_kwargs):yield None
         with tempfile.TemporaryDirectory() as tmp,mock.patch.object(module,'Session',Fake),mock.patch.object(module,'service_files',files):
             result=module.perform_options(package,backend,'unlock',Path(tmp),lambda _:None,['fl23'])
         return result,state,before
@@ -624,6 +756,9 @@ class RevisionUpdateTests(unittest.TestCase):
         self.assertEqual(result['status'],'uncertain');self.assertFalse(result['verified'])
         self.assertEqual(state['file_id'],7);self.assertEqual(state['blocks'][0][4],0)
         self.assertEqual(state['blocks'][2:],before[2:])
+        self.assertEqual(result['transaction_phase'], 'carrier_replace')
+        self.assertEqual(result['write_intent']['before_flags'], 3)
+        self.assertEqual(result['write_intent']['after_flags'], 3)
 
 
 class CustomSoundPackageOptionsTests(unittest.TestCase):
@@ -697,7 +832,7 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
                 state['events'].append(('csnd-wipe',))
                 return dict(status=0)
         @contextlib.contextmanager
-        def files(*_):yield None
+        def files(*_, **_kwargs):yield None
         with tempfile.TemporaryDirectory() as tmp,mock.patch.object(module,'Session',Fake),mock.patch.object(module,'service_files',files):
             blocked_carriers = {flags: sha(package.carriers[flags]) for flags in (5, 7)}
             r1=module.perform_options(package,backend,'unlock',Path(tmp),lambda _:None,['fl23','creative_look_names'])
@@ -838,7 +973,7 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
                 return dict(status=0, markers_cleared=True)
 
         @contextlib.contextmanager
-        def files(*_):
+        def files(*_, **_kwargs):
             yield None
 
         with tempfile.TemporaryDirectory() as tmp, \
@@ -875,6 +1010,219 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
             self.assertFalse(res3['write_attempted'])
             self.assertEqual(state['clear_pending'], 2)
             self.assertEqual(state['events'], [])
+
+
+class NativeJointLifecycleTests(unittest.TestCase):
+    """End-to-end 68-sector lifecycle: v0.5.2 (rev=6) -> rev=7 upgrade, close FL23 keeping sound/names, lossless recovery."""
+
+    @staticmethod
+    def _build_68_synthetic_recipe():
+        recipe = synthetic()
+        entries = []
+        idx = 0
+        # 42 cp_fl23 entries: 24 Gamma identical, 3 Gamma with legacy bytes, 15 native_only
+        for i in range(42):
+            edit = dict(offset=4, disabled='00000000', enabled='02020202')
+            if 24 <= i < 27:
+                edit['legacy'] = ['01010101']
+            entries.append(dict(
+                index=idx, device=2, device_offset=512 * (idx + 1),
+                scope='cp_fl23', native_only=(i >= 27),
+                unmanaged_sha256=sha(bytes(512)), edits=[edit],
+            ))
+            idx += 1
+        # 13 native_fl23 entries (8 app + 5 wbi)
+        for i in range(13):
+            entries.append(dict(
+                index=idx, device=0 if i < 8 else 1, device_offset=512 * (idx + 1),
+                scope='native_fl23', unmanaged_sha256=sha(bytes(512)),
+                edits=[dict(offset=4, disabled='00000000', enabled='03030303')],
+            ))
+            idx += 1
+        # 11 resident entries + 2 boot_entry entries last
+        for i in range(11):
+            entries.append(dict(
+                index=idx, device=0, device_offset=512 * (idx + 1),
+                scope='resident', unmanaged_sha256=sha(bytes(512)),
+                edits=[dict(offset=4, disabled='00000000', enabled='04040404')],
+            ))
+            idx += 1
+        for dev in (0, 1):
+            entries.append(dict(
+                index=idx, device=dev, device_offset=512 * (idx + 1),
+                scope='resident', boot_entry=True, unmanaged_sha256=sha(bytes(512)),
+                edits=[dict(offset=4, disabled='00000000', enabled='05050505')],
+            ))
+            idx += 1
+        assert len(entries) == 68
+        recipe['entries'] = entries
+        recipe['cp_units'] = [dict(
+            key=123, bytes=2, before_sha256=sha(b'\0\0'), after_sha256=sha(b'\1\0'),
+            edits=[dict(offset=0, disabled='00', enabled='01')],
+        )]
+        return recipe
+
+    @staticmethod
+    def _sector_for(entry, mode):
+        buf = bytearray(512)
+        edit = entry['edits'][0]
+        if mode == 'enabled':
+            val = bytes.fromhex(edit['enabled'])
+        elif mode == 'legacy':
+            val = bytes.fromhex(edit.get('legacy', [edit['enabled']])[0])
+        else:
+            val = bytes.fromhex(edit['disabled'])
+        buf[edit['offset']:edit['offset'] + len(val)] = val
+        return bytes(buf)
+
+    def test_v052_upgrade_to_rev7_and_complete_fl23_close_preserving_sound_and_names(self):
+        import contextlib
+        import a6700_unlock.fl23_package as module
+        from a6700_unlock.custom_sound_capability_package import load_custom_sound_menu_ui_assets
+
+        recipe = self._build_68_synthetic_recipe()
+        real_menu = load_custom_sound_menu_ui_assets()
+        package = SimpleNamespace(
+            recipe=recipe, profile=Profile(recipe),
+            manifest=dict(carrier_revision=7),
+            carriers={i: bytes([i]) * 1100 for i in range(1, 8)},
+            menu_ui=real_menu,
+        )
+        # Seed exact v0.5.2 (rev=6, flags=7) camera state:
+        # 24 Gamma enabled + 3 Gamma legacy + 15 native_only stock + 13 native_fl23 stock + 13 resident enabled
+        v052_blocks = []
+        for entry in recipe['entries']:
+            scope = entry['scope']
+            if scope == 'cp_fl23':
+                if entry['native_only']:
+                    v052_blocks.append(self._sector_for(entry, 'disabled'))
+                elif 'legacy' in entry['edits'][0]:
+                    v052_blocks.append(self._sector_for(entry, 'legacy'))
+                else:
+                    v052_blocks.append(self._sector_for(entry, 'enabled'))
+            elif scope == 'native_fl23':
+                v052_blocks.append(self._sector_for(entry, 'disabled'))
+            else:
+                v052_blocks.append(self._sector_for(entry, 'enabled'))
+
+        state = dict(
+            file_id=(6 << 8) | 7, present=True, mask=1, blocks=list(v052_blocks),
+            unit=b'\1\0', menu_state='enabled', gen_present=False,
+            events=[], upload=b'', upload_flags=0, wipes=0, clear_pending=0,
+        )
+
+        class Channel:
+            def __init__(self): self.calls = []
+            def send(self, cmd, data):
+                self.calls.append((cmd, data))
+                if data == struct.pack('<HHH', 0x603, 3, 0x2a4):
+                    return (0, b'')
+                raise AssertionError('unexpected channel cmd')
+
+        backend = SimpleNamespace(channel=Channel())
+
+        class Fake:
+            def __init__(self, p, b, i, d):
+                self.package, self.backend, self.directory = p, b, Path(d)
+            def blocks(self, old=None, new=None):
+                if old is None: return list(state['blocks'])
+                if old != state['blocks']: raise DeviceError('stale preimage')
+                changed = [i for i, (a, b) in enumerate(zip(old, new)) if a != b]
+                state['events'].append(('blocks', len(changed)))
+                state['blocks'] = list(new)
+                return []
+            def cp_unit(self, row, value=None):
+                if value is not None: state['unit'] = bytes(value); return b''
+                return state['unit']
+            def units(self): return [state['unit']]
+            def selection(self): return 0
+            def ap_values(self): return {}
+            def file(self, op=0, offset=0, data=b'', length=0, flags=1):
+                if op == 7:
+                    state['gen_present'] = True; state['events'].append(('gen-ensure',))
+                    return dict(present=True, created=True, mask=3, file_id=0, flags=0, revision=0, data=b'')
+                if op == 8:
+                    state['gen_present'] = False; state['events'].append(('gen-clear',))
+                    return dict(present=False, created=False, mask=0, file_id=0, flags=0, revision=0, data=b'')
+                if op == 5:
+                    return dict(present=state['present'], mask=state['mask'], flags=state['file_id'] & 7,
+                                file_id=state['file_id'], revision=state['file_id'] >> 8 or 7, data=b'')
+                if op == 1:
+                    state['upload'] = b''; state['upload_flags'] = flags or 1
+                elif op == 2:
+                    state['upload'] += data
+                elif op == 3:
+                    ef = flags or state['upload_flags']
+                    assert state['upload'] == package.carriers[ef]
+                    state.update(file_id=ef, present=True, mask=1)
+                    state['events'].append(('file-commit', ef))
+                ident = state['file_id']
+                actual = ident & 7
+                rev = ident >> 8 or 7
+                return dict(present=state['present'], flags=actual, file_id=ident, revision=rev,
+                            mask=state['mask'], owned_mask=state['mask'],
+                            data=package.carriers[actual][offset:offset + length] if length and actual else b'')
+            def inspect_menu_ui(self): return dict(state=state['menu_state'], parts=[])
+            def apply_menu_ui(self, *args): raise AssertionError('menu_ui must not change during FL23 upgrade/close')
+            def wipe_csnd(self): raise AssertionError('wipe_csnd must not run while custom_shutter_sound stays enabled')
+            def clear_pending_autoload(self):
+                state['clear_pending'] += 1; state['events'].append(('clear-pending',))
+                return dict(status=0, markers_cleared=True)
+
+        @contextlib.contextmanager
+        def files(*_, **_kwargs): yield None
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(module, 'Session', Fake), \
+             mock.patch.object(module, 'service_files', files):
+            # 1. Inspect recognizes v0.5.2 (rev=6) as enabled + update_available=True
+            ins = module.perform_options(package, backend, 'inspect', Path(tmp), lambda _: None)
+            self.assertEqual(ins['status'], 'inspected')
+            fl23_row = next(r for r in ins['plan']['features'] if r['id'] == 'fl23')
+            self.assertEqual(fl23_row['state'], 'enabled')
+            self.assertEqual(fl23_row['installed_revision'], 6)
+            self.assertEqual(fl23_row['target_revision'], 7)
+            self.assertTrue(fl23_row['update_available'])
+
+            # 2. Upgrade v0.5.2 -> rev=7 via unlock ['fl23'] (preserves cp_units, creates fl23gen, updates 18 CP + 13 native + 2 boot)
+            up = module.perform_options(package, backend, 'unlock', Path(tmp), lambda _: None, ['fl23'])
+            self.assertEqual(up['status'], 'completed', up)
+            self.assertTrue(up['package_updated'])
+            self.assertTrue(state['gen_present'])
+            self.assertEqual(state['file_id'], 7)
+            self.assertEqual(backend.channel.calls, [])
+            # Every single one of the 68 entries must now be enabled!
+            for idx, entry in enumerate(recipe['entries']):
+                self.assertEqual(state['blocks'][idx], self._sector_for(entry, 'enabled'))
+            self.assertIn(('gen-ensure',), state['events'])
+            self.assertIn(('blocks', 33), state['events'])  # 3 legacy CP + 15 new CP + 13 native + 2 boot_entry
+
+            # 3. Close ONLY fl23 on rev=7 -> withdraws ALL 42 CP + 13 native_fl23 + /setting/fl23gen, keeps names + sound!
+            state['events'].clear()
+            cl = module.perform_options(package, backend, 'close', Path(tmp), lambda _: None, ['fl23'])
+            self.assertEqual(cl['status'], 'completed', cl)
+            self.assertFalse(state['gen_present'])
+            self.assertEqual(state['file_id'], 6)
+            self.assertEqual(state['unit'], b'\0\0')
+            self.assertIn(('gen-clear',), state['events'])
+            for idx, entry in enumerate(recipe['entries']):
+                expected_mode = 'disabled' if entry['scope'] in ('cp_fl23', 'native_fl23') else 'enabled'
+                self.assertEqual(state['blocks'][idx], self._sector_for(entry, expected_mode))
+            self.assertEqual({r['id']: r['state'] for r in cl['final_features']},
+                             {'fl23': 'disabled', 'creative_look_names': 'enabled', 'custom_shutter_sound': 'enabled'})
+
+            # 4. Lossless recovery on v0.5.2 (rev=6, flags=7) upgrades to rev=7 + ensures fl23gen + clears lock, 0 menu/wipe/cp_unit writes
+            state.update(file_id=(6 << 8) | 7, blocks=list(v052_blocks), unit=b'\1\0', gen_present=False, events=[])
+            backend.channel.calls.clear()
+            rec = module.perform_options(package, backend, 'recover-custom-sound', Path(tmp), lambda _: None)
+            self.assertEqual(rec['status'], 'completed', rec)
+            self.assertTrue(rec['package_updated'])
+            self.assertTrue(rec['markers_cleared'])
+            self.assertTrue(state['gen_present'])
+            self.assertEqual(state['file_id'], 7)
+            self.assertEqual(backend.channel.calls, [])
+            for idx, entry in enumerate(recipe['entries']):
+                self.assertEqual(state['blocks'][idx], self._sector_for(entry, 'enabled'))
 
 
 if __name__=='__main__':unittest.main()

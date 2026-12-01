@@ -18,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import INZONE_BUDS_PIDS, msc_connection_hint
+from ..host_diagnostics import observe_usb_ids
 from ..device_protocol import DeviceError, request, response
 
 
@@ -111,17 +113,21 @@ class _CaptureSession:
         try:
             progress('首次接管需要 macOS 授权；本次应用运行期间将复用该授权…')
             script = ('on run argv\n'
-                      'tell application "System Events" to activate\n'
                       'set command to quoted form of item 1 of argv & " --session " & '
                       'quoted form of item 2 of argv & " --uid " & quoted form of item 3 of argv & '
                       '""\n'
                       'do shell script command with administrator privileges\n'
                       'end run')
-            result = subprocess.run(['/usr/bin/osascript', '-e', script, str(helper),
-                                     str(self.socket_path),
-                                     str(os.getuid() if hasattr(os, 'getuid') else 0)],
-                                    capture_output=True, text=True, timeout=120)
+            try:
+                result = subprocess.run(['/usr/bin/osascript', '-e', script, str(helper),
+                                         str(self.socket_path),
+                                         str(os.getuid() if hasattr(os, 'getuid') else 0)],
+                                        capture_output=True, text=True, timeout=120)
+            except subprocess.TimeoutExpired:
+                raise DeviceError('等待 macOS 管理员授权超时。请回到当前 Mac 桌面，重新点击连接并完成系统授权。') from None
             if result.returncode:
+                if '(-128)' in (getattr(result, 'stderr', '') or ''):
+                    raise DeviceError('macOS 管理员授权已取消。准备好后可重新点击连接。')
                 raise DeviceError('系统授权或相机接口接管未完成，请确认连接与授权后再试。')
             self._connect()
         except BaseException:
@@ -161,6 +167,8 @@ class _CaptureSession:
             reply = self.stream.readline(4096)
         except OSError as exc:
             raise _CaptureTransportError('本机授权接管组件连接中断；下次连接会重新授权。') from exc
+        if not reply:
+            raise _CaptureTransportError('本机授权接管组件连接中断，请重新点击连接。')
         if reply != b'OK\n':
             detail = reply.decode('utf-8', 'replace').strip() or '未找到唯一 Sony MSC 相机'
             raise DeviceError('相机接口接管未完成：' + detail)
@@ -309,7 +317,19 @@ class UsbBackend:
             if callable(reset_backend):
                 reset_backend()
             gc.collect()
-            capture_macos(self.progress)
+            try:
+                capture_macos(self.progress)
+            except DeviceError as exc:
+                if not any(marker in str(exc) for marker in ('need exactly one Sony MSC camera', '未找到唯一 Sony MSC 相机')):
+                    raise
+                try:
+                    pids = legacy.observed_sony_product_ids()
+                    observe_usb_ids(pids)
+                    hint = msc_connection_hint(pids, 'macOS')
+                except Exception:
+                    # A secondary inventory failure must preserve the original diagnosis.
+                    hint = None
+                raise DeviceError(hint or '未找到唯一 Sony MSC 相机。请确认只连接一台目标相机，并在机身选择影像传输（MSC）。') from exc
             self.captured = True
         self.access_prepared = True
         return dict(stage="access-prepared", platform=sys.platform,
@@ -366,7 +386,7 @@ class UsbBackend:
         devices = []
         for attempt in range(15):
             devices = [device for device in self.legacy.iter_usb_devices(fresh=True)
-                       if device.idVendor == 0x054c]
+                       if device.idVendor == 0x054c and device.idProduct not in INZONE_BUDS_PIDS]
             if len(devices) == 1 and devices[0].idProduct == 0x0e76:
                 break
             if attempt < 14:

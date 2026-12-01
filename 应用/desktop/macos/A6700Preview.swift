@@ -166,7 +166,7 @@ struct PreviewView: View {
                     set: { model.send("set_automatic_failure_feedback", extra: ["enabled": $0]) }
                 )).toggleStyle(.checkbox)
                     .disabled(model.state?.automatic_failure_feedback == nil || model.isBusy)
-                Text("默认开启。失败时在后台发送本次脱敏预检和操作结果，不含邮箱，保留 30 天。")
+                Text("默认开启。失败时发送本次脱敏预检、写入计划、操作结果和最近的请求及回包状态。连接故障还记录 USB 模式与产品型号、驱动类别与系统错误编号。报告不含邮箱，保留 30 天。")
                     .font(.system(size: 12)).foregroundColor(UI.muted)
                 HStack { Spacer(); Button("完成") { usageSheet = false }.buttonStyle(PrimaryStyle()) }
             }.padding(24).frame(width: 460)
@@ -225,12 +225,20 @@ struct PreviewView: View {
                 }.padding(.horizontal, 28).padding(.vertical, 10)
             }
             Divider()
-            ScrollView {
+            if phase == "home" {
                 VStack(alignment: .leading, spacing: 18) {
                     if !model.error.isEmpty { errorBanner }
                     content
-                }.padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 20)
-            }.id(phase) // Every new page starts at its title, including repeated results.
+                }.padding(.horizontal, 28).padding(.vertical, 20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if !model.error.isEmpty { errorBanner }
+                        content
+                    }.padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 20)
+                }.id(phase) // Every new page starts at its title, including repeated results.
+            }
             if phase == "notice" || phase == "preparation" { navigationFooter }
             else if hasAftercare { resultFooter }
             else if phase != "service-stopped" { sessionFooter }

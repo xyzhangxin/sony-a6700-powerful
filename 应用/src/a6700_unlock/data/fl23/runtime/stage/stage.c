@@ -1,176 +1,151 @@
-/* External-stage-only revision. Resident B, core, guards and CP are unchanged.
- * Bounded retry is admitted only by the original, completed no-write report.
- * Compact evidence occupies the unused context gap [416,1024); immutable
- * receipt/carrier data begins at 1024 and must never be overwritten. */
 #include "boot-abi.h"
 #include "loader.c"
-#include "stage-profile.h"
-#define S2_DIAG 0x3147443231414c46ULL
-static void s2_put(u8 *p,u32 v){for(u32 i=0;i<4;i++)p[i]=(u8)(v>>(8*i));}
-static u64 s2_q(const u8 *p){u64 v=0;for(u32 i=0;i<8;i++)v|=(u64)p[i]<<(8*i);return v;}
-static u32 s2_d(const u8 *p){u32 v=0;for(u32 i=0;i<4;i++)v|=(u32)p[i]<<(8*i);return v;}
-static int s2_same(const u8 *a,const u8 *b,u32 n){for(u32 i=0;i<n;i++)if(a[i]!=b[i])return 0;return 1;}
-static int s2_zero(const u8 *p,u32 n){for(u32 i=0;i<n;i++)if(p[i])return 0;return 1;}
-static int s2_pointer(u64 p,u64 n,const struct a1_loaded *m){return n<=m->bytes&&p>=m->mapping&&p-m->mapping<=m->bytes-n;}
-static int s2_sleep(long nanos){
- if(nanos<=0)return 0;
- struct {long sec,nsec;} delay={nanos/1000000000L,nanos%1000000000L};
- return a1_sc(101,(long)&delay,0,0,0,0,0)==0;
-}
-#if S2_PROCESS_OBSERVE
-#include "startup-observer.h"
-#endif
+#include "fl23-fast-core-profile.h"
 
-/* 1 means an explicitly transient refusal BEFORE any POKE. Never retry a
- * rollback, published/partial outcome, stale bytes or uncertain controller. */
-static int s2_clean_refusal(const u8 *raw,const u8 *nonce,const u64 *pub){
- if(!raw||pub[9]!=11||!pub[4]||pub[6]||pub[8]!=11||!s2_same(raw,(const u8*)"A67B",4)||
-    s2_d(raw+4)!=1||!s2_same(raw+8,nonce,16)||s2_d(raw+24)!=11||s2_d(raw+28)!=40||s2_q(raw+32)||s2_d(raw+40)!=S2_CORE_BYTES-44)return 0;
- const u8 *body=raw+44,*h=raw+300,*e=h+S2_SNAPSHOT_BYTES;
- u64 pid=s2_q(body+8),tid=s2_q(body+16),child=s2_q(body+24),waited=s2_q(body+32),status=s2_q(body+40);
- u64 audit_status=s2_q(h+14*8);
- if(!child||child>=0x80000000ULL||waited!=child||!status||(status&255)||s2_q(body+48)!=S2_SNAPSHOT_BYTES+12288||s2_q(body+64)||
-    s2_q(body+72)!=pid||s2_q(body+80)!=tid||pid!=pub[10]||tid!=pub[11]||child!=pub[12]||waited!=pub[13]||status!=pub[14]||
-    s2_q(h)!=0x0000000141333246ULL||s2_q(h+8)!=pid||s2_q(h+16)!=tid||s2_q(h+24)!=child||
-    !s2_same(h+208,nonce,16)||s2_q(h+9*8)!=s2_q(h+11*8)||s2_q(h+11*8)>s2_q(h+7*8)||s2_q(h+7*8)>s2_q(h+4*8)||
-    ((!audit_status||audit_status>=11)&&s2_q(h+7*8)!=s2_q(h+11*8))||
-    s2_q(e)!=0x315550333246ULL||s2_q(e+8)!=11||s2_q(e+40))return 0;
- /* The unpublished owner and all native containers were fully destroyed. */
- if(s2_q(e+64+9*8)!=7||s2_q(e+64+14*8)!=7||s2_q(e+64+15*8))return 0;
- return 1;
-}
-static int s2_no_write(const u8 *raw,const u8 *nonce,const u64 *pub){
- if(!s2_clean_refusal(raw,nonce,pub))return 0;
- const u8 *h=raw+300,*e=h+S2_SNAPSHOT_BYTES,*c=e+640;
- return s2_q(h+14*8)==15&&s2_q(e+56)==1&&s2_q(c)==0x31544d4333324646ULL&&
-        s2_q(c+8)==1&&s2_q(c+16)==1&&!s2_q(c+24)&&!s2_q(c+32)&&s2_zero(c+304,96);
-}
-static int s2_preflight_transient(const u64 *t,const u64 *pf,const u64 *pub,const u8 *raw){
- if(!t||!pf||!pub||raw)return 0;
- if(t[0]!=1||t[1]!=5||t[16]!=1||t[19]!=1||t[28])return 0;
- if(pf[15]||pub[0]||pub[2]||pub[4]||pub[6]||pub[7]||pub[9]||pub[15])return 0;
- /* Two-pass Backup/CP data churn (error=9) or bounded read transient != width
-  * with clean DMA release (error=10, unresolved==0) before any core load. */
- if((t[2]==9||t[2]==10)&&!pf[0]&&!pf[1])return 1;
- /* Preflight phase-2 CP DMA busy (error=6, unresolved==0) or double-read
-  * code/vector drift (error=9) before any core module is loaded. */
- return t[2]==11&&pf[0]==1&&(pf[1]==6||pf[1]==9);
-}
-static int s2_retry(const u64 *t,const u64 *pf,const u64 *pub,const u8 *raw,const u8 *nonce){
- if(s2_preflight_transient(t,pf,pub,raw))return 1;
- if(!s2_clean_refusal(raw,nonce,pub))return 0;
- const u8 *h=raw+300,*e=h+S2_SNAPSHOT_BYTES,*c=e+640;
- u64 audit_status=s2_q(h+14*8),life=s2_q(e+56);
- if((audit_status==5||audit_status==7||audit_status==8||audit_status==9||
-     audit_status==10||audit_status==11||audit_status==13)&&
-    !life&&s2_zero(c,S2_COMMIT_BYTES))return 1;
- if(!s2_no_write(raw,nonce,pub))return 0;
- long rc=(long)s2_q(c+112),error=(long)s2_q(c+128+18*8);
- if(rc==-16||rc==-110||(rc==2&&error==-110))return 1;
- /* state_capture returns its status (2), and plan.failed stores that
-  * status in plan.error. The underlying errno remains state.error. Only
-  * this exact deadline report is the same transient refusal, never an
-  * arbitrary plan status2 or stale-byte failure. */
- const u8 *p=c+128;
- /* A complete structural cohort may still contain an active patch caller.
-  * The core reports only that case as state4/-EBUSY; malformed/incomplete
-  * cohorts keep -ESTALE and must never enter this retry path. */
- if(rc==2&&error==4&&!s2_q(c+40)&&s2_q(p)==1&&s2_q(p+8)==4&&!s2_q(p+16)&&
-    (long)s2_q(p+56)==-16&&s2_q(p+64)==1&&s2_q(p+72)==2&&
-    !s2_q(p+80)&&!s2_q(p+88)&&!s2_q(p+96)&&!s2_q(p+104))return 1;
- return rc==2&&error==2&&!s2_q(c+40)&&s2_q(p)==1&&s2_q(p+8)==2&&!s2_q(p+16)&&
-        (long)s2_q(p+56)==-110&&s2_q(p+64)==1&&s2_q(p+72)==2&&
-        !s2_q(p+80)&&!s2_q(p+88)&&!s2_q(p+96)&&!s2_q(p+104);
-}
+struct fl23_fast_request {
+    u32 magic;
+    u32 version;
+    u64 bias;
+    u64 generation;
+    u64 owned_out;
+    u64 status_detail;
+    u64 saved_selector;
+    u64 ap_published;
+    u64 dispatch_armed;
+    u64 controller_unresolved;
+    u64 ctrl_attempts;
+    u64 last_h14;
+    u64 last_lifecycle;
+    u64 last_plan_rc;
+    u64 last_plan_error;
+    u64 last_state_status;
+    u64 last_state_error;
+    u64 last_readers_status;
+    u64 last_readers_tid;
+    u64 last_readers_addr;
+    u64 last_icon_status;
+    u64 last_icon_lifecycle;
+    u64 last_elapsed_stop_ns;
+    u64 last_elapsed_total_ns;
+    u64 uptime_entry_ns;
+    u64 uptime_done_ns;
+    u64 uptime_icon_ready_ns;
+    u64 d_state_refusals;
+    u64 budget_refusals;
+    u64 last_h4_threads;
+    u64 last_h7_seized;
+    u64 last_h9_stopped;
+    u64 last_h28_detail;
+    u64 last_h29_expired;
+    u64 pre_quiesce_skips;
+    u64 other_refusals;
+    u64 first_fail_h14;
+    u64 first_fail_detail;
+};
 
-static void s2_evidence(struct a1_boot_context *c,u32 attempt,long rc,const u64 *pf,const u64 *pub,const u8 *raw,u32 retry){
- u64 *d=(void*)((u8*)c+416),first_status=0,first_error=0,first_plan=0,first_state=0;
- if(d[0]==S2_DIAG&&d[1]==3){first_status=d[72];first_error=d[73];first_plan=d[74];first_state=d[75];}
- for(u32 i=0;i<76;i++)d[i]=0;
- d[0]=S2_DIAG;d[1]=3;d[2]=attempt;d[3]=pub?pub[9]:0;d[4]=retry;d[5]=pub?pub[4]:0;d[6]=pf?pf[1]:0;d[7]=rc;
- if(raw){
-  const u8 *h=raw+300,*e=h+S2_SNAPSHOT_BYTES,*commit=e+640,*plan=commit+128;
-  const u32 fields[8]={4,7,9,11,14,15,17,28};
-  for(u32 i=0;i<8;i++)d[8+i]=s2_q(raw+44+i*8);
-  for(u32 i=0;i<8;i++)d[16+i]=s2_q(h+fields[i]*8);
-  for(u32 i=0;i<16;i++)d[24+i]=s2_q(commit+i*8);
-  for(u32 i=0;i<22;i++)d[40+i]=s2_q(plan+i*8);
-  d[62]=s2_q(e+64+9*8);d[63]=s2_q(e+64+14*8);d[64]=s2_q(e+64+15*8);d[65]=s2_q(raw+44+8*8);
-  d[66]=s2_q(e+40);d[67]=pub?pub[6]:0;d[68]=pf?pf[15]:0;d[69]=s2_q(h+25*8);
-  d[70]=s2_q(e+9000+8*8);d[71]=s2_q(e+9000+9*8);
-  if(!first_status&&s2_q(h+14*8)){first_status=s2_q(h+14*8);first_error=s2_q(h+28*8);first_plan=s2_q(plan+18*8);first_state=s2_q(plan+7*8);}
- }
- d[72]=first_status;d[73]=first_error;d[74]=first_plan;d[75]=first_state;
- c->reserved[15]=attempt;c->reserved[16]=S2_DIAG;
+static void record_fl23_diag(struct a1_boot_context *c, long rc, const struct fl23_fast_request *req) {
+    volatile u64 *d = (volatile u64 *)((u8 *)c + 416u);
+    d[0] = 0;
+    d[1] = 3;
+    d[2] = (u64)rc;
+    d[3] = req ? req->generation : 0;
+    d[4] = req ? req->owned_out : 0;
+    d[5] = req ? req->status_detail : 0;
+    d[6] = req ? req->saved_selector : 0;
+    d[7] = req ? req->ap_published : 0;
+    d[8] = req ? req->dispatch_armed : 0;
+    d[9] = req ? req->ctrl_attempts : 0;
+    d[10] = req ? req->last_h14 : 0;
+    d[11] = req ? req->last_lifecycle : 0;
+    d[12] = req ? req->last_plan_rc : 0;
+    d[13] = req ? req->last_plan_error : 0;
+    d[14] = req ? req->last_state_status : 0;
+    d[15] = req ? req->last_state_error : 0;
+    d[16] = req ? req->last_readers_status : 0;
+    d[17] = req ? req->last_readers_tid : 0;
+    d[18] = req ? req->last_readers_addr : 0;
+    d[19] = req ? req->last_icon_status : 0;
+    d[20] = req ? req->last_icon_lifecycle : 0;
+    d[21] = req ? req->last_elapsed_stop_ns : 0;
+    d[22] = req ? req->last_elapsed_total_ns : 0;
+    d[23] = req ? req->uptime_entry_ns : 0;
+    d[24] = req ? req->uptime_done_ns : 0;
+    d[25] = req ? req->uptime_icon_ready_ns : 0;
+    d[26] = req ? req->d_state_refusals : 0;
+    d[27] = req ? req->budget_refusals : 0;
+    d[28] = req ? req->last_h4_threads : 0;
+    d[29] = req ? req->last_h7_seized : 0;
+    d[30] = req ? req->last_h9_stopped : 0;
+    d[31] = req ? req->last_h28_detail : 0;
+    d[32] = req ? req->last_h29_expired : 0;
+    __atomic_store_n(d, 0x31534633324c4641ULL, __ATOMIC_RELEASE);
 }
 
-__attribute__((section(".text.stage_entry")))
-long fl23_a1_stage_entry(struct a1_boot_context *c){
- if(!c||c->version!=1)return -22;
- /* App has returned from dispatch. Waiting/census uses only the detached
-  * worker; a process gate starts the unchanged preflight, never a bypass of
-  * its IO, fresh all-thread snapshot, object or byte guards. */
-#if S2_PROCESS_OBSERVE
- #if S2_PROCESS_GATE
- static const u64 gate_backoff[7]={2000000000ULL,5000000000ULL,10000000000ULL,15000000000ULL,20000000000ULL,30000000000ULL,30000000000ULL};
- long observed=-110;
- for(u32 seg=0;seg<8;seg++){
-  observed=s2_process_observe((u8*)c,c->pid,S2_INITIAL_DELAY_NS,1);
-  if(observed!=-110||seg==7)break;
-  if(!s2_sleep((long)gate_backoff[seg]))return -4;
- }
- if(observed)return observed;
- #else
- long observed=s2_process_observe((u8*)c,c->pid,S2_INITIAL_DELAY_NS,0);
- if(observed)return observed;
- #endif
-#else
- if(!s2_sleep(S2_INITIAL_DELAY_NS))return -4;
-#endif
- static const u64 retry_backoff[11]={500000000ULL,1000000000ULL,2000000000ULL,5000000000ULL,8000000000ULL,10000000000ULL,15000000000ULL,20000000000ULL,25000000000ULL,30000000000ULL,30000000000ULL};
- for(u32 attempt=1;attempt<=S2_MAX_ATTEMPTS;attempt++){
-  struct a1_loaded m;long rc=fl23_a1_load(s1_package,sizeof(s1_package),s1_digest,&m);
-  c->reserved[6]=m.mapping;c->reserved[7]=m.bytes;c->reserved[8]=rc;
-  if(rc)return rc;
-  u8 config[40]={0};config[0]='A';config[1]='6';config[2]='7';config[3]='P';s2_put(config+4,1);
-  const u8 *receipt=(const u8*)c+1120;
-  for(u32 i=0;i<16;i++)config[8+i]=receipt[224+i];
-  s2_put(config+24,48);s2_put(config+36,S1_REQUEST_BYTES);
-  typedef long(*start_fn)(const u8*,u64);typedef long(*poll_fn)(void);typedef const u64 *(*get_fn)(void);
-  rc=((start_fn)m.entry)(config,40);c->reserved[9]=rc;
-  if(!rc)for(u32 i=0;i<500;i++){
-   rc=((poll_fn)(m.mapping+S1_POLL))();c->reserved[10]=i+1;
-   if(rc!=1)break;if(!s2_sleep(10000000)){rc=-4;break;}
-  }
-  c->reserved[11]=rc;
-  const u64 *t=((get_fn)(m.mapping+S1_REPORT))();
-  if(!t||!s2_pointer((u64)t,256,&m)||t[0]!=1||!(t[16]||!t[19]||t[14])||t[28]){s2_evidence(c,attempt,-115,0,0,0,0);return -115;}
-  const u64 *pf=((get_fn)(m.mapping+S1_PREFLIGHT))(),*pub=((get_fn)(m.mapping+S1_PUBLICATION))();
-  if(!pf||!pub||!s2_pointer((u64)pf,256,&m)||!s2_pointer((u64)pub,256,&m)||pf[15]||pub[6]){s2_evidence(c,attempt,-115,0,0,0,0);return -115;}
-  c->reserved[12]=pf[1];c->reserved[13]=pub[9];
-  const u8 *raw=(const u8*)((get_fn)(m.mapping+S2_PUBLICATION_REPLY))();
-  if(raw&&!s2_pointer((u64)raw,S2_CORE_BYTES,&m)){s2_evidence(c,attempt,-115,pf,pub,0,0);return -115;}
-  if((raw!=0)!=(pub[2]!=0)||raw&&(!s2_same(raw,(const u8*)"A67B",4)||s2_d(raw+4)!=1||!s2_same(raw+8,config+8,16)||
-     s2_d(raw+24)!=pub[9]||s2_d(raw+28)!=40||s2_q(raw+32)||s2_d(raw+40)!=S2_CORE_BYTES-44||pub[15]!=S2_CORE_BYTES)){
-   s2_evidence(c,attempt,-115,pf,pub,0,0);return -115;
-  }
-  u32 retry=rc&&attempt<S2_MAX_ATTEMPTS&&s2_retry(t,pf,pub,raw,config+8);
-  s2_evidence(c,attempt,rc,pf,pub,raw,retry);
-  /* Preserve the existing worker's report allocation only after its thread
-   * joined, core was released, child reaped and an intact NO_WRITE report
-   * proved native-owner destruction. This is an explicitly marked diagnostic
-   * mapping, never an authorization to retry or resume an unknown controller.
-   * A fixed USB collector copies the full report before retiring this mapping. */
-  if(rc&&!retry&&pub[7]==1&&m.bytes==S2_WORKER_BYTES&&
-     (u64)raw==m.mapping+S2_REPLY_OFFSET&&s2_no_write(raw,config+8,pub)){
-   u64 *d=(void*)((u8*)c+416);d[14]=S2_HOLD;d[15]=S2_REPLY_OFFSET;return rc;
-  }
-  long freed=a1_sc(215,m.mapping,m.bytes,0,0,0,0);c->reserved[14]=freed;
-  if(freed)return freed;
-  c->reserved[6]=c->reserved[7]=0;
-  if(!retry)return rc;
-  u32 idx=attempt-1;if(idx>=sizeof(retry_backoff)/sizeof(retry_backoff[0]))idx=sizeof(retry_backoff)/sizeof(retry_backoff[0])-1;
-  if(!s2_sleep((long)retry_backoff[idx]))return -4;
- }
- return -11;
+__attribute__((visibility("hidden")))
+long fl23_native_fl23_stage_entry(struct a1_boot_context *c) {
+    if (!c) return -22;
+    if (c->version != 1 || c->worker_state != 5 || !c->bias || (c->bias & 4095) ||
+        c->pid != (u64)a1_sc(172, 0, 0, 0, 0, 0, 0)) {
+        record_fl23_diag(c, -22, 0);
+        return -22;
+    }
+    if (c->reserved[6] || c->reserved[7] || c->reserved[10] || c->reserved[14]) {
+        record_fl23_diag(c, -16, 0);
+        return -16;
+    }
+    u64 ready = __atomic_load_n((const u64 *)(c->bias + FL23_FAST_READY_RVA), __ATOMIC_ACQUIRE);
+    u64 generation = ready >> 2;
+    if (!generation) {
+        record_fl23_diag(c, -116, 0);
+        return -116;
+    }
+    struct a1_loaded mod = {0};
+    long rc = fl23_a1_load(fl23_fast_core_package, sizeof(fl23_fast_core_package), fl23_fast_core_digest, &mod);
+    if (rc) {
+        record_fl23_diag(c, rc, 0);
+        return rc;
+    }
+    struct fl23_fast_request req = {
+        .magic = 0x54533346u,
+        .version = 3,
+        .bias = c->bias,
+        .generation = generation,
+    };
+    typedef long (*fast_entry_fn)(struct fl23_fast_request *);
+    rc = ((fast_entry_fn)mod.entry)(&req);
+    if (req.controller_unresolved) {
+        record_fl23_diag(c, rc, &req);
+        return rc;
+    }
+    long unmap_rc = a1_sc(215, mod.mapping, mod.bytes, 0, 0, 0, 0);
+    if (!rc && unmap_rc) rc = unmap_rc;
+    record_fl23_diag(c, rc, &req);
+    if (!rc && req.owned_out) {
+        volatile u64 *s = (volatile u64 *)((u8 *)c + 688u);
+        volatile u64 *tim = (volatile u64 *)(req.owned_out + 0x1e5800ULL);
+        tim[0] = 0;
+        tim[1] = req.generation;
+        tim[2] = s[0];
+        tim[3] = s[1];
+        tim[4] = req.uptime_entry_ns;
+        tim[5] = req.uptime_icon_ready_ns;
+        tim[6] = req.uptime_done_ns;
+        tim[7] = 0;
+        tim[8] = req.ctrl_attempts;
+        tim[9] = req.d_state_refusals;
+        tim[10] = req.budget_refusals;
+        tim[11] = req.last_elapsed_stop_ns;
+        tim[12] = req.last_elapsed_total_ns;
+        tim[13] = 0;
+        tim[14] = 0;
+        tim[15] = 0;
+        tim[16] = req.pre_quiesce_skips;
+        tim[17] = req.other_refusals;
+        tim[18] = req.first_fail_h14;
+        tim[19] = req.first_fail_detail;
+        tim[20] = 0;
+        __atomic_store_n(tim, 0x314d495433324c46ULL, __ATOMIC_RELEASE);
+        s[2] = (u64)tim;
+    }
+    return rc;
 }

@@ -704,7 +704,7 @@ class FailureFeedbackDialog(QDialog):
         outer.setContentsMargins(24, 24, 24, 24)
         outer.setSpacing(12)
         outer.addWidget(label('上传本次异常日志', 'heading'))
-        outer.addWidget(label('报告包含应用版本、操作步骤、错误码、校验项编号及可用的预检与执行结果。保留 30 天。', 'muted'))
+        outer.addWidget(label('报告包含应用与系统版本、USB 模式与产品型号、驱动类别、错误编号和校验结果。诊断附件还包含本次功能包的脱敏子事务结果、写入计划和最近的请求及回包状态。保留 30 天。', 'muted'))
         outer.addWidget(label('联系邮箱（选填）'))
         self.email = QLineEdit(self.preferences.value('lastEmail', '', str))
         self.email.setAccessibleName('联系邮箱')

@@ -21,9 +21,11 @@ class CustomSoundCapabilityPackageTests(unittest.TestCase):
         self.assertEqual(manifest["deployment"], "fl23-unified-carrier")
         self.assertEqual(manifest["dependencies"], ["sound"])
         self.assertEqual(manifest["carrier"]["flags"], [4, 5, 6, 7])
-        self.assertEqual(manifest["carrier"]["carrier_revision"], 6)
+        self.assertEqual(manifest["carrier"]["carrier_revision"], 12)
         self.assertEqual(manifest["slot_writer"]["clear_pending_version"], 5)
-        self.assertEqual(set(manifest["binding"]["legacy_receipts"]), {"1284", "1285", "1286", "1287"})
+        previous = {"1284", "1285", "1286", "1287", "1541", "1543"}
+        previous.update({"1799", "1927", "2053", "2055", "2311", "2567", "2823"})
+        self.assertEqual(set(manifest["binding"]["legacy_receipts"]), previous)
         self.assertEqual(set(manifest["carrier"]["variants"]), {"4", "5", "6", "7"})
         self.assertEqual(manifest["menu_ui"]["sector_count"], 23)
         self.assertEqual(manifest["menu_ui"]["slot_count"], 10)

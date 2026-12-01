@@ -17,6 +17,7 @@ FEATURES = frozenset(("fl23", "creative_look_names", "custom_shutter_sound", "ft
                       "exposure", "sound", "pixel_shift", "dynamic_active"))
 STATES = frozenset(("enabled", "disabled", "partial", "error", "unknown", "original"))
 LIMIT = 2 * 1024 * 1024
+PACKAGE_REQUEST_LIMIT = 12
 _RECOVERY_MODES = frozenset(("power-cycle-wait", "close-custom-sound", "update-carrier"))
 _DIAG_BOOLS = (
     "boot_socket", "same_boot_session", "receipt_present", "receipt_matched",

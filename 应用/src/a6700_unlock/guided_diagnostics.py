@@ -1,12 +1,14 @@
 """Guided FL23 reproduction watcher; read-only USB identity observation."""
 import time
 
+from .usb import INZONE_BUDS_PIDS
+
 
 def observe_msc(observer=None):
     if observer is None:
         from .usb.legacy import observed_sony_product_ids
         observer = observed_sony_product_ids
-    return observer() == [0x0e76]
+    return [pid for pid in observer() if pid not in INZONE_BUDS_PIDS] == [0x0e76]
 
 
 def stable_msc_observed(timeout_seconds=120, samples=4, interval=0.5, observer=None):

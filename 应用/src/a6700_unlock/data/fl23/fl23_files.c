@@ -14,6 +14,12 @@ static const char exchange[]="/tmp/jiritsu/tmmc.jit";
 static const char live[]="/setting/fl23";
 static const char fresh[]="/setting/fl23.new";
 static const char closed[]="/setting/fl23.off";
+static const char gen_path[]="/setting/fl23gen";
+#define GEN_PAGE 4096u
+#define GEN_STRIDE 16384u
+#define GEN_SLOTS 3u
+#define GEN_BYTES (GEN_STRIDE*GEN_SLOTS)
+#define GEN_TAG 0x314e454733324c46ULL
 static u8 input[HEADER+CHUNK],output[44+CHUNK],buffer[CHUNK];
 static long sc(long nr,long a,long b,long c,long d){
  register long x8 __asm__("x8")=nr,x0 __asm__("x0")=a,x1 __asm__("x1")=b,x2 __asm__("x2")=c,x3 __asm__("x3")=d;
@@ -58,6 +64,37 @@ static int verify(long fd){
 #endif
 }
 static const char *const owned[]={live,fresh,closed};
+static u64 get64_le(const u8 *p){u64 v=0;for(u32 i=0;i<8;i++)v|=(u64)p[i]<<(8*i);return v;}
+static void put64_le(u8 *p,u64 v){for(u32 i=0;i<8;i++)p[i]=(u8)(v>>(8*i));}
+static int verify_gen(long fd){
+ if(sc(62,fd,0,2,0)!=GEN_BYTES)return 0;
+ if(!io(67,fd,buffer,GEN_BYTES,0))return 0;
+ u8 tail;if(sc(67,fd,(long)&tail,1,GEN_BYTES)!=0)return 0;
+ u32 valid_slots=0;
+ for(u32 s=0;s<GEN_SLOTS;s++){
+  const u8 *slot=buffer+s*GEN_STRIDE;
+  for(u32 i=GEN_PAGE;i<GEN_STRIDE;i++)if(slot[i])return 0;
+  u64 tag=get64_le(slot),idx=get64_le(slot+8),g=get64_le(slot+16);
+  if(tag==GEN_TAG&&idx==s&&g>=1&&g<(1ULL<<62)){
+   int ok=1;
+   for(u32 i=16;i<GEN_PAGE;i+=16){
+    if(get64_le(slot+i)!=g||get64_le(slot+i+8)!=~g){ok=0;break;}
+   }
+   if(ok){valid_slots++;continue;}
+  }
+  if(tag!=0&&tag!=GEN_TAG)return 0;
+ }
+ return valid_slots>=1;
+}
+static void build_initial_gen(void){
+ for(u32 i=0;i<GEN_BYTES;i++)buffer[i]=0;
+ u64 g=7;
+ for(u32 s=0;s<GEN_SLOTS;s++){
+  u8 *slot=buffer+s*GEN_STRIDE;
+  put64_le(slot,GEN_TAG);put64_le(slot+8,s);
+  for(u32 i=16;i<GEN_PAGE;i+=16){put64_le(slot+i,g);put64_le(slot+i+8,~g);}
+ }
+}
 static u32 audit(u32 *mask){
  *mask=0;
  for(u32 i=0;i<3;i++){
@@ -79,7 +116,7 @@ __attribute__((constructor))static void run(void){
  int valid=io(63,fd,input,HEADER,0);u32 op=get32(56),off=get32(60),n=get32(64),flags=get32(68);
  if(!flags)flags=1;u32 limit=target_bytes(flags);
  if(!valid||!same(input,(const u8*)"A67F",4)||get32(4)!=1||!same(input+24,PROFILE_SHA,32)||
-    !limit||op>6||off>FILE_BYTES||n>CHUNK||n>FILE_BYTES-off||
+    !limit||op>8||off>FILE_BYTES||n>CHUNK||n>FILE_BYTES-off||
     (op==2&&(off>limit||n>limit-off))||
     (op!=0&&op!=2&&(off||n))|| (op==2&&!n))valid=0;
  if(valid&&op==2)valid=io(63,fd,input+HEADER,n,0);
@@ -111,6 +148,43 @@ __attribute__((constructor))static void run(void){
   if(!sync(fd)){status=6;goto done;}
   if(sc(57,fd,0,0,0)){fd=-1;status=9;goto done;}fd=open_file(fresh,0);
   if(fd<0||!io(67,fd,buffer,n,off)||!same(buffer,input+HEADER,n))status=7;
+ }else if(op==7){
+  /* Ensure /setting/fl23gen exists and is valid without rewinding existing generation. */
+  fd=open_file(gen_path,0);
+  if(fd>=0){
+   int ok=verify_gen(fd);
+   if(!ok){status=1;goto done;}
+   detail=1;
+  }else if(fd==-2){
+   fd=sc(56,-100,(long)gen_path,0x880c1,0600);
+   if(fd<0){status=3;goto done;}
+   build_initial_gen();
+   if(!io(68,fd,buffer,GEN_BYTES,0)){status=5;goto done;}
+   if(!sync(fd)){status=6;goto done;}
+   if(sc(57,fd,0,0,0)){fd=-1;status=9;goto done;}fd=-1;
+   fd=sc(56,-100,(long)"/setting",0x84000,0);
+   if(fd<0||!sync(fd)){status=6;goto done;}
+   if(sc(57,fd,0,0,0)){fd=-1;status=9;goto done;}fd=-1;
+   fd=open_file(gen_path,0);
+   if(fd<0||!verify_gen(fd)){status=7;goto done;}
+   detail=3;
+  }else{
+   status=3;goto done;
+  }
+ }else if(op==8){
+  /* Verify /setting/fl23gen is a valid FL23GEN1 journal before unlinking. */
+  fd=open_file(gen_path,0);
+  if(fd==-2){detail=0;goto done;}
+  if(fd<0){status=3;goto done;}
+  if(!verify_gen(fd)){status=1;goto done;}
+  if(sc(57,fd,0,0,0)){fd=-1;status=9;goto done;}fd=-1;
+  if(sc(35,-100,(long)gen_path,0,0)){status=5;goto done;}
+  fd=sc(56,-100,(long)"/setting",0x84000,0);
+  if(fd<0||!sync(fd)){status=6;goto done;}
+  if(sc(57,fd,0,0,0)){fd=-1;status=9;goto done;}fd=-1;
+  long check=open_file(gen_path,0);
+  if(check!=-2){if(check>=0)sc(57,check,0,0,0);status=7;goto done;}
+  detail=0;
  }else if(op>=5){
   /* Audit every fixed path before the first unlink. Unknown content remains. */
   status=audit(&detail);if(status||op==5)goto done;

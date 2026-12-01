@@ -5,6 +5,15 @@ from a6700_unlock.desktop.protocol import API_VERSION, CAPABILITIES, capabilitie
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_selection_action_is_supported_by_both_selection_commands(self):
+        for action in ('unlock', 'close'):
+            for request in (dict(command='select', mode='all'),
+                            dict(command='select_feature', id='sound', value=True)):
+                request['selection_action'] = action
+                self.assertEqual(decode_request(json.dumps(request)), request)
+        with self.assertRaises(ValueError):
+            decode_request('{"command":"select","mode":"all","selection_action":"invalid"}')
+
     def test_versioned_request_and_correlated_event(self):
         request = decode_request(json.dumps(dict(
             command='inspect', api_version=1, request_id='req-123')))

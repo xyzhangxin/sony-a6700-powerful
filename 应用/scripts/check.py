@@ -35,6 +35,7 @@ def main():
                                      'test_fl23_package.FileVariantNativeTests.',
                                      'test_fl23_package.FileRevisionNativeTests.',
                                      'test_fl23_state.',
+                                     'test_fl23_normal_restore.',
                                  )))
     print('Device access: none. Native emulation: ' + ('included' if args.native else 'excluded'), flush=True)
     result = unittest.TextTestRunner(verbosity=2).run(selected)

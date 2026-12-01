@@ -23,7 +23,7 @@ int fl23_ram_save_normal(u32 key,const u8 *data,u64 width) {
     if(key==0x02cf0370U) {
         u8 out[13];if(width!=13||fl23_ram_save_mr_bytes(data,out))return -22;
         int result=((int(*)(u32,const u8*,u64))binding.normal)(key,out,width);
-        if(!result)fl23_state_save_bound();
+        if(result>=0)fl23_state_save_bound();
         return result;
     }
     if(key!=0x02cf036fU)return ((int(*)(u32,const u8*,u64))binding.normal)(key,data,width);
@@ -35,7 +35,7 @@ int fl23_ram_save_normal(u32 key,const u8 *data,u64 width) {
     u8 saved=0;
     const u8 *out=(value==17||value==18)?&saved:data;
     int result=((int(*)(u32,const u8*,u64))binding.normal)(key,out,width);
-    if(!result)fl23_state_save_bound();
+    if(result>=0)fl23_state_save_bound();
     return result;
 }
 int fl23_ram_save_mr(u32 attr,u32 key,const u8 *data,u64 width) {
@@ -47,7 +47,7 @@ int fl23_ram_save_mr(u32 attr,u32 key,const u8 *data,u64 width) {
        ST is the explicit temporary fallback for a new MR selection. */
     u8 saved=0;const u8 *out=(value==17||value==18)?&saved:data;
     int result=((int(*)(u32,u32,const u8*,u64))binding.mr)(attr,key,out,width);
-    if(!result)fl23_state_save_bound();
+    if(result>=0)fl23_state_save_bound();
     return result;
 }
 /* Original adapter ABIs have no width argument. The target main item is
@@ -67,7 +67,7 @@ int fl23_ram_save_queued(u32 section,u32 key,const u8 *data) {
     if(section==0x2cf&&key==0x02cf0370U) {
         u8 out[13];if(fl23_ram_save_mr_bytes(data,out))return -22;
         int result=((int(*)(u32,u32,const u8*))binding.queued)(section,key,out);
-        if(!result)fl23_state_save_bound();
+        if(result>=0)fl23_state_save_bound();
         return result;
     }
     if(section!=0x2cf||key!=0x02cf036fU)
@@ -76,6 +76,6 @@ int fl23_ram_save_queued(u32 section,u32 key,const u8 *data) {
     fl23_state_set_selector(*data);
     static const u8 standard=0;
     int result=((int(*)(u32,u32,const u8*))binding.queued)(section,key,(*data==17||*data==18)?&standard:data);
-    if(!result)fl23_state_save_bound();
+    if(result>=0)fl23_state_save_bound();
     return result;
 }

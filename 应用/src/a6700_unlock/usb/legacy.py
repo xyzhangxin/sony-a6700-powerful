@@ -35,6 +35,8 @@ from usb.core import USBError
 HERE = Path(__file__).resolve().parent
 PMCA_ROOT = HERE / "reference" / "sony_pmca"
 
+from ..host_diagnostics import observe_usb_ids
+from . import INZONE_BUDS_PIDS
 from .packet_builder import (  # noqa: E402
     A6700_JIRITSU_CATEGORY,
     A6700_JIRITSU_SET_FILE_CODE,
@@ -461,7 +463,9 @@ def choose_initial_device(initial_pid: int | None) -> usb.core.Device:
     # A mounted SD volume, an openable libusb handle and usable bulk endpoints
     # are not prerequisites for *finding* an MSC camera. Check them on open,
     # after the one necessary macOS capture, instead of filtering the camera out.
-    rows = [device for device in candidates(require_bulk=False) if is_msc_device(device)]
+    visible = candidates(require_bulk=False)
+    observe_usb_ids((device.idProduct for device in visible), libusb=True)
+    rows = [device for device in visible if is_msc_device(device)]
     if initial_pid is not None:
         rows = [device for device in rows if device.idProduct == initial_pid]
         if not rows:
@@ -547,12 +551,43 @@ def normal_mode_observed(timeout_seconds=3.0):
     """Observe descriptors only; a STOP status can vanish during re-enumeration."""
     deadline = time.monotonic() + timeout_seconds
     while True:
-        sony = observed_sony_product_ids()
+        sony = [pid for pid in observed_sony_product_ids() if pid not in INZONE_BUDS_PIDS]
         if sony == [0x0e76]:
             return True
         if len(sony) > 1 or time.monotonic() >= deadline:
             return False
         time.sleep(0.25)
+
+
+def open_service_target(initial_pid, service_pid, timeout_seconds, progress=lambda message: None):
+    """Wait for Windows' newly enumerated service interface to be openable.
+
+    Enumeration can precede WinUSB readiness. Only retry opening the expected
+    service device, before its authentication; never repeat authentication or
+    a camera command. Refresh the context to discard the transitional binding.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        remaining = deadline - time.monotonic()
+        if sys.platform == 'win32':
+            get_libusb_backend(fresh=True)
+        device = wait_for_service_device(initial_pid, service_pid, max(0, remaining))
+        try:
+            return open_target(device)
+        except (NotImplementedError, USBError, ProbeError) as exc:
+            cause = exc.__cause__ or exc
+            transient = sys.platform == 'win32' and (
+                isinstance(cause, NotImplementedError) or
+                isinstance(cause, USBError) and getattr(cause, 'backend_error_code', None) in (-4, -5, -12))
+            try:
+                usb.util.dispose_resources(device)
+            except (USBError, NotImplementedError, ValueError):
+                pass
+            if not transient or time.monotonic() >= deadline:
+                exc.cleanup_warning = '服务模式接口未能打开，退出尚未确认；请拔插 USB 后重新连接。'
+                raise
+            progress('Windows 服务接口尚未就绪，正在等待驱动完成连接…')
+            time.sleep(min(0.25, max(0, deadline - time.monotonic())))
 
 
 class SenserChannel:
@@ -655,13 +690,11 @@ def run_authentication(
         close_target(initial_target)
 
     progress("正在等待相机进入服务模式…")
-    if sys.platform in ('darwin', 'win32'):
+    if sys.platform == 'darwin':
         get_libusb_backend(fresh=True)
-    service_device = wait_for_service_device(initial_pid, service_pid, timeout_seconds)
-    service_pid = service_device.idProduct
+    service_target = open_service_target(initial_pid, service_pid, timeout_seconds, progress)
+    service_pid = service_target.product_id
     print(f"service Sony device: 0x{service_pid:04x}")
-
-    service_target = open_target(service_device)
     try:
         progress(f"正在进行第二次 USB 认证（接口类别 0x{service_target.interface.bInterfaceClass:02x}）…")
         authenticate_target(service_target)

@@ -12,6 +12,7 @@ from pathlib import Path
 from ..backup import default_backup_dir, find_backup, list_backups, load_backup
 from ..catalog import load_catalog
 from ..device_profile import load_device_profile
+from ..host_diagnostics import observe_exception
 
 
 def _build_custom_sound_row(matched_guards, package_result=None, *, installable=False):
@@ -242,7 +243,7 @@ class PhysicalService:
             include_creative_looks=self.fl23_available or self.names_available,
             include_custom_sound=any(f['id'] == 'sound' for f in self.profile.catalog.data['features']))
 
-    def perform(self, action, progress=lambda _message: None, backup_id=None, features=None):
+    def perform(self, action, progress=lambda _message: None, backup_id=None, features=None, *, reinstall_confirmation=None):
         self._refresh_adapter_set()
         if action not in ("inspect", "unlock", "close", "backup", "restore", "recover_custom_sound"):
             raise ValueError("未知设备操作；当前支持检查、解锁、关闭、功能状态备份与恢复")
@@ -298,7 +299,9 @@ class PhysicalService:
         backend = self._session_backend
         backend.progress = progress
         try:
-            if action == 'recover_custom_sound':
+            if action == 'unlock' and reinstall_confirmation:
+                result = self._perform_reinstallation(backend, directory, progress, effective_features, reinstall_confirmation)
+            elif action == 'recover_custom_sound':
                 if not hasattr(backend, '_command'):
                     raise ValueError('当前适配器尚不支持自定义快门声无损恢复。')
                 from ..fl23_package import perform
@@ -388,6 +391,7 @@ class PhysicalService:
                                                   binding=validated,
                                                   plan=dict(compatible=True, features=fl23_features))
                         except BaseException as exc:
+                            observe_exception(exc)
                             package_result = dict(action='inspect', status='error',
                                                   error=str(exc) or type(exc).__name__,
                                                   plan=dict(compatible=False, features=[]))
@@ -593,6 +597,54 @@ class PhysicalService:
             output['restart_notice'] = AUDIO_IMPORT_RESTART_NOTICE
         return output
 
+    def _perform_reinstallation(self, backend, directory, progress, features, confirmation):
+        import uuid
+        from ..operations import _execute_session, make_directory, save_json
+        from ..fl23_package import perform as package_perform
+        from ..reinstallation import plan_reinstallation, RESIDENT
+
+        run = Path(directory) / 'runs' / ('reinstall-' + uuid.uuid4().hex)
+        make_directory(run)
+        result = dict(action='unlock', status='error', verified=False, device_access=True,
+                      write_attempted=False, run_directory=str(run), components=[], full_backup=False)
+        try:
+            ordinary = _execute_session(self.profile, backend, 'inspect', directory, progress,
+                                        manage_backend=False)
+            package = package_perform(backend, 'inspect', directory, progress)
+            if ordinary.get('status') != 'inspected' or package.get('status') != 'inspected':
+                raise ValueError('重装前检查未通过。')
+            rows = ordinary['plan']['features'] + package['plan']['features']
+            plan = plan_reinstallation(rows, features)
+            if plan is None or plan['confirmation'] != confirmation:
+                raise ValueError('相机组合已变化，请重新检查并确认重装。')
+            result['plan'] = dict(compatible=True, features=rows, selected_features=features)
+            result['reinstallation'] = plan
+            save_json(run / 'intent.json', plan)
+            for action, selected in [('close', plan['close_features']), ('unlock', plan['install_features'])]:
+                progress('正在关闭旧版功能…' if action == 'close' else '正在安装最新版功能…')
+                if set(selected) & RESIDENT and set(selected) - RESIDENT:
+                    part = self._perform_combined(backend, action, directory, progress, selected)
+                elif set(selected) & RESIDENT:
+                    part = package_perform(backend, action, directory, progress, features=selected)
+                else:
+                    part = _execute_session(self.profile, backend, action, directory, progress,
+                                            features=selected, manage_backend=False)
+                result['components'].append(dict(action=action, result=part))
+                result['write_attempted'] |= bool(part.get('write_attempted'))
+                save_json(run / (action + '-result.json'), part)
+                if not part.get('verified') or part.get('status') not in ('completed', 'no-op', 'settings-prepared'):
+                    result.update(status=part.get('status', 'error'),
+                                  error=part.get('error', '重装阶段未确认。'))
+                    break
+            else:
+                result.update(status='completed', verified=True, restart_required=True,
+                              final_features=part['final_features'], package_updated=True)
+        except (Exception, KeyboardInterrupt) as exc:
+            result.update(status='partial' if result['components'] else 'error',
+                          error=str(exc) or type(exc).__name__)
+        save_json(run / 'result.json', result)
+        return result
+
     def _perform_combined(self, backend, action, directory, progress, features):
         """Serialize existing installers under the same session lock.
 
@@ -619,7 +671,7 @@ class PhysicalService:
                     selected_features=selected,completed_features=[],remaining_features=selected[:],
                     components=[],plan=dict(compatible=True,features=[],selected_features=selected,
                                             read_sectors=0,read_bytes=0,changed_bytes=0))
-        save_json(run/'intent.json',dict(action=action,selected_features=selected,order=['ordinary','fl23']))
+        save_json(run/'intent.json',dict(action=action,selected_features=selected,order=['fl23','ordinary'] if action=='close' else ['ordinary','fl23']))
         if action=='unlock' and self.custom_sound_available:
             # The dependency (including basic shutter sound) goes first, so
             # check the target carrier before applying any ordinary changes.
@@ -668,7 +720,10 @@ class PhysicalService:
                 result.update(status='close-preparation-required',error='关闭前检查未完成：'+str(exc))
                 save_json(run/'result.json',result)
                 return result
-        for name, ids in (('ordinary',ordinary),('fl23',package_ids)):
+        parts = [('ordinary', ordinary), ('fl23', package_ids)]
+        if action == 'close':
+            parts.reverse()
+        for name, ids in parts:
             progress('正在处理所选功能：'+describe(ids))
             try:
                 part=(package_perform(backend,action,directory,progress,**({'features':ids} if ids!=['fl23'] else {})) if name=='fl23' else
@@ -706,7 +761,8 @@ class PhysicalService:
                 result['verified']=True
                 result['status']=('completed' if result['write_attempted'] else
                                   'settings-prepared' if result['settings_write_attempted'] else 'no-op')
-                result['final_features']=list(rows.values())+result['components'][-1]['result'].get('final_features',[])
+                package_final = next(c['result'] for c in result['components'] if c['name'] == 'fl23')
+                result['final_features']=list(rows.values())+package_final.get('final_features',[])
             else:
                 result['status']='uncertain'
                 result['error']='分步操作已完成，但最终原有功能保持检查未通过，请重新读取状态；未自动重发或回滚。'

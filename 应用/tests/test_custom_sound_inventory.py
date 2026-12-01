@@ -253,7 +253,8 @@ class InventoryProtocolTests(unittest.TestCase):
             notice = import_result['restart_notice']
             self.assertLess(notice.index('断开相机'), notice.index('拔 USB'))
             self.assertIn('断电至少 10 秒', notice)
-            self.assertIn('静置约 90 秒', notice)
+            self.assertIn('槽位 1–10', notice)
+            self.assertNotIn('90 秒', notice)
             self.assertTrue(service.connected)
             self.assertEqual(mock_lock.call_count, 1)
             self.assertEqual(access.return_value.open_transport.call_count, 1)

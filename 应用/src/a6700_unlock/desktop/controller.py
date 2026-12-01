@@ -20,7 +20,7 @@ from .aftercare import MENU_CHECKS, build_aftercare
 from .protocol import API_VERSION, capabilities as protocol_capabilities
 from ..capability_packages import package_versions
 from ..close_preparation import RULES as CLOSE_RULES
-from ..failure_feedback import COMPATIBILITY_DETAILS, compatibility_checks
+from ..failure_feedback import COMPATIBILITY_DETAILS, compatibility_checks, failure_error_code
 
 
 SIMULATION_RESULT_LABELS = {
@@ -62,6 +62,20 @@ for _labels in (SIMULATION_RESULT_LABELS, PHYSICAL_RESULT_LABELS):
         'close-preparation-cancelled': ('已停止关闭前准备', '已确认的设置调整保持，尚未开始固件修改。'),
         'settings-prepared': ('固件已关闭，机身设置已恢复', '固件此前已关闭；本次仅恢复相关机身设置并独立回读。菜单仍需完全断电重启后更新。'),
     })
+
+
+def connection_recovery_hint(message):
+    code = failure_error_code('error', message)
+    if code == 'device_busy':
+        return 'USB 接口正在使用中。请先在其他相机软件中结束传输并断开连接，再回到此处重新连接。'
+    if code == 'usb_disconnected':
+        return 'USB 连接已中断。请唤醒相机，重新接好数据线，等待机身显示 MSC 后再点击连接。'
+    if message.startswith(('Windows 未发现 MSC', 'Windows 检测到电脑遥控', 'Windows 当前仅识别',
+                           'macOS 未发现 MSC', 'macOS 检测到电脑遥控', 'macOS 当前仅识别',
+                           '等待 macOS 管理员授权超时', 'macOS 管理员授权已取消',
+                           '检测到多台 Sony MSC', '本机授权接管组件连接中断')):
+        return message
+    return None
 
 
 def preview_environment():
@@ -132,6 +146,7 @@ class DesktopController:
         self.checked = self.compatible = False
         self.notice_acknowledged = False
         self.features = []
+        self.reinstall_confirmation = None
         self.custom_sound = None
         self.camera_disconnect = None
         self.result = None
@@ -344,11 +359,25 @@ class DesktopController:
         if self.busy or self.phase != 'home' or not self.compatible:
             raise ValueError('请先完成只读检查并回到功能主页。')
 
-    def set_feature_selection(self, identifier, value):
+    def _selectable_feature_ids(self, action):
+        if action not in (None, 'unlock', 'close'):
+            raise ValueError('未知功能操作方式。')
+        ids = set(self._feature_ids())
+        if action is None:
+            return ids
+        if action == 'unlock':
+            return {row['id'] for row in self.features if row['id'] in ids
+                    and (row.get('state') != 'enabled' or row.get('update_available'))}
+        return {row['id'] for row in self.features if row['id'] in ids and row.get('state') != 'disabled'}
+
+    def set_feature_selection(self, identifier, value, *, action=None):
         with self.lock:
             self._require_selection_editable()
             if identifier not in self._feature_ids() or type(value) is not bool:
                 raise ValueError('无效功能选择。')
+            eligible = self._selectable_feature_ids(action)
+            if value and identifier not in eligible:
+                raise ValueError('此功能的当前状态不适用于所选操作。')
             if value:
                 self.selected_features.add(identifier)
             else:
@@ -356,17 +385,17 @@ class DesktopController:
             self.revision += 1
         return self.snapshot()
 
-    def select_features(self, mode):
+    def select_features(self, mode, *, action=None):
         with self.lock:
             self._require_selection_editable()
-            ids = self._feature_ids()
+            ids = self._selectable_feature_ids(action)
             if mode == 'all':
                 self.selected_features = set(ids)
             elif mode == 'none':
                 self.selected_features = set()
             elif mode == 'missing':
                 self.selected_features = {row['id'] for row in self.features
-                                          if row['id'] in self._feature_ids() and (row.get('state') != 'enabled' or row.get('update_available'))}
+                                          if row['id'] in ids and (row.get('state') != 'enabled' or row.get('update_available'))}
             elif mode == 'enabled':
                 self.selected_features = {row['id'] for row in self.features
                                           if row['id'] in ids and row.get('state') != 'disabled'}
@@ -375,21 +404,21 @@ class DesktopController:
             self.revision += 1
         return self.snapshot()
 
-    def reserve_update(self, identifier):
+    def reserve_update(self, identifier, reinstall_confirmation=None):
         """Target exactly one supported feature, preserving all other options."""
         with self.lock:
             self._require_selection_editable()
-            if identifier not in ('fl23', 'ftp'):
+            if identifier not in ('fl23', 'ftp', 'creative_look_names', 'custom_shutter_sound'):
                 raise ValueError('当前功能不支持独立更新。')
             row = next((r for r in self.features if r['id'] == identifier), {})
-            if row.get('state') != 'enabled' or row.get('update_available') is not True:
-                label = 'FL2／FL3' if identifier == 'fl23' else 'FTP'
+            if (row.get('state') != 'enabled' and not row.get('reinstallable')) or row.get('update_available') is not True:
+                label = row.get('name', identifier)
                 raise ValueError(f'当前没有可更新的旧版 {label}；请重新检查状态。')
             self.selected_features = {identifier}
-            self.reserve('unlock')
+            self.reserve('unlock', reinstall_confirmation=reinstall_confirmation)
 
-    def reserve_fl23_update(self):
-        return self.reserve_update('fl23')
+    def reserve_fl23_update(self, reinstall_confirmation=None):
+        return self.reserve_update('fl23', reinstall_confirmation)
 
     def reserve_ftp_update(self):
         return self.reserve_update('ftp')
@@ -404,11 +433,12 @@ class DesktopController:
             if cs.get('state') != 'error' or not cs.get('installable'):
                 raise ValueError('当前自定义快门声状态不需要或不支持无损恢复；请先重新检查状态。')
             if cs.get('recoverable') is False:
-                raise ValueError('当前为断电等待类状态，请先断开供电取出电池至少 10 秒，保持 USB 断开开机静置约 90 秒后再检查。')
+                raise ValueError('当前为断电等待类状态，请先断开供电取出电池至少 10 秒，保持 USB 断开开机，待「电子快门声」显示槽位后再检查。')
             self.cancel.clear()
             self.inspect_summary = None
             self.operation_id = str(uuid.uuid4())
             self.busy = True
+            self.reinstall_confirmation = None
             self.action = 'recover_custom_sound'
             self.backup_id = None
             self.phase = 'running'
@@ -472,7 +502,7 @@ class DesktopController:
         digest = self.service.profile.digest
         return [row for row in rows if row.get('profile_sha256') == digest]
 
-    def reserve(self, action, backup_id=None):
+    def reserve(self, action, backup_id=None, *, reinstall_confirmation=None):
         """Reserve on the transport thread before starting asynchronous work."""
         with self.lock:
             ready = assess(self.service.profile, self.confirmed, self.environment)['ready']
@@ -494,6 +524,13 @@ class DesktopController:
                     raise ValueError('请选择一个本机功能状态备份。')
             elif backup_id is not None:
                 raise ValueError('只有恢复操作可以选择备份。')
+            from ..reinstallation import plan_reinstallation
+            migration = plan_reinstallation(self.features, self.selected_features) if action == 'unlock' else None
+            if migration and reinstall_confirmation != migration['confirmation']:
+                raise ValueError('请先确认关闭旧版并重装，音频清理范围见确认弹窗。')
+            if reinstall_confirmation and not migration:
+                raise ValueError('重装计划已变化，请重新检查。')
+            self.reinstall_confirmation = reinstall_confirmation
             self.cancel.clear()
             self.inspect_summary = None
             self.operation_id = str(uuid.uuid4())
@@ -566,7 +603,10 @@ class DesktopController:
             if self.cancel.is_set():
                 raise KeyboardInterrupt()
 
-        result = self.service.perform(action, checkpoint, backup_id=backup_id, features=features)
+        options = {}
+        if getattr(self, 'reinstall_confirmation', None):
+            options['reinstall_confirmation'] = self.reinstall_confirmation
+        result = self.service.perform(action, checkpoint, backup_id=backup_id, features=features, **options)
         with self.lock:
             self.busy = False
             status = result['status']
@@ -617,14 +657,25 @@ class DesktopController:
                     self.features = self._feature_rows(result.get('final_features', result.get('plan', {}).get(
                         'features', []))) if self.compatible else []
                 title, detail = self.result_labels.get(status, ('操作未完成', '请重新检查状态。'))
+                if self.mode == 'physical' and action == 'inspect' and status == 'error':
+                    hint = connection_recovery_hint(result.get('error') or '')
+                    if hint:
+                        title, detail = '相机连接未完成', hint
                 checks = []
                 if self.mode == 'physical' and action == 'inspect' and status == 'blocked':
                     checks = compatibility_checks(result.get('plan', {}))
+                    if 'structure' in checks or 'target-content' in checks:
+                        title = '已读取相机，固件兼容性检查未通过'
                     if checks:
                         detail = '。'.join(COMPATIBILITY_DETAILS[check] for check in checks)
                         detail += '。本次未写入。可上传诊断报告供排查。'
                 if (result.get('close_preparation') or {}).get('completed'):
                     detail += ' 关闭前已确认的机身设置调整保持，具体项目见下方记录。'
+                reinstallation = result.get('reinstallation')
+                if reinstallation:
+                    detail += ' 已按确认范围执行关闭与重装。请检查各阶段结果。'
+                    if reinstallation.get('clears_audio') and any(c.get('action') == 'close' and c['result'].get('verified') for c in result.get('components', [])):
+                        detail += ' 自定义声音槽已在关闭阶段清理，安装后请重新导入音频。'
                 error = result.get('error', '')
                 if self.mode == 'simulation':
                     error = error.replace('相机', '模拟设备')
@@ -637,6 +688,9 @@ class DesktopController:
                                    cleanup_warning=result.get('cleanup_warning') or '',
                                    cleanup_status=result.get('cleanup_status'),
                                    verified=result.get('verified'),
+                                   reinstalled=bool(reinstallation and result.get('verified')),
+                                   audio_cleared=bool(reinstallation and reinstallation.get('clears_audio') and
+                                       any(c.get('action') == 'close' and c['result'].get('verified') for c in result.get('components', []))),
                                    close_preparation=result.get('close_preparation'),
                                    aftercare=build_aftercare(action, result, features,
                                                              self.mode == 'simulation'))
@@ -672,6 +726,15 @@ class DesktopController:
             prepared = assess(self.service.profile, self.confirmed, self.environment)
             connected = self.service.backend.connected if self.mode == 'simulation' else self.service.connected
             backups = self._available_backups()
+            from ..reinstallation import plan_reinstallation
+            def migration(ids):
+                try:
+                    return plan_reinstallation(self.features, ids)
+                except ValueError:
+                    return None
+            reinstall = migration(self.selected_features) if self.compatible else None
+            updates = {row['id']: migration([row['id']]) for row in self.features if row.get('update_available')}
+            selectable = {action: self._selectable_feature_ids(action) for action in ('unlock', 'close')}
             return deepcopy(dict(api_version=API_VERSION, capabilities=protocol_capabilities(self.mode),
                 operation_id=self.operation_id, core_version=CORE_VERSION,
                 profile_sha256=self.service.profile.digest,
@@ -683,9 +746,11 @@ class DesktopController:
                 notice=operation_notice(), notice_acknowledged=self.notice_acknowledged,
                 ready=prepared['ready'] and self.notice_acknowledged, compatible=self.compatible, connected=connected,
                 features=[dict(row, selected=row['id'] in self.selected_features,
+                               selectable_actions=[action for action, ids in selectable.items() if row['id'] in ids],
                                requires=next((f.get('requires', []) for f in
                                    self._feature_definitions() if f['id'] == row['id']), []))
                           for row in self.features],
+                reinstallation=reinstall, reinstallation_updates=updates,
                 custom_sound=self.custom_sound,
                 camera_disconnect=self.camera_disconnect,
                 inspect_summary=self.inspect_summary,

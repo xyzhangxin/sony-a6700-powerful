@@ -18,6 +18,8 @@ import time
 import uuid
 
 from .device_protocol import DeviceError
+from .usb import msc_connection_hint
+from .host_diagnostics import observe_msc_driver, observe_usb_ids
 
 SONY_VENDOR = 0x054C
 MSC_PIDS = (0x047D, 0x0E76)
@@ -103,6 +105,9 @@ def devices(*, include_nonpresent=False):
         while True:
             info = SP_DEVINFO_DATA(); info.cbSize = ctypes.sizeof(info)
             if not api.SetupDiEnumDeviceInfo(handle, index, ctypes.byref(info)):
+                error = ctypes.get_last_error()
+                if error != 259:  # ERROR_NO_MORE_ITEMS
+                    raise DeviceError(f'Windows USB 设备列表读取失败（系统错误 {error}），请重新检查。') from ctypes.WinError(error)
                 break
             index += 1
             identifier = _instance_id(api, handle, info)
@@ -121,10 +126,26 @@ def devices(*, include_nonpresent=False):
 
 def driver_state(pid):
     registered = [r for r in devices(include_nonpresent=True) if r['pid'] == pid]
-    present = [r for r in devices() if r['pid'] == pid]
-    services = sorted({r['service'] for r in registered if r['service']})
-    return dict(pid=pid, present=bool(present), registered=bool(registered),
+    rows = devices()
+    present = [r for r in rows if r['pid'] == pid]
+    if pid in MSC_PIDS:
+        observe_usb_ids(row['pid'] for row in rows)
+        observe_msc_driver(present, registered)
+    bindings = registered if pid == SERVICE_PID and not present else present
+    services = sorted({r['service'] for r in bindings if r['service']})
+    return dict(pid=pid, present=bool(present), present_count=len(present), registered=bool(registered),
                 services=services, winusb=any(s in WINUSB_SERVICES for s in services))
+
+
+def _current_msc():
+    current = []
+    for pid in MSC_PIDS:
+        state = driver_state(pid)
+        if state['present']:
+            current.append(state)
+            if state['present_count'] > 1 or len(current) > 1:
+                raise DeviceError('检测到多台 Sony MSC 设备，请只连接一台目标相机。')
+    return current[0] if current else None
 
 
 def _pin():
@@ -233,8 +254,11 @@ def run_worker(request_path):
     try:
         if not is_admin():
             raise DeviceError('驱动助手需要管理员授权；主应用仍保持普通权限。')
-        initial = next((pid for pid in MSC_PIDS if driver_state(pid)['present']), None)
-        if initial is not None and not driver_state(initial)['winusb']:
+        current = _current_msc()
+        if current is None:
+            raise DeviceError('未找到 MSC 相机，请确认 USB 模式并重新连接。')
+        initial = current['pid']
+        if not current['winusb']:
             bind(initial, destination)
         # Pre-stage the service binding while MSC is still present. Otherwise a
         # short-lived 0336 enumeration can return to MSC before WDI finishes.
@@ -328,15 +352,14 @@ class DriverSession:
         deadline = time.monotonic() + 360
         while time.monotonic() < deadline:
             status = self._status()
-            if status.get('stage') in ('initial_ready', 'service_ready'):
-                return self
-            # The helper status file is only one signal. Independently verify
-            # the actual Windows driver state so a stale/unreadable status
-            # cannot leave the UI waiting after the driver is already ready.
-            if driver_state(SERVICE_PID)['winusb'] or service_staged():
-                return self
             if status.get('stage') == 'error':
                 raise DeviceError(status.get('error', '驱动准备失败。'))
+            current = _current_msc()
+            if current and current['winusb']:
+                if status.get('stage') in ('initial_ready', 'service_ready'):
+                    return self
+                if driver_state(SERVICE_PID)['winusb'] or service_staged():
+                    return self
             time.sleep(.25)
         raise DeviceError('驱动准备超时；没有自动重试或继续认证。')
 
@@ -356,12 +379,30 @@ def prepare(state_dir, progress=lambda _: None):
     """Return a one-UAC session when needed; otherwise no elevated process."""
     if sys.platform != 'win32':
         return None
-    initial = [pid for pid in MSC_PIDS if driver_state(pid)['present']]
-    if not initial:
+    current = _current_msc()
+    if current is None:
+        progress('正在寻找唯一的 MSC 相机，等待 Windows 识别 USB 设备…')
+        # Observe only present devices while a newly connected camera enumerates.
+        for attempt in range(9):
+            pids = [row['pid'] for row in devices()]
+            observe_usb_ids(pids)
+            if any(pid in MSC_PIDS for pid in pids):
+                current = _current_msc()
+                if current:
+                    break
+            if attempt < 8:
+                time.sleep(.5)
+        if current is None:
+            hint = msc_connection_hint(pids, 'Windows')
+            if hint:
+                raise DeviceError(hint)
+            # Preserve class-based discovery when the host reports another identity.
+            return None
+    if current['winusb'] and (driver_state(SERVICE_PID)['winusb'] or service_staged()):
         return None
-    if len(initial) != 1:
-        raise DeviceError('检测到多台 Sony MSC 设备；驱动准备要求只连接一台目标相机。')
-    pid = initial[0]
-    if driver_state(pid)['winusb'] and (driver_state(SERVICE_PID)['winusb'] or service_staged()):
-        return None
-    return DriverSession(state_dir, progress).start()
+    session = DriverSession(state_dir, progress)
+    try:
+        return session.start()
+    except BaseException:
+        session.close()
+        raise

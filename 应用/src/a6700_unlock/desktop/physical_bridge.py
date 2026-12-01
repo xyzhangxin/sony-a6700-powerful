@@ -17,11 +17,12 @@ import time
 import uuid
 
 from .app_updates import check_app_update, download_app_update, download_install_signature
-from .controller import DesktopController
+from .controller import DesktopController, connection_recovery_hint
 from .update_service import DesktopUpdateService
 from .protocol import decode_request, event
 from ..custom_sound_slots import valid_slot
 from ..device_protocol import DeviceBusyError
+from ..host_diagnostics import host_diagnostics, observe_exception
 from ..operations import default_state_dir
 from ..usage import UsageReporter
 from ..failure_feedback import FailureTrace, build_failure_archive, failure_details
@@ -68,7 +69,7 @@ def main():
             except (OSError, ValueError, TypeError, KeyError):
                 pass
 
-    def emit(kind, request_id=None, *, failure_outcome=None, **values):
+    def emit(kind, request_id=None, *, failure_outcome=None, host_evidence=None, **values):
         nonlocal failure_report, failure_archive, failure_export, failure_preview_id
         scheduled = None
         if kind == 'state':
@@ -82,16 +83,23 @@ def main():
             if state.get('busy') and failure_trace.identity != state.get('operation_id'):
                 failure_trace.begin(state['operation_id'], state)
             outcome = failure_outcome if failure_outcome is not None else controller.last_report
-            candidate = failure_trace.report(state, outcome)
+            # Only the operation thread has the final outcome and host evidence.
+            candidate = None
+            if host_evidence is not None or failure_trace.identity != state.get('operation_id'):
+                candidate = failure_trace.report(state, outcome, host_evidence)
             if candidate is not None:
                 if failure_report is None or candidate['operation_id'] != failure_report['operation_id']:
                     failure_report = candidate
                     failure_preview_id = None
+                    archive_event = dict(step_id='diagnostic_archive_expected', phase=candidate['stage_id'],
+                        status='observed', source='core', elapsed_ms=candidate['events'][-1]['elapsed_ms'] if candidate['events'] else 0)
+                    candidate['events'].insert(-1, archive_event)
                     try:
                         known_edits = {edit.id for edit in controller.service.profile.catalog.edits}
                         failure_export = failure_details(candidate, outcome, state, known_edits)
                         failure_archive = build_failure_archive(candidate, failure_export)
                     except (ValueError, TypeError, KeyError):
+                        archive_event.update(step_id='diagnostic_archive_build_failed', status='failed')
                         failure_archive = None
                         failure_export = None
                     if automatic_thread is not None and state['automatic_failure_feedback']:
@@ -138,6 +146,10 @@ def main():
             emit('diagnostic-result', result=last_diagnostic)
 
     def run(request_id):
+        with host_diagnostics() as evidence:
+            run_operation(request_id, evidence)
+
+    def run_operation(request_id, evidence):
         # Keep fallback exception reports from attaching a previous run.
         controller.last_report = None
 
@@ -148,8 +160,9 @@ def main():
             takeover = controller.action == 'takeover'
             state = controller.run_takeover(progress) if takeover else controller.run_reserved(progress)
             emit('state', state=state, request_id=request_id,
-                 failure_outcome=None if takeover else controller.last_report)
+                 failure_outcome=None if takeover else controller.last_report, host_evidence=evidence)
         except (Exception, KeyboardInterrupt) as exc:
+            observe_exception(exc)
             with controller.lock:
                 controller.busy = False
                 controller.compatible = False
@@ -172,10 +185,19 @@ def main():
                     controller.device_access = False
                     controller.result.update(status='connection-busy', title='相机连接正被其他工具使用',
                         detail=takeover['detail'], device_access=False, takeover=takeover)
+                elif controller.action == 'inspect' and not cancelled:
+                    hint = connection_recovery_hint(detail)
+                    if hint:
+                        controller.result.update(title='相机连接未完成', detail=hint)
                 elif controller.action == 'takeover':
                     controller.device_access = False
                     controller.result.update(title='未完成连接接管', device_access=False)
-            emit('state', state=controller.snapshot(), request_id=request_id)
+            state = controller.snapshot()
+            outcome = controller.last_report
+            if outcome is None and state['action'] in ('unlock', 'close', 'restore', 'update_ftp', 'update_fl23', 'recover_custom_sound'):
+                # No transaction receipt survived. The UI fallback boolean is not a readback.
+                outcome = {'write_attempted': None}
+            emit('state', state=state, request_id=request_id, failure_outcome=outcome, host_evidence=evidence)
 
     def run_update(request_id):
         try:
@@ -978,10 +1000,10 @@ def main():
                 thread.start()
                 continue
             if command in ('inspect', 'unlock', 'close', 'backup', 'restore', 'update_fl23', 'update_ftp', 'recover_custom_sound'):
-                if command=='update_fl23':controller.reserve_fl23_update()
+                if command=='update_fl23':controller.reserve_update(request.get('feature_id', 'fl23'), request.get('reinstall_confirmation'))
                 elif command=='update_ftp':controller.reserve_ftp_update()
                 elif command=='recover_custom_sound':controller.reserve_custom_sound_recovery()
-                else:controller.reserve(command, request.get('backup_id') if command == 'restore' else None)
+                else:controller.reserve(command, request.get('backup_id') if command == 'restore' else None, reinstall_confirmation=request.get('reinstall_confirmation'))
                 emit('state', state=controller.snapshot(), request_id=request_id)
                 thread = Thread(target=run, args=(request_id,), daemon=True)
                 thread.start()
@@ -999,9 +1021,9 @@ def main():
             elif command == 'restart_preparation':
                 state = controller.restart_preparation()
             elif command == 'select_feature':
-                state = controller.set_feature_selection(request.get('id'), request.get('value'))
+                state = controller.set_feature_selection(request.get('id'), request.get('value'), action=request.get('selection_action'))
             elif command == 'select':
-                state = controller.select_features(request.get('mode'))
+                state = controller.select_features(request.get('mode'), action=request.get('selection_action'))
             elif command == 'acknowledge_check':
                 state = controller.acknowledge_check()
             elif command == 'disconnect_camera':

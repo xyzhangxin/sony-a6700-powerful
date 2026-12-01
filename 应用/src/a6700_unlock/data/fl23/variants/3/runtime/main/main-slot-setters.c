@@ -1,6 +1,8 @@
 typedef unsigned int u32;typedef unsigned long long u64;
 struct frame {u64 live,object;u32 id;unsigned char changed,padding[3];u64 context;};
 static struct {u64 context,bias,cell,allowed,base_original,reset_original;u64 cookie;} binding __attribute__((used))={0,0,0,0,0,0,0x31544553};
+void __attribute__((weak)) fl23_state_set_selector(u32 selector) {(void)selector;}
+int __attribute__((weak)) fl23_state_save_bound(void) {return -19;}
 int fl23_adjust_bind(u64 context,u64 bias,u64 cell,u64 allowed,u64 base_original,u64 reset_original) {
  if(!context||(context&15)||!cell||!allowed||!base_original||!reset_original||
     (cell&3)||(allowed&3)||(base_original&3)||(reset_original&3))return 1;
@@ -18,6 +20,10 @@ static void adjust(struct frame *frame,u32 value,u32 group,u64 original) {
   frame->live=live;frame->object=object;frame->id=10563U+group*2+selector-17;
  }
  ((void(*)(struct frame*,u32))(binding.bias+original))(frame,value);
+ if((selector==17||selector==18)&&frame->changed) {
+  fl23_state_set_selector(selector);
+  fl23_state_save_bound();
+ }
 }
 
 void fl23_base_set(void *unused,u32 value) {
@@ -54,6 +60,8 @@ void fl23_base_set(void *unused,u32 value) {
  ((void(*)(void*))(binding.bias+0x313759cULL))(&lock);
  ((void(*)(void*))(binding.bias+0x1904e68ULL))(context);
  ((void(*)(u32))(binding.bias+0x2d0c930ULL))(f.id);
+ fl23_state_set_selector(selector);
+ fl23_state_save_bound();
 }
 
 void fl23_reset_options(u32 source) {
@@ -87,6 +95,8 @@ void fl23_reset_options(u32 source) {
  /* Preserve the stock bulk operation's root notification, as do the
     eight original per-option bodies. No invented mode/alias copy here. */
  ((void(*)(u32))(binding.bias+0x2d0c930ULL))(0xea7);
+ fl23_state_set_selector(selector);
+ fl23_state_save_bound();
 }
 void fl23_adjust_3(struct frame *f,u32 value){adjust(f,value,3,0x2dba584ULL);}
 void fl23_adjust_4(struct frame *f,u32 value){adjust(f,value,4,0x2dba71cULL);}

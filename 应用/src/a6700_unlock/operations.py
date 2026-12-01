@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import uuid
 
+from .host_diagnostics import observe_exception
 from .backup import Backup, create_backup, default_backup_dir, restore_plan
 from .device_profile import inspect_sectors
 from .device_protocol import DeviceError, DeviceBusyError
@@ -156,6 +157,7 @@ def _backup_session(profile, backend, backup_directory, directory, progress, dry
         result["status"] = "cancelled"
         result["error"] = "操作已取消，没有创建设备写入"
     except Exception as exc:
+        observe_exception(exc)
         result["status"] = "error"
         result["error"] = str(exc)
     finally:
@@ -270,6 +272,7 @@ def _restore_session(profile, backend, backup, directory, progress, dry_run=Fals
         result["error"] = ("用户中断；已发送的恢复写入不会被自动重发，请保留操作记录"
                            if result["write_attempted"] else "操作已取消，没有发送写入器")
     except Exception as exc:
+        observe_exception(exc)
         result["status"] = "uncertain" if result["write_attempted"] else "error"
         result["error"] = str(exc)
     finally:
@@ -398,6 +401,7 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
         result["error"] = ("用户中断；已发送的相机写入不会被自动重发，请保留操作记录"
                            if result["write_attempted"] else "操作已取消，没有发送功能写入器")
     except Exception as exc:
+        observe_exception(exc)
         result["status"] = "uncertain" if result["write_attempted"] else "error"
         result["error"] = str(exc)
     finally:

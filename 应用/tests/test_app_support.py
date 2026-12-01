@@ -16,6 +16,81 @@ from a6700_unlock.feedback import auto_failure_enabled, build_feedback, set_auto
 
 
 class AppSupportTests(unittest.TestCase):
+    def test_host_connection_reports_observations_and_exception_without_identifiers(self):
+        from a6700_unlock import host_diagnostics as host
+        from a6700_unlock.device_protocol import DeviceError
+
+        operation = str(uuid.uuid4())
+        trace = FailureTrace()
+        trace.begin(operation)
+        trace.progress('正在寻找唯一的 MSC 相机')
+        with host.host_diagnostics() as evidence:
+            host.observe_usb_ids([])
+            host.observe_usb_ids([0x0e76, 0x0ec2, 0xffaa])
+            host.observe_usb_ids([], libusb=True)
+            host.observe_msc_driver([dict(service='usbstor')], [dict(service='winusb'), dict(service='private-driver')])
+            try:
+                try:
+                    raise PermissionError(13, '/private/serial-and-filename')
+                except PermissionError as exc:
+                    raise DeviceError('private raw message') from exc
+            except DeviceError as exc:
+                host.observe_exception(exc)
+        state = dict(action='inspect', operation_id=operation, result=dict(status='error', error='private raw message'))
+        report = trace.report(state, host_evidence=evidence)
+        events = {e['step_id'] for e in build_feedback(report)['diagnostic']['events']}
+        self.assertTrue({'os_inventory_msc', 'os_inventory_audio_receiver', 'libusb_inventory_none',
+                         'host_msc_driver_usbstor', 'host_msc_registered_winusb', 'os_inventory_msc_count_changed', 'host_errno_13'} <= events)
+        archive = build_failure_archive(report, failure_details(report, {}, state))
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:
+            record = json.loads(z.read('result.json'))['host_connection']
+        self.assertEqual(record['os_inventory']['first']['msc'], 0)
+        self.assertEqual(record['os_inventory']['last']['msc'], 1)
+        self.assertEqual(record['os_inventory']['last']['other_product_ids'], [0xffaa])
+        self.assertEqual(record['msc_driver']['last']['registered'], ['other', 'winusb'])
+        self.assertEqual(record['exception_chain'][-1], dict(type='PermissionError', errno=13))
+        self.assertNotIn(b'private', archive)
+        with host.host_diagnostics() as next_evidence:
+            self.assertEqual(next_evidence, {})
+        self.assertNotIn('host_connection', trace.report(state, host_evidence=next_evidence))
+
+    def test_opaque_usb_exception_is_classified_by_its_backend_error_number(self):
+        from usb.core import USBError
+        from a6700_unlock.host_diagnostics import host_diagnostics, observe_exception
+        operation = str(uuid.uuid4())
+        trace = FailureTrace()
+        trace.begin(operation)
+        with host_diagnostics() as evidence:
+            observe_exception(USBError('private OS detail', error_code=-6, errno=16))
+        state = dict(action='inspect', operation_id=operation, result=dict(status='error', error='unknown'))
+        report = trace.report(state, host_evidence=evidence)
+        self.assertEqual(report['error_code'], 'device_busy')
+        events = {e['step_id'] for e in build_feedback(report)['diagnostic']['events']}
+        self.assertTrue({'host_backend_error_code_-6', 'host_errno_16'} <= events)
+
+    def test_missing_transaction_receipt_is_not_reported_as_no_write(self):
+        operation = str(uuid.uuid4())
+        trace = FailureTrace()
+        trace.begin(operation)
+        state = dict(action='unlock', operation_id=operation, result=dict(status='error', write_attempted=False))
+        outcome = dict(write_attempted=None)
+        report = trace.report(state, outcome)
+        steps = {event['step_id'] for event in report['events']}
+        self.assertIn('write_attempted_unknown', steps)
+        self.assertNotIn('write_attempted_no', steps)
+        self.assertNotIn('write_attempted', failure_details(report, outcome, state)['result.json'])
+
+    def test_package_inspection_timeout_is_distinguishable_from_content_mismatch(self):
+        operation = str(uuid.uuid4())
+        trace = FailureTrace()
+        trace.begin(operation)
+        state = dict(action='inspect', operation_id=operation, result=dict(status='blocked'))
+        outcome = dict(plan=dict(issues=[], read_sectors=10), fl23_inspection=dict(status='error', error='timed out'))
+        report = trace.report(state, outcome)
+        self.assertEqual(report['error_code'], 'usb_timeout')
+        self.assertIn('inspection_package_check_failed', [event['step_id'] for event in report['events']])
+        self.assertEqual(failure_details(report, outcome, state)['plan.json']['read_sectors'], 10)
+
     def test_merged_declaration_requires_both_confirmations_and_environment(self):
         with tempfile.TemporaryDirectory() as folder:
             controller = DesktopController(folder)
@@ -242,6 +317,58 @@ class AppSupportTests(unittest.TestCase):
         self.assertEqual([r.full_url.endswith(attachment) for r in requests], [False, True, True, True])
         self.assertEqual([r.data for r in requests[1:]], [blob, blob, blob])
         self.assertEqual(len({r.get_header('X-delete-token') for r in requests}), 1)
+
+    def test_package_timeout_report_uses_current_child_and_drops_private_artifacts(self):
+        identity = str(uuid.uuid4())
+        snapshot = dict(operation_id=identity, action='unlock',
+                        result=dict(status='partial', error='USB timed out'))
+        acknowledged = dict(sequence=17, phase='startup_pause', operation='writer',
+                            request='attempted', reply='accepted', native_status=0)
+        missing_reply = dict(sequence=18, phase='carrier_replace', operation='carrier_chunk',
+                             request='attempted', reply='not_observed', transport_stage='fetch_reply',
+                             chunk_index=1, request_hex='private-request', nonce='private-nonce')
+        child = dict(action='unlock', status='uncertain', transaction_phase='carrier_replace',
+                     write_attempted=True, verified=False, service_restore_verified=False,
+                     error='USB timed out /private/path', run_directory='/private/path',
+                     request_steps=[dict(acknowledged, sequence=i) for i in range(1, 17)]
+                     + [acknowledged, missing_reply],
+                     write_intent=dict(action='unlock', before_flags=3, after_flags=7,
+                         installed_revision=6, target_revision=6, changed_bytes=14,
+                         selected_features=['custom_shutter_sound', '/private/path'],
+                         carrier_sha256='private-hash', preimages=['private-preimage']))
+        outcome = dict(status='partial', components=[
+            dict(name='ordinary', result=dict(status='no-op', write_attempted=False)),
+            dict(name='fl23', result=child),
+            dict(name='/private/path', result=dict(status='error'))
+        ])
+
+        trace = FailureTrace()
+        trace.begin(identity)
+        trace.progress('正在读取创意外观与自定义快门声载荷、参数和菜单状态…')
+        report = trace.report(snapshot, outcome)
+        payload = build_feedback(report)['diagnostic']
+        self.assertEqual(payload['stage_id'], 'execute')
+        self.assertIn('package_carrier_replace_carrier_chunk_fetch_reply_not_observed',
+                      [event['step_id'] for event in payload['events']])
+
+        archive_bytes = build_failure_archive(report, failure_details(report, outcome, snapshot))
+        prefix = 'subtransactions/02-fl23/'
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            result = json.loads(archive.read(prefix + 'result.json'))
+            self.assertEqual(result['error_code'], 'usb_timeout')
+            self.assertTrue(result['write_attempted'])
+            self.assertFalse(result['service_restore_verified'])
+            intent = json.loads(archive.read(prefix + 'write-intent.json'))
+            self.assertEqual((intent['before_flags'], intent['after_flags']), (3, 7))
+            self.assertEqual(intent['selected_features'], ['custom_shutter_sound'])
+            steps = json.loads(archive.read(prefix + 'requests.json'))['steps']
+            self.assertEqual(len(steps), 12)
+            self.assertEqual(steps[-2], acknowledged)
+            self.assertEqual((steps[-1]['reply'], steps[-1]['transport_stage']),
+                             ('not_observed', 'fetch_reply'))
+            for member in archive.namelist():
+                self.assertNotIn(b'private', archive.read(member))
+                self.assertNotIn('private', member)
 
     def test_automatic_failure_preference_preserves_explicit_off(self):
         with tempfile.TemporaryDirectory() as folder:

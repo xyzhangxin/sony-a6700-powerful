@@ -11,12 +11,12 @@ from .package_installation import PackageBinding
 def assets():
     root = files('a6700_unlock').joinpath('data/native/custom-sound-binding')
     raw_manifest = root.joinpath('manifest.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '30f64620d6bb9eb404981a761f8e5f24e5c2554f66c8b4b5c421d2c3873363c3':
+    if hashlib.sha256(raw_manifest).hexdigest() != '04a93939e329dc4abf256e8e0b2c8006b49892c451ac789d4f455df2c8d55f86':
         raise DeviceError('声音加载器观察清单不匹配')
     manifest = json.loads(raw_manifest)
     if (manifest.get('schema') != 'a6700.custom-sound-binding/1'
             or manifest.get('host_sha256') != '799c133ff8fdf5ff0f095fcdec92f6c0ea03c68e0112a8288836ac244d7a2d0a'
-            or manifest.get('files', {}).get('probe.elf') != '517fa7952f580e58d21b6ca4e7dbcb2e871b3a8400eb08016eba64ac78ff3cda'):
+            or manifest.get('files', {}).get('probe.elf') != '3404b5f49db4a91f51e16b81a99fa3b81ed465ede9eb41b6dd3d82a2648e90a8'):
         raise DeviceError('不支持的声音加载器观察版本')
     for name, digest in manifest['files'].items():
         if '/' in name or name.startswith('.') or hashlib.sha256(root.joinpath(name).read_bytes()).hexdigest() != digest:
@@ -81,7 +81,7 @@ def diagnose_status8(raw, manifest=None):
         message = (
             '本次检查未检测到声音加载器的运行端点（原生状态 8：未检测到开机引导上下文）。'
             '常见原因是仅拨动电源开关而未取出电池彻底断电，或仍插着外接供电／过早连接 USB。'
-            '请断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机等待约 90 秒，'
+            '请断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机，待声音槽位出现，'
             '先在相机菜单确认后再重新连接；此情况不需要关闭自定义快门声（关闭会清除 10 槽音频）。'
         )
         return message, base
@@ -90,7 +90,7 @@ def diagnose_status8(raw, manifest=None):
         base.update(category='boot-page-not-found', recovery_mode='power-cycle-wait')
         message = (
             f'本次检查未检测到声音加载器的运行端点（原生状态 8：引导页匹配数为 {matches}）。'
-            '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机静置约 90 秒再连接检查；'
+            '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机，待声音槽位出现再连接检查；'
             '此情况暂不需要关闭自定义快门声。'
         )
         return message, base
@@ -138,7 +138,7 @@ def diagnose_status8(raw, manifest=None):
         message = (
             '本次检查未检测到声音加载器的运行端点（原生状态 8：相机仍处于上一次操作的同一次开机进程中）。'
             '请先正常关机并断开 USB 与外接供电，取出电池至少 10 秒后装回，'
-            '保持 USB 断开开机静置约 90 秒后再重新连接检查。'
+            '保持 USB 断开开机，待声音槽位出现后重新连接检查。'
         )
         return message, base
 
@@ -148,8 +148,8 @@ def diagnose_status8(raw, manifest=None):
             message = (
                 f'本次检查未检测到声音加载器的运行端点（原生状态 8：检测到上次启动未完成，本次已转入保护隔离，'
                 f'阶段 {autoload_step}，错误码 {autoload_status}）。'
-                '现在可直接点击「无损恢复（保留音频）」清除保护锁并断电等待约 90 秒恢复（会完整保留全部 10 槽音频与设置）；'
-                '或再次完整断电拔电池 10 秒后开机静置约 90 秒自动重试一次。'
+                '现在可直接点击「无损恢复（保留音频）」清除保护锁并断电重启（会完整保留全部 10 槽音频与设置）；'
+                '或再次完整断电拔电池 10 秒后开机，让相机重新加载一次。'
             )
             return message, base
         base.update(category='autoload-pending-blocked', recovery_mode='lossless-recover')
@@ -173,13 +173,13 @@ def diagnose_status8(raw, manifest=None):
                 f'本次检查未检测到声音加载器的运行端点（原生状态 8：自定义快门声自动加载失败且保护锁已保留，'
                 f'阶段 {autoload_step}，错误码 {autoload_status}）。'
                 '请点击「无损恢复（保留音频）」清除开机锁残留（完整保留 10 槽音频与设置），'
-                '随后按提示断电拔电池 10 秒并保持 USB 断开开机静置约 90 秒。'
+                '随后按提示断电拔电池 10 秒并保持 USB 断开开机，待声音槽位出现。'
             )
         else:
             message = (
                 f'本次检查未检测到声音加载器的运行端点（原生状态 8：自定义快门声自动加载未能完成，'
                 f'阶段 {autoload_step}，错误码 {autoload_status}）。'
-                '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机静置约 90 秒再到菜单确认；'
+                '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机，到「电子快门声」查看槽位；'
                 '若再次复现且产生开机锁残留，可点击「无损恢复（保留音频）」清理锁标记（保留 10 槽音频）。'
             )
         return message, base
@@ -191,7 +191,7 @@ def diagnose_status8(raw, manifest=None):
             f'本次检查未检测到声音加载器的运行端点（原生状态 8：声音加载阶段返回错误码 {int(w_custom_rc)}）。'
             + ('保护锁已保留；请点击「无损恢复（保留音频）」清除锁标记并按提示冷启动（完整保留 10 槽音频）。'
                if pending_retained else
-               '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机等待约 90 秒后在菜单确认；'
+               '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机，待声音槽位出现后在菜单确认；'
                '若持续失败且保留保护锁，可使用「无损恢复（保留音频）」。')
         )
         return message, base
@@ -201,7 +201,7 @@ def diagnose_status8(raw, manifest=None):
         base.update(category='carrier-wrapper-failed', recovery_mode='power-cycle-wait')
         message = (
             f'本次检查未检测到声音加载器的运行端点（原生状态 8：组合常驻前序阶段返回 {code}，未继续启动声音加载）。'
-            '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机等待约 90 秒后再检查；'
+            '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机，待声音槽位出现后再检查；'
             '若菜单与连接仍持续失败，可先检查并重新更新或恢复 FL23／自定义快门声。'
         )
         return message, base
@@ -218,7 +218,7 @@ def diagnose_status8(raw, manifest=None):
         base.update(category='fl23-worker-failed', recovery_mode='power-cycle-wait')
         message = (
             f'本次检查未检测到声音加载器的运行端点（原生状态 8：FL23 启动线程提前返回 {int(fl23_error)}）。'
-            '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机等待约 90 秒后再检查。'
+            '请先断开 USB 与外接供电、取出电池至少 10 秒后装回，保持 USB 断开开机，待声音槽位出现后再检查。'
         )
         return message, base
 
@@ -226,9 +226,21 @@ def diagnose_status8(raw, manifest=None):
     message = (
         '本次检查未检测到声音加载器的运行端点（原生状态 8：常驻与声音加载仍在启动过程中或尚未完成挂载）。'
         '请不要直接关闭自定义快门声（关闭会清除 10 槽音频）；先断开 USB 与外接供电、取出电池至少 10 秒后装回，'
-        '保持 USB 断开开机静置约 90 秒，再到相机菜单确认「电子快门声」出现后重新连接。'
+        '保持 USB 断开开机，到「电子快门声」查看，出现槽位后重新连接。'
     )
     return message, base
+
+
+def _matched_host_profile(manifest, receipt_hex):
+    pin = manifest.get('pin_host') if isinstance(manifest, dict) else None
+    if isinstance(pin, dict):
+        receipts = manifest.get('receipts') or {}
+        pin_receipts = {receipts.get(str(flag)) for flag in pin.get('flags', ()) if receipts.get(str(flag))}
+        legacy = manifest.get('legacy_receipts') or {}
+        pin_receipts.update(legacy[key] for key in pin.get('legacy_ids', ()) if key in legacy)
+        if receipt_hex in pin_receipts:
+            return pin
+    return manifest
 
 
 def parse(raw, nonce, manifest, identity, profile):
@@ -258,19 +270,23 @@ def parse(raw, nonce, manifest, identity, profile):
             and 0<words[1]<1<<31 and 0<words[2]<1<<31
             and words[11]>0 and words[11]%4096==0
             and words[8]<=4194304 and words[9]<=min(words[8],131072))
-    size = manifest['module_bytes']
+    receipt_hex = page[1120:1632].hex()
+    require(receipt_hex in _all_receipts(manifest))
+    host = _matched_host_profile(manifest, receipt_hex)
+    size = host['module_bytes']
     require(4096<=bias<0x8000000000-0x15000000 and bias%4096==0
             and 4096<=base<0x8000000000-size and base%4096==0
             and max(bias,base)>=min(bias+0x15000000,base+size))
-    require(page[1120:1632].hex() in _all_receipts(manifest)
-            and struct.unpack_from('<Q',page,8)[0]==bias
+    require(struct.unpack_from('<Q',page,8)[0]==bias
             and struct.unpack_from('<Q',page,336)[0]==size
             and struct.unpack_from('<4Q',raw,44+4608)==(1,2,0,base))
     fields=[]
+    host_fields = host['fields']
+    host_spans = host['spans']
     for sample in range(2):
         values={}
-        for index, field in enumerate(manifest['fields']):
-            at=44+manifest['scalar_offset']+sample*8*len(manifest['fields'])+index*8
+        for index, field in enumerate(host_fields):
+            at=44+manifest['scalar_offset']+sample*8*len(host_fields)+index*8
             data=raw[at:at+8]
             require(not any(data[field['bytes']:]))
             values[field['name']]=int.from_bytes(data,'little')
@@ -298,7 +314,7 @@ def parse(raw, nonce, manifest, identity, profile):
                     'dmm.arena.parent.bus_address','dmm.arena.canonical_base')))
         fields.append(values)
         at=44+manifest['spans_offset']+sample*manifest['span_bytes']
-        for span in manifest['spans']:
+        for span in host_spans:
             expected=bytearray.fromhex(span['after_hex'])
             for pointer in span['pointers']:
                 offset=pointer['offset']
@@ -317,4 +333,4 @@ def parse(raw, nonce, manifest, identity, profile):
     # Trace words and counters may move while idle; require ownership and
     # startup-critical state in both independently captured samples above.
     return PackageBinding('custom_shutter_sound',manifest['loader_version'],
-        manifest['host_sha256'],profile,identity,'ILCE-6700','2.00')
+        host['host_sha256'],profile,identity,'ILCE-6700','2.00')

@@ -217,5 +217,61 @@ class FileStateTests(unittest.TestCase):
         self.assertEqual(machine.call('fl23_ram_save_normal_adapter',[0x02cf036f,payload]),0)
         self.assertEqual(len(machine.writes),writes)
 
+        # A changed contrast can be saved with the same main selection. The
+        # neighboring Backup item alone still stays on the stock path.
+        contrast = 8
+        self.assertNotEqual(contrast, values[6])
+        machine.call('fl23_slot_03_0_record_set',[contrast])
+        machine.call('fl23_slot_03_0_snapshot')
+        self.assertEqual(machine.call('fl23_ram_save_queue_bind',[stub]),0)
+        self.assertEqual(machine.call('fl23_ram_save_queued',[0x2cf,0x02cf0371,payload]),0)
+        self.assertEqual(len(machine.writes),writes)
+        self.assertEqual(machine.call('fl23_ram_save_queued',[0x2cf,0x02cf036f,payload]),0)
+        self.assertGreater(len(machine.writes),writes)
+
+        cold = self.machine(machine.fs)
+        self.initialize(cold)
+        self.assertEqual(cold.call('fl23_state_load',[EXTENSION,EXTENSION+2048]),0)
+        self.assertEqual(struct.unpack('<I',cold.uc.mem_read(EXTENSION+2048,4))[0],17)
+        updated = list(values)
+        updated[6] = contrast
+        self.assertEqual(self.read_values(cold),updated)
+
+    def test_ram_save_accepts_positive_backup_write_count_and_syncs_record_cells(self):
+        values=tuple((index%9)+1 for index in range(22))
+        machine=self.machine();self.initialize(machine);self.set_values(machine,values)
+        self.assertEqual(machine.call('fl23_state_bind_extension',[EXTENSION]),0)
+        stub=0x6000000;machine.uc.mem_map(stub,4096)
+        # Sony libbackup Backup_write returns bytes written (>= 0) on success, < 0 on error.
+        stub_ok_one=stub
+        stub_err_neg=stub+16
+        machine.uc.mem_write(stub_ok_one,bytes.fromhex('200080d2c0035fd6'))  # mov x0, #1; ret
+        machine.uc.mem_write(stub_err_neg,bytes.fromhex('00008092c0035fd6'))  # mov x0, #-1; ret
+        payload=EXTENSION+3000;machine.uc.mem_write(payload,bytes((18,)))
+
+        # Negative Backup_write return must not create or touch /setting/fl23nbk.
+        self.assertEqual(machine.call('fl23_ram_save_bind',[stub_err_neg,stub_err_neg,0]),0)
+        self.assertEqual(machine.call('fl23_ram_save_queue_bind',[stub_err_neg]),0)
+        self.assertEqual(machine.call('fl23_ram_save_queued',[0x2cf,0x02cf036f,payload]),-1)
+        self.assertNotIn(STATE_PATH,machine.fs)
+
+        # Positive (+1 byte written) Backup_write return persists selector=18 AND syncs
+        # live record_set mutations without needing an explicit snapshot() call.
+        new_contrast=7
+        self.assertNotEqual(new_contrast,values[7])
+        machine.call('fl23_slot_03_1_record_set',[new_contrast])
+        self.assertEqual(machine.call('fl23_ram_save_bind',[stub_ok_one,stub_ok_one,0]),0)
+        self.assertEqual(machine.call('fl23_ram_save_queue_bind',[stub_ok_one]),0)
+        self.assertEqual(machine.call('fl23_ram_save_queued',[0x2cf,0x02cf036f,payload]),1)
+        self.assertIn(STATE_PATH,machine.fs);self.assertEqual(len(machine.fs[STATE_PATH]),8192)
+
+        cold=self.machine(machine.fs)
+        self.initialize(cold)
+        self.assertEqual(cold.call('fl23_state_load',[EXTENSION,EXTENSION+2048]),0)
+        self.assertEqual(struct.unpack('<I',cold.uc.mem_read(EXTENSION+2048,4))[0],18)
+        expected=list(values)
+        expected[7]=new_contrast
+        self.assertEqual(self.read_values(cold),expected)
+
 
 if __name__=='__main__':unittest.main()

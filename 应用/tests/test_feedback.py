@@ -32,6 +32,17 @@ class Response:
 
 
 class FeedbackTests(unittest.TestCase):
+    def test_connection_failure_codes_distinguish_host_from_camera(self):
+        from a6700_unlock.failure_feedback import failure_error_code
+        for message, expected in (('等待 macOS 管理员授权超时', 'usb_timeout'),
+                                  ('macOS 管理员授权已取消', 'cancelled'),
+                                  ('本机授权接管组件连接中断', 'internal_error'),
+                                  ('LIBUSB_ERROR_BUSY', 'device_busy'),
+                                  ('LIBUSB_ERROR_NO_DEVICE', 'usb_disconnected'),
+                                  ('未发现 MSC 相机', 'device_missing'),
+                                  ('read timed out', 'usb_timeout')):
+            self.assertEqual(failure_error_code('error', message), expected)
+
     def test_build_feedback_uses_only_structured_allowlist(self):
         report = feedback.build_feedback(RESULT, '选择 FL2 后重启')
         diagnostic = report['diagnostic']
