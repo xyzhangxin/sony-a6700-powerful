@@ -13,3 +13,5 @@ Powerful6700 通过 USB 维护接口读取相机状态，并按机型和固件�
 仅适配 **Sony A6700 固件 2.00**。应用提供 macOS Apple Silicon 和 Windows x64 版本。请完整解压后使用，首次操作前可先打开应用内的演示模式。修改固件可能影响保修、导致数据丢失或无法启动。本项目与 Sony 官方无关。
 
 自有代码采用 GPL-3.0-only，第三方来源及许可见 [LICENSE](LICENSE)、[NOTICE](NOTICE) 和 [应用归属说明](应用/THIRD_PARTY_NOTICES.md)。
+
+[照片 PPLUT 研究交接](研究/照片PPLUT/README.md) 收录离线研究源码、实验和冷启动故障记录；照片 LUT 尚未作为应用功能开放。
