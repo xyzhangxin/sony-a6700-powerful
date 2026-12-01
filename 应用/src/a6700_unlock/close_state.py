@@ -13,6 +13,14 @@ import struct
 from .device_protocol import DeviceError
 
 
+class CloseStateError(DeviceError):
+    def __init__(self, message, reason, native_status=None):
+        super().__init__(message)
+        self.close_observation = {'reason': reason}
+        if native_status is not None:
+            self.close_observation['native_status'] = native_status
+
+
 def observer_assets():
     root=files('a6700_unlock')
     data=root.joinpath('data/native')
@@ -49,10 +57,13 @@ def observer_request(nonce):
 
 
 def parse_observer(raw,nonce,manifest):
-    if len(raw)!=1068:raise DeviceError('关闭状态读取回复长度不符')
+    if len(raw)!=1068:raise CloseStateError('关闭状态读取回复长度不符', 'reply_length')
     h=struct.unpack_from('<4sI16sIIQI',raw)
-    if h!=(b'A67B',1,bytes.fromhex(nonce),0,75,0,1024):
-        raise DeviceError('关闭状态读取未通过：代码身份、运行状态或请求校验失败')
+    if h[:3]!=(b'A67B',1,bytes.fromhex(nonce)) or h[4:]!=(75,0,1024):
+        raise CloseStateError('关闭状态读取回复与本次请求不匹配', 'reply_identity')
+    if h[3]:
+        raise CloseStateError('关闭状态读取未通过：代码身份、运行状态或请求校验失败（状态 %d）' % h[3],
+                              'native_rejected', h[3])
     w=struct.unpack_from('<32Q',raw,44)
     fields=manifest['fields'];guards=manifest['guards']
     if (w[0]!=1 or not 0<w[1]<1<<31 or not 0<w[2]<1<<31 or not w[3] or w[3]&4095 or
@@ -134,23 +145,28 @@ def read_close_state(backend,features,nonce):
     No saved-setting write or native setter is called by this reader.
     """
     from .operations import default_state_dir,make_directory,save_json
-    from .fl23_package import service_files,save_bytes
+    from .fl23_package import service_files,save_bytes,PackageTrace
+    from . import choice_state
     features=tuple(features)
-    if not features or len(set(features))!=len(features) or any(f not in SETTINGS for f in features):
+    if not features or len(set(features))!=len(features) or any(f not in (*SETTINGS,'native_english') for f in features):
         raise DeviceError('关闭状态请求范围不正确')
-    binary,manifest=observer_assets()
+    original=tuple(f for f in features if f in SETTINGS)
+    binary,manifest=observer_assets() if original else (None,None)
+    choice_assets=choice_state.observer_assets() if set(features)&{'ftp','native_english'} else None
     config=observer_request(nonce)
     run=default_state_dir()/'runs'/('close-observation-'+secrets.token_hex(12))
     make_directory(run)
     report=dict(action='inspect-close-state',status='error',device_access=True,
                 write_attempted=False,settings_write_attempted=False,verified=False)
+    trace=PackageTrace()
     try:
-        with service_files(backend,run) as invoke:
-            save_bytes(run/'request.bin',config)
-            raw=invoke(binary,config);save_bytes(run/'reply.bin',raw)
-            runtime=parse_observer(raw,nonce,manifest)
+        with service_files(backend,run,trace=trace) as invoke:
+            if original:
+                save_bytes(run/'request.bin',config)
+                raw=invoke(binary,config);save_bytes(run/'reply.bin',raw)
+                runtime=parse_observer(raw,nonce,manifest)
             saved={}
-            for feature in features:
+            for feature in original:
                 _,_,key,values=SETTINGS[feature]
                 reads=[]
                 for _ in range(2):
@@ -163,14 +179,22 @@ def read_close_state(backend,features,nonce):
                     reads.append(value[0])
                 if reads[0]!=reads[1]:raise DeviceError('保存状态在读取期间发生变化：'+feature)
                 saved[feature]=reads[0]
+            choices=choice_state.observe(backend,invoke,run,features,nonce,choice_assets) if choice_assets else None
         report.update(service_restore_verified=True,saved_settings=saved)
-        state=setting_snapshot(runtime,saved,nonce)
+        state=setting_snapshot(runtime,saved,nonce) if original else dict(nonce=nonce,camera_idle=True,features={})
+        if choices:
+            state['camera_idle']=state['camera_idle'] and choices['camera_idle']
+            state['features'].update(choices['features'])
+            if 'ftp' in state['features']:state['features']['ftp']['custom_keys_released']=choices['custom_keys_released']
         report.update(status='CLOSE_STATE_OBSERVED',verified=True,state=state)
         return state
     except BaseException as exc:
         report['error']=str(exc) if isinstance(exc,DeviceError) else type(exc).__name__
         raise
     finally:
+        report['transport_steps']=list(trace.steps)
+        if any(s.get('operation')=='restore_service' and s.get('reply')=='accepted' for s in trace.steps):
+            report['service_restore_verified']=True
         save_json(run/'result.json',report)
 
 

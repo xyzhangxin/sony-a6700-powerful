@@ -241,11 +241,11 @@ def find_bulk_endpoints(device: usb.core.Device) -> tuple[object, int, int] | No
     """Return the first interface containing both bulk IN and bulk OUT."""
     try:
         configuration = device.get_active_configuration()
-    except (USBError, ValueError):
+    except (USBError, ValueError, NotImplementedError):
         try:
             # Descriptor fallback only: discovery must never set configuration.
             configuration = device[0]
-        except (USBError, ValueError):
+        except (USBError, ValueError, NotImplementedError):
             return None
 
     for interface in configuration:
@@ -667,21 +667,33 @@ def run_authentication(
     progress("正在寻找唯一的 MSC 相机…")
     deadline = time.monotonic() + timeout_seconds
     while True:
+        initial_device = None
         try:
             initial_device = choose_initial_device(initial_pid)
+            initial_target = open_target(initial_device)
             break
-        except ProbeError as exc:
-            # macOS capture/surrender briefly removes the old registry entry.
-            # Only wait for absence; ambiguity and other errors are immediate.
-            if not str(exc).startswith("no Sony MSC device") or time.monotonic() >= deadline:
+        except (ProbeError, USBError, NotImplementedError) as exc:
+            # Driver enumeration can precede a usable handle. Retry only
+            # discovery/open, before the first authentication or camera command.
+            cause = exc.__cause__ or exc
+            pending = sys.platform == 'win32' and (
+                isinstance(cause, NotImplementedError) or isinstance(cause, USBError)
+                and getattr(cause, 'backend_error_code', None) in (-4, -5, -12))
+            if initial_device is not None:
+                try:
+                    usb.util.dispose_resources(initial_device)
+                except (USBError, NotImplementedError, ValueError):
+                    pass
+            if (not str(exc).startswith("no Sony MSC device") and not pending) or time.monotonic() >= deadline:
                 raise
+            if pending:
+                progress('Windows 相机接口尚未就绪，正在等待驱动完成连接…')
             time.sleep(1.0)
-            if sys.platform == 'darwin':
+            if sys.platform in ('darwin', 'win32'):
                 get_libusb_backend(fresh=True)
     initial_pid = initial_device.idProduct
     print(f"initial Sony device: 0x{initial_pid:04x}")
 
-    initial_target = open_target(initial_device)
     try:
         progress("正在进行第一次 USB 认证…")
         authenticate_target(initial_target)

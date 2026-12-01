@@ -61,7 +61,7 @@ class ObserverTests(unittest.TestCase):
     def test_service_restores_before_returning_safe_result(self):
         events=[]
         @contextmanager
-        def service(backend,directory):
+        def service(backend,directory,**kwargs):
             events.append('open')
             try:yield lambda binary,cfg:reply(cfg[8:24].hex(),self.manifest)
             finally:events.append('restored')
@@ -69,7 +69,7 @@ class ObserverTests(unittest.TestCase):
             self.assertEqual((category,cfg),(0x40,struct.pack('<HHI',0x603,1,0x02cf03e0)))
             events.append('saved-read');return 0,b'\x01'
         backend=SimpleNamespace(channel=SimpleNamespace(send=send))
-        with tempfile.TemporaryDirectory() as tmp,patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)),patch('a6700_unlock.fl23_package.service_files',service):
+        with tempfile.TemporaryDirectory() as tmp,patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)),patch('a6700_unlock.fl23_package.service_files',service),patch('a6700_unlock.choice_state.observe',return_value=dict(camera_idle=True,features={},custom_keys_released=True)):
             state=read_ftp_state(backend,self.nonce)
             report=json.loads(next(Path(tmp).glob('runs/*/result.json')).read_text(encoding='utf-8'))
         self.assertTrue(state['features']['ftp']['media_released'])
@@ -79,7 +79,7 @@ class ObserverTests(unittest.TestCase):
     def test_saved_read_failure_marks_uncertain_transport_without_retry(self):
         calls=[]
         @contextmanager
-        def service(*_):yield lambda binary,cfg:reply(cfg[8:24].hex(),self.manifest)
+        def service(*_,**kwargs):yield lambda binary,cfg:reply(cfg[8:24].hex(),self.manifest)
         def fail(*_):calls.append(1);raise OSError('lost response')
         backend=SimpleNamespace(channel=SimpleNamespace(send=fail))
         with tempfile.TemporaryDirectory() as tmp,patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)),patch('a6700_unlock.fl23_package.service_files',service):
@@ -88,7 +88,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(calls,[1])
     def test_service_restore_failure_does_not_return_success(self):
         @contextmanager
-        def service(*_):
+        def service(*_,**kwargs):
             yield lambda binary,cfg:reply(cfg[8:24].hex(),self.manifest)
             raise DeviceError('restore failed')
         backend=SimpleNamespace(channel=SimpleNamespace(send=lambda *_:(0,b'\x01')))

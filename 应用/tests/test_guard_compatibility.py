@@ -97,7 +97,8 @@ class GuardCompatibilityTests(unittest.TestCase):
         with patch.object(device_profile, "_guard_compatibility_data", None):
             profile = load_device_profile(load_catalog())
             records = device_profile.guard_compatibility_overlay(profile)
-        self.assertEqual(sorted(records), [9, 12, 29, 67, 90, 133])
+        self.assertEqual([(profile.entries[i]['device'],profile.entries[i]['device_offset']) for i in sorted(records)],
+                         [(0,42221568),(0,47477248),(0,156667904),(0,262585856),(0,262853632),(0,263031296)])
         self.assertEqual([len(records[i]) for i in sorted(records)], [1, 1, 1, 1, 1, 15])
         for index in records:
             self.assertEqual(profile.entries[index]["role"], "guard")
@@ -112,6 +113,42 @@ class GuardCompatibilityTests(unittest.TestCase):
             after = builtin_adapter_set(self.profile, include_creative_looks=False)
         self.assertNotEqual(before["digest"], after["digest"])
         self.assertNotEqual(before["guard_compatibility_sha256"], after["guard_compatibility_sha256"])
+
+    def test_shipped_fl23_elf_variant_uses_raw_digest_without_inode_normalization(self):
+        with patch.object(device_profile, "_guard_compatibility_data", None):
+            profile = load_device_profile(load_catalog())
+            index = next(r['index'] for r in profile.entries
+                         if r['device'] == 0 and r['device_offset'] == 156667904)
+            variants = device_profile.guard_compatibility_overlay(profile)[index]
+            self.assertEqual(set(variants), {
+                '63d709340fbdea19515d5560a8daeaffc21108b455b9b1b412c923b19d82ef9f'})
+            self.assertNotIn(index, device_profile.guard_volatile_overlay(profile))
+            self.assertEqual(profile.masks(writable_only=True)[index], bytes(64))
+
+    def test_elf_guard_preserves_exact_variant_and_rejects_old_timestamp_regions(self):
+        # Synthetic ELF-like metadata: no original firmware sector in the test.
+        raw = bytearray(512)
+        raw[:4] = b'\x7fELF'
+        raw[16:20] = b'\x03\x00\xb7\x00'
+        raw[160:162] = b'\xa0\xf2'
+        self.variant = bytes(raw)
+        digest = hashlib.sha256(self.variant).hexdigest()
+        self.overlay['records']['3']['variants'][0]['sha256'] = digest
+        for action in ('inspect', 'unlock', 'close'):
+            before = self.capture()
+            plan, after = inspect_sectors(self.profile, before, action)
+            self.assertTrue(plan['compatible'])
+            self.assertEqual(after[3], self.variant)
+            self.assertNotIn(3, plan['changed_indices'])
+        for offset in (8, 16, 264, 272):
+            with self.subTest(offset=offset):
+                changed = bytearray(self.variant)
+                changed[offset] ^= 1
+                before = self.capture(bytes(changed))
+                plan, after = inspect_sectors(self.profile, before, 'unlock')
+                self.assertFalse(plan['compatible'])
+                self.assertEqual(after, before)
+                self.assertEqual(plan['changed_indices'], [])
 
     def test_desktop_connection_advances_to_feature_management(self):
         from test_desktop import ENV, PhysicalDesktopTests
@@ -297,3 +334,25 @@ class GuardCompatibilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverlayRebindTests(unittest.TestCase):
+    def test_rebind_uses_physical_identity_and_refuses_changed_original(self):
+        import importlib.util
+        from types import SimpleNamespace
+        spec=importlib.util.spec_from_file_location('guard_builder',Path(__file__).resolve().parents[1]/'scripts/build_guard_compatibility.py')
+        builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
+        row=dict(index=8,role='guard',device=0,device_offset=243794432,sha256='a'*64)
+        profile=SimpleNamespace(entries=[row],digest='b'*64)
+        overlay=dict(schema=1,kind='guard-compatibility-overlay',profile_sha256='c'*64,
+                     source=dict(name='reviewed'),patches=[dict(index=50)],
+                     records={'50':dict(device=0,device_offset=243794432,original_sha256='a'*64,
+                                       variants=[dict(sha256='d'*64,patches=['reviewed'])])})
+        rebound=builder.rebind_overlay(overlay,profile)
+        self.assertEqual(rebound['records']['8'],overlay['records']['50'])
+        self.assertEqual(rebound['patches'][0]['index'],8)
+        self.assertEqual(overlay['patches'][0]['index'],50)
+        self.assertEqual(rebound['profile_sha256'],'b'*64)
+        row['sha256']='e'*64
+        with self.assertRaisesRegex(ValueError,'baseline changed'):
+            builder.rebind_overlay(overlay,profile)

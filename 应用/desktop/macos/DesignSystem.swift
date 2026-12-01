@@ -81,7 +81,8 @@ extension FeatureRow {
     }
     var explanation: String {
         switch id {
-        case "ftp": return "解锁原生 FTP 菜单与传输设置"
+        case "ftp": return "解锁原生 FTP 菜单与传输设置，支持自定义键发起 FTP 上传"
+        case "native_english": return "在相机语言菜单中增加 English，保留简体中文；关闭前先切回中文"
         case "shutter": return "关机闭帘与静音模式联动"
         case "exposure": return "视频快门、光圈、ISO 独立控制"
         case "sound": return "解锁电子快门声音与音量选项"
@@ -99,6 +100,7 @@ extension FeatureRow {
         case "shutter": return "camera.aperture"
         case "exposure": return "slider.horizontal.3"
         case "sound": return "speaker.wave.2"
+        case "native_english": return "globe"
         case "dynamic_active": return "viewfinder"
         case "fl23": return "camera.filters"
         case "creative_look_names": return "character.bubble"

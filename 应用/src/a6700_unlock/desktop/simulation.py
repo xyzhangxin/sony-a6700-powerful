@@ -36,6 +36,7 @@ def fixture():
     digest = hashlib.sha256(bytes(512)).hexdigest()
     features = [dict(id='ftp', name='原生 FTP'), dict(id='shutter', name='关机快门帘与静音联动'),
                 dict(id='exposure', name='灵活曝光'), dict(id='sound', name='电子快门声音'),
+                dict(id='native_english', name='原生英文菜单'),
                 dict(id='pixel_shift', name='位移多帧合成'), dict(id='dynamic_active', name='动态增强防抖'),
                 *[dict(row) for row in FEATURES]]
     for feature in features:
@@ -48,7 +49,7 @@ def fixture():
              for image in ('app', 'wbi') for feature, offset in [
                  ('ftp', 10), ('shutter', 20), ('exposure', 30), ('sound', 40),
                  ('pixel_shift', 50), ('dynamic_active', 60), ('fl23', 70),
-                 ('creative_look_names', 80), ('custom_shutter_sound', 90)]]
+                 ('creative_look_names', 80), ('custom_shutter_sound', 90), ('native_english', 100)]]
     catalog = Catalog.from_dict(dict(schema_version=1, catalog_id='synthetic-desktop-preview',
         bundle_version='preview', model='Synthetic A6700', firmware='preview', sector_size=512,
         scope='offline-known-snapshot-only', device_write_supported=False,
@@ -76,15 +77,16 @@ class MemoryDevice:
         self.cleanup_warning = None
         self.cleanup_status = 'simulation-only'
         from ..close_preparation import RULES
-        self.automatic_close_settings = frozenset(RULES)
+        self.automatic_close_settings = frozenset(RULES)-{'native_english'}
         self.close_settings = {identifier: dict(current=rule.safe[0], saved=rule.safe[0], verified=True)
                                for identifier, rule in RULES.items()}
-        self.close_settings['ftp'].update(transfer_idle=True, connection_idle=True, media_released=True)
+        self.close_settings['ftp'].update(transfer_idle=True, connection_idle=True, media_released=True, custom_keys_released=True)
         self.close_settings['exposure']['recall_inactive'] = True
         self.close_setting_writes = []
         if scenario == 'close-active':
             for identifier, rule in RULES.items():
-                self.close_settings[identifier].update(current=rule.active[0], saved=rule.active[0])
+                if identifier in self.automatic_close_settings:
+                    self.close_settings[identifier].update(current=rule.active[0], saved=rule.active[0])
             self.close_settings['ftp'].update(transfer_idle=False, connection_idle=False, media_released=False)
 
     def read_close_state(self, features, nonce):
@@ -94,7 +96,7 @@ class MemoryDevice:
 
     def reset_close_setting(self, feature, target):
         from ..close_preparation import RULES
-        if feature not in RULES or target != RULES[feature].target:
+        if feature not in self.automatic_close_settings or target != RULES[feature].target:
             raise DeviceError('不允许的模拟关闭前设置')
         self.close_setting_writes.append((feature, target))
         self.close_settings[feature].update(current=target, saved=target)

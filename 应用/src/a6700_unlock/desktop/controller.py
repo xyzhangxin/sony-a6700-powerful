@@ -65,6 +65,8 @@ for _labels in (SIMULATION_RESULT_LABELS, PHYSICAL_RESULT_LABELS):
 
 
 def connection_recovery_hint(message):
+    if message.startswith('无法访问本机相机连接锁'):
+        return message
     code = failure_error_code('error', message)
     if code == 'device_busy':
         return 'USB 接口正在使用中。请先在其他相机软件中结束传输并断开连接，再回到此处重新连接。'
@@ -669,6 +671,8 @@ class DesktopController:
                     if checks:
                         detail = '。'.join(COMPATIBILITY_DETAILS[check] for check in checks)
                         detail += '。本次未写入。可上传诊断报告供排查。'
+                if result.get('cancellation_deferred') is True:
+                    detail += ' 取消请求已延后至当前功能包写入和独立核验结束处理，请核对本次结果。'
                 if (result.get('close_preparation') or {}).get('completed'):
                     detail += ' 关闭前已确认的机身设置调整保持，具体项目见下方记录。'
                 reinstallation = result.get('reinstallation')

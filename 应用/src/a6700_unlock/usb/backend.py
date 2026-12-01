@@ -415,10 +415,14 @@ class UsbBackend:
             directory = default_state_dir() / 'runs' / ('audio-binding-' + uuid.uuid4().hex)
             make_directory(directory)
             nonce = uuid.uuid4().bytes
+            from ..fl23_package import save_bytes
+            config = request(nonce)
+            save_bytes(directory / 'request.bin', config)
             try:
                 with service_files(self, directory / 'service') as invoke:
                     try:
-                        raw = invoke(payload, request(nonce))
+                        raw = invoke(payload, config)
+                        save_bytes(directory / 'reply.bin', raw)
                     except BaseException:
                         self._fl23_transport_uncertain = True
                         raise

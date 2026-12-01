@@ -18,7 +18,7 @@ FEATURES = frozenset(("fl23", "creative_look_names", "custom_shutter_sound", "ft
 STATES = frozenset(("enabled", "disabled", "partial", "error", "unknown", "original"))
 LIMIT = 2 * 1024 * 1024
 PACKAGE_REQUEST_LIMIT = 12
-_RECOVERY_MODES = frozenset(("power-cycle-wait", "close-custom-sound", "update-carrier"))
+_RECOVERY_MODES = frozenset(("power-cycle-wait", "close-custom-sound", "update-carrier", "lossless-recover", "collect-diagnostics"))
 _DIAG_BOOLS = (
     "boot_socket", "same_boot_session", "receipt_present", "receipt_matched",
     "wrapper_present", "autoload_present", "autoload_pending_retained",
@@ -26,7 +26,7 @@ _DIAG_BOOLS = (
 _DIAG_SMALL_INTS = ("boot_page_matches", "fl23_worker_state", "wrapper_primary_ran", "wrapper_custom_started")
 _DIAG_SIGNED_INTS = (
     "fl23_worker_error", "wrapper_primary_rc", "wrapper_custom_rc",
-    "wrapper_early_abort_rc", "autoload_step", "autoload_status",
+    "wrapper_early_abort_rc", "autoload_step", "autoload_status", "autoload_version", "autoload_state", "autoload_published_count",
 )
 
 
@@ -206,3 +206,34 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def safe_fl23_transaction_failure(value):
+    """Fixed recipe coordinates and digests only; no sectors, identity or paths."""
+    if not isinstance(value, dict):
+        return None
+    if value.get('phase') not in ('preflight','write-recheck','native-validation') or value.get('request_type') not in ('reader','writer'):
+        return None
+    guard = value.get('guard_index')
+    entry = value.get('entry_index')
+    if (type(guard) is int) == (type(entry) is int):
+        return None
+    from importlib.resources import files
+    recipe = json.loads(files('a6700_unlock').joinpath('data/fl23/recipe.json').read_text())
+    rows, index = (recipe['guards'],guard) if type(guard) is int else (recipe['entries'],entry)
+    if not 0 <= index < len(rows):
+        return None
+    row = rows[index]
+    if value.get('device') != recipe['devices'][row['device']] or value.get('device_offset') != row['device_offset']:
+        return None
+    result = {k:value[k] for k in ('phase','request_type','device','device_offset')}
+    result['guard_index' if type(guard) is int else 'entry_index'] = index
+    if value.get('comparison') in ('guard','target-content','preimage'):
+        result['comparison'] = value['comparison']
+    for key in ('expected_sha256','actual_sha256','actual_raw_sha256'):
+        digest = value.get(key)
+        if isinstance(digest,str) and re.fullmatch('[0-9a-f]{64}',digest):
+            result[key] = digest
+    if value.get('hash_scope') in ('raw','normalized'):
+        result['hash_scope'] = value['hash_scope']
+    return result

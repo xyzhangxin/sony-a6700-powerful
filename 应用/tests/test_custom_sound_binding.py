@@ -190,3 +190,66 @@ class BindingTests(unittest.TestCase):
         exc = parse_status8(wrapper_fail, manifest)
         self.assertEqual(exc.diagnostic['category'], 'carrier-wrapper-failed')
         self.assertEqual(exc.diagnostic['wrapper_early_abort_rc'], -5)
+
+    def test_completed_or_unsupported_startup_is_not_reported_as_waiting(self):
+        from a6700_unlock.custom_sound_binding import diagnose_status8, AUTOLOAD_MAGIC
+        from a6700_unlock.diagnostic_records import custom_sound_runtime_summary
+        m, _, response = self.fixture()
+        for version, expected in ((1, 'startup-complete-probe-rejected'), (2, 'autoload-version-unsupported')):
+            raw = bytearray(response)
+            struct.pack_into('<Qq', raw, 556 + 264, 6, 0)
+            detail = [0] * 32
+            detail[0], detail[19], detail[29] = 6, (1 << 50) - 1, 2
+            struct.pack_into('<QQq32Q', raw, 556 + 1664, AUTOLOAD_MAGIC, version, 0, *detail)
+            message, diag = diagnose_status8(raw, m)
+            self.assertEqual(diag['category'], expected)
+            self.assertEqual(diag['recovery_mode'], 'collect-diagnostics')
+            self.assertEqual(diag['autoload_published_count'], 50)
+            self.assertNotIn('取出电池', message)
+            summary = custom_sound_runtime_summary(dict(status='error', native_status=8, diagnostic=diag))
+            self.assertEqual(summary['diagnostic']['autoload_version'], version)
+            self.assertEqual(summary['diagnostic']['recovery_mode'], 'collect-diagnostics')
+            # A completed marker must never bypass the native rejection.
+            struct.pack_into('<I', raw, 24, 8)
+            with self.assertRaises(DeviceError):
+                parse(bytes(raw), bytes(range(16)), m, 'c' * 64, 'a' * 64)
+        summary = custom_sound_runtime_summary(dict(diagnostic=dict(recovery_mode='lossless-recover')))
+        self.assertEqual(summary['diagnostic']['recovery_mode'], 'lossless-recover')
+
+    def test_worker_error_is_retained_even_with_matching_receipt(self):
+        from a6700_unlock.custom_sound_binding import diagnose_status8
+        m, _, response = self.fixture()
+        raw = bytearray(response)
+        struct.pack_into('<Qq', raw, 556 + 264, 6, -5)
+        _, diag = diagnose_status8(raw, m)
+        self.assertEqual(diag['category'], 'fl23-worker-failed')
+        self.assertTrue(diag['receipt_matched'])
+
+    def test_backend_retains_nonce_bound_request_reply_even_when_probe_rejects(self):
+        import contextlib
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from a6700_unlock.usb.backend import UsbBackend
+        _, _, response = self.fixture()
+        @contextlib.contextmanager
+        def files(*args, **kwargs):
+            def invoke(payload, config):
+                raw = bytearray(response)
+                raw[8:24] = config[8:24]
+                struct.pack_into('<I', raw, 24, 8)
+                return bytes(raw)
+            yield invoke
+        backend = object.__new__(UsbBackend)
+        backend.target = object()
+        backend._custom_sound_identity = 'c' * 64
+        backend.profile = SimpleNamespace(digest='a' * 64)
+        with tempfile.TemporaryDirectory() as tmp, patch('a6700_unlock.operations.default_state_dir', return_value=Path(tmp)), patch('a6700_unlock.fl23_package.service_files', files):
+            with self.assertRaises(DeviceError): backend.read_custom_sound_binding()
+            folder = next((Path(tmp) / 'runs').glob('audio-binding-*'))
+            request_raw = (folder / 'request.bin').read_bytes()
+            reply_raw = (folder / 'reply.bin').read_bytes()
+            self.assertEqual(request_raw[8:24], reply_raw[8:24])
+            self.assertEqual(struct.unpack_from('<I', reply_raw, 24)[0], 8)
+            self.assertFalse(backend._custom_sound_service_restore_unconfirmed)

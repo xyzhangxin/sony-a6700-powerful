@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import sys
 
-from .device_protocol import DeviceBusyError
+from .device_protocol import DeviceBusyError, DeviceError
 
 
 def default_state_dir():
@@ -30,6 +30,35 @@ def host_lock_path():
     else:
         base = Path.home() / ".local/state"
     return base / "sony-a6700-ftp/.assistant.lock"
+
+
+def open_lock(path):
+    """Open the existing lock inode without requiring Windows write access.
+
+    Windows byte-range locks also work on a read handle. Never truncate,
+    replace or chmod this file: another process may already hold its lock.
+    """
+    path = Path(path)
+    try:
+        if os.name != 'nt':
+            return path.open('a+b')
+        try:
+            return path.open('rb')
+        except FileNotFoundError:
+            try:
+                return path.open('x+b')
+            except FileExistsError:
+                # A competing client created the same file; lock that inode.
+                return path.open('rb')
+    except PermissionError as exc:
+        raise DeviceError(
+            '无法访问本机相机连接锁（权限不足或被其他程序独占打开）。'
+            '请先正常退出其他相机工具，并检查当前 Windows 用户对 '
+            '%LOCALAPPDATA%\\sony-a6700-ftp 的访问权限及安全软件拦截记录；'
+            '不要删除锁文件。相机连接尚未开始。'
+            if os.name == 'nt' else
+            '无法访问本机相机连接锁，请检查当前用户的目录权限；不要删除锁文件。'
+        ) from exc
 
 
 def sync_directory(path):

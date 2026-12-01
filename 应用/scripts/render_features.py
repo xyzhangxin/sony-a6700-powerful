@@ -10,8 +10,8 @@ def main():
     catalog = load_catalog()
     summary = catalog.summary()
     lines = [
-        "# 一期功能与具体修改点", "",
-        "由 `scripts/render_features.py` 根据安装包内同一份 JSON 清单生成。0.2 测试版只允许四项功能写入。未完成的两项保留历史字段供识别和审计，解锁／关闭／恢复均禁用；下表历史字节数不等于本版写入范围。功能历史实测不代表统一 USB 工具已完成实机验收。", "",
+        "# 功能与具体修改点", "",
+        "由 `scripts/render_features.py` 根据安装包内同一份 JSON 清单生成。本清单对应 0.5.4 开发源码，新增原生英文菜单与完整 FTP 自定义键矩阵尚待联合实机验收。位移多帧合成和动态增强防抖保留历史字段供识别和审计，解锁／关闭／恢复均禁用。FL2／FL3、创意外观名称及自定义快门声由独立能力包定义，不计入下面的固定字段合计。", "",
         "## 范围", "",
         "| 功能（本版状态） | 系统文件相对原始变化字节 | WBI 相对原始变化字节 | CP 分区相对原始变化字节 | 证据与边界 |",
         "|---|---:|---:|---:|---|",
@@ -23,9 +23,9 @@ def main():
         lines.append(f"| {f['name']}（{'可测试' if f.get('available', True) else '暂禁用'}） | {counts['app']} | {counts['wbi']} | {counts['cpapp']} | "
                      + "；".join(f["limits"]) + " |")
     lines.extend([
-        "", f"共 {len(catalog.edits)} 个字段定义；全部功能相对原始内容改变 App {summary['images']['app']['changed_bytes']} 字节、WBI {summary['images']['wbi']['changed_bytes']} 字节、CP 分区 {summary['images']['cpapp']['changed_bytes']} 字节。这是六项历史定义的合计；本版仅前四项可写。字段可能为多字节计数，字段数与变化字节数不同。",
+        "", f"共 {len(catalog.edits)} 个字段定义；全部功能相对原始内容改变 App {summary['images']['app']['changed_bytes']} 字节、WBI {summary['images']['wbi']['changed_bytes']} 字节、CP 分区 {summary['images']['cpapp']['changed_bytes']} 字节。这是本清单全部定义的合计，包含禁用的历史研究字段；实际操作仅包含用户所选且已开放的功能。字段可能为多字节计数，字段数与变化字节数不同。",
         "",
-        "FTP 参数包括开关 `0x5a5`，连接方式 `0x5a6`、服务器 `0x5a8`、自动传输 `0x5aa`，以及 `0x5ac～0x5b0` 的照片格式／尺寸、视频目标和节能设置。RAW+JPEG 双传使用原生选项，不新增传输程序。",
+        "FTP 参数包括开关 `0x5a5`，连接方式 `0x5a6`、服务器 `0x5a8`、自动传输 `0x5aa`，以及 `0x5ac～0x5b0` 的照片格式／尺寸、视频目标和节能设置。RAW+JPEG 双传使用原生选项，不新增传输程序。FTP 修订 3 在原有 241 字节基础上加入 134 字节自定义键矩阵（10 App UI、62 App 选项、62 WBI 选项）；旧修订 2 仅补齐这 134 字节。关闭前须解除 FTP 按键绑定。",
         "",
         "快门功能包括主项 `0x6b2` 与静音联动 `0x4bb` 的原生菜单、机型支持和 WBI 对应状态；不强制设置为开启，不修改 CP、机械驱动或关机动作代码。",
         "",
@@ -50,7 +50,7 @@ def main():
         "- `app` 是已解密 `/lib/appFw.so` 的 ELF **文件偏移**，不是 ELF 虚拟地址或分区偏移。",
         "- `wbi` 是已解密且提取的 WBI2 逻辑内容偏移，保留原头。不是 Pico 裸 eMMC 密文地址。",
         "- 表中解锁值是本期最终目标，已合并历史修改；已知值包含未解锁、最终值和明确支持的历史中间值。",
-        "- 所有记录均只修改固定长度字段；原型计划不包含将文件偏移映射到真实闪存的逻辑。",
+        "- 所有记录均只修改固定长度字段；实际分区映射由同包 device-profile.json 定义，读写器按适配集和独立回读执行。",
         "",
         "## 镜像身份", "",
         "| 输入 | 长度 | 将已知字段还原后的 SHA-256 |",
@@ -60,7 +60,8 @@ def main():
         lines.append(f"| `{key}` | {spec['size']} | `{spec['normalized_sha256']}` |")
     for f in catalog.data["features"]:
         lines.extend(["", f"## {f['name']}", "",
-                      f"历史证据索引（研究工程内）：`{f['evidence']}`。", "",
+                      (f"历史证据索引（研究工程内）：`{f['evidence']}`。" if f.get('evidence') else
+                       "当前集成与验收边界见 [验证记录](VALIDATION.md) 与 [变更记录](../CHANGELOG.md)。"), "",
                       "| 字段 ID | 视图 | 文件偏移 | 未解锁值 | 解锁值 | 已知值 | 修改用途 |",
                       "|---|---|---|---|---|---|---|"])
         for e in catalog.edits:

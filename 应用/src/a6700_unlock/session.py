@@ -75,7 +75,7 @@ def execution_resources_digest():
     root = files("a6700_unlock")
     resources = [item for item in root.joinpath("data/native").iterdir()
                  if item.is_file() and not item.name.startswith("._") and item.name != ".DS_Store"]
-    resources += [root.joinpath("native", name) for name in ("transaction.c", "close_setting.c", "close_state.c")]
+    resources += [root.joinpath("native", name) for name in ("transaction.c", "close_setting.c", "close_state.c", "choice_state.c")]
     resources += [root.joinpath("data", name) for name in ("guard-compatibility.json", "guard-volatile.json")]
     return digest({str(item): hashlib.sha256(item.read_bytes()).hexdigest() for item in resources})
 
@@ -128,7 +128,7 @@ def recover_descriptor(state_dir=None):
     path = descriptor_path(state_dir)
     lock_path = operations.host_lock_path()
     operations.make_directory(lock_path.parent)
-    with lock_path.open("a+b") as handle, operations.host_io.exclusive_lock(handle):
+    with operations.host_io.open_lock(lock_path) as handle, operations.host_io.exclusive_lock(handle):
         raw = path.read_bytes()
         try:
             info = json.loads(raw)

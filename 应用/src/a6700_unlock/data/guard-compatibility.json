@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "guard-compatibility-overlay",
-  "profile_sha256": "de0757d937ca87d07d46b034a3d6cdd517ccae29b71cd4110633133faa4a5fa1",
+  "profile_sha256": "bedaa61604c57765b2eb0db1570a4de728310b6d2c1bf9abd63aa4ecfd14e513",
   "source": {
     "name": "SonyCameraTool 1.0.0 FTP playback filter",
     "url": "https://github.com/mingwucn/SonyCameraTool_Download",
@@ -10,42 +10,42 @@
   },
   "patches": [
     {
-      "index": 67,
+      "index": 118,
       "file_offset": 79471456,
       "original": "0000",
       "patched": "0100",
       "id": "playback-filter-container"
     },
     {
-      "index": 90,
+      "index": 141,
       "file_offset": 79738130,
       "original": "0000",
       "patched": "0100",
       "id": "ftp-transfer-status-row"
     },
     {
-      "index": 133,
+      "index": 184,
       "file_offset": 79915626,
       "original": "0000",
       "patched": "0100",
       "id": "non-transferred-leaf"
     },
     {
-      "index": 133,
+      "index": 184,
       "file_offset": 79915786,
       "original": "0000",
       "patched": "0100",
       "id": "failed-transfer-leaf"
     },
     {
-      "index": 133,
+      "index": 184,
       "file_offset": 79915946,
       "original": "0000",
       "patched": "0100",
       "id": "transferred-leaf"
     },
     {
-      "index": 133,
+      "index": 184,
       "file_offset": 79915916,
       "original": "ce800002",
       "patched": "77600002",
@@ -85,14 +85,14 @@
       "original_sha256": "bb2a64b249713f0a66591715f9184c137419e42c3e6d934980fa88d67e69648f",
       "variants": [
         {
-          "sha256": "b7f6f65cbc1a8c6303d2f8a871ded3f9349dd91bfc80b1393b127e20aba44ce7",
+          "sha256": "63d709340fbdea19515d5560a8daeaffc21108b455b9b1b412c923b19d82ef9f",
           "patches": [
-            "fl23-native-startup-inode"
+            "fl23-native-startup-elf-header"
           ]
         }
       ]
     },
-    "67": {
+    "118": {
       "device": 0,
       "device_offset": 262585856,
       "original_sha256": "1f06a5c8b6c868eae6c217accf0f650f0d48d9aa45413a56add37761369dbb4f",
@@ -106,7 +106,7 @@
         }
       ]
     },
-    "90": {
+    "141": {
       "device": 0,
       "device_offset": 262853632,
       "original_sha256": "c50c2e0e3534c6f0fa8eba12a3e5dca7bd8c5010303de26b037b95e18d37e428",
@@ -120,7 +120,7 @@
         }
       ]
     },
-    "133": {
+    "184": {
       "device": 0,
       "device_offset": 263031296,
       "original_sha256": "57377f7a9950972c9e59359dfba1b6ea5fc8a4d10d99fd8e6cec747b220c4383",

@@ -43,17 +43,24 @@ class SettingTests(unittest.TestCase):
     def run_reset(self,fault=None):
         state=sample();calls=[];events=[];reads=[]
         @contextmanager
-        def service(*_):
+        def service(*_, **kwargs):
             events.append('open')
             def invoke(binary,cfg):
                 calls.append(cfg)
                 if fault=='transport':raise OSError('lost acknowledgement')
+                if fault=='reply':
+                    raw=bytearray(receipt(cfg));raw[24]=8
+                    return bytes(raw)
                 state['features']['sound'].update(current='on',saved='on')
                 if fault=='other-setting':state['features']['shutter'].update(current='off',saved='off')
                 return receipt(cfg)
-            yield invoke
-            if fault=='restore':raise DeviceError('service restoration failed')
-            events.append('restored')
+            try:
+                yield invoke
+            finally:
+                if fault=='restore':raise DeviceError('service restoration failed')
+                if fault!='transport':
+                    kwargs['trace'].start('restore_service',transport_stage='restore_readback').update(reply='accepted')
+                    events.append('restored')
         def observe(*_):reads.append(1);return deepcopy(state)
         with tempfile.TemporaryDirectory() as tmp,patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)),\
                 patch('a6700_unlock.fl23_package.service_files',service),patch('a6700_unlock.close_setting.read_close_state',observe):
@@ -76,6 +83,12 @@ class SettingTests(unittest.TestCase):
     def test_service_failure_does_not_verify_or_reread(self):
         result,_,reads=self.run_reset('restore')
         self.assertFalse(result['service_restore_verified']);self.assertEqual(len(reads),1)
+    def test_rejected_native_reply_records_actual_restore_but_keeps_guard(self):
+        result,events,reads=self.run_reset('reply')
+        self.assertTrue(result['service_restore_verified'])
+        self.assertFalse(result['verified']);self.assertEqual(len(reads),1)
+        self.assertEqual(events,['open','restored'])
+        self.assertEqual(result['transport_steps'][0]['reply'],'invalid')
     def test_unselected_setting_change_blocks_followup(self):
         result,_,_=self.run_reset('other-setting');self.assertFalse(result['verified'])
     def test_intent_without_result_blocks_new_session(self):

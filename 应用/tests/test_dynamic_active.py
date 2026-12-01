@@ -56,7 +56,7 @@ class ReleaseAvailabilityTests(unittest.TestCase):
         return sectors
 
     def test_defaults_and_missing_never_select_parked_features_in_any_state(self):
-        self.assertEqual(set(self.profile.catalog.available_features), {'ftp', 'shutter', 'exposure', 'sound'})
+        self.assertEqual(set(self.profile.catalog.available_features), {'ftp', 'shutter', 'exposure', 'sound', 'native_english'})
         for enabled in (False, True):
             current = self.experiment_state(enabled)
             for selection in (None, 'missing'):

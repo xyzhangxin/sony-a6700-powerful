@@ -11,6 +11,7 @@ import uuid
 
 from .device_protocol import DeviceError
 from .close_setting import SettingRestartRequired
+from .host_diagnostics import observe_exception
 
 
 @dataclass(frozen=True)
@@ -25,13 +26,15 @@ class Rule:
 
 RULES = {
     'ftp': Rule('FTP', ('off',), ('on',), 'off', '关',
-                '停止FTP传输并关闭FTP功能；还须确认传输收尾及介质占用已释放。'),
+                '停止FTP传输并关闭FTP功能，将绑定FTP的自定义键改为其他功能；还须确认传输收尾及介质占用已释放。'),
     'sound': Rule('电子快门声音', ('on', 'off'), ('electronic-only', 'except-shutter'),
                   'on', '开', '将音频信号从新增选项切回“开”；原有“开／关”保持。'),
     'shutter': Rule('关机快门帘', ('off',), ('on',), 'off', '关',
                     '先将“关机时快门”设为“关”。'),
     'exposure': Rule('灵活曝光', ('pasm',), ('flexible',), 'pasm', 'P/A/S/M模式',
                      '停止录像、退出存储调用，再将曝光控制类型切回P/A/S/M模式。'),
+    'native_english': Rule('原生英文菜单', ('chinese',), ('english','other'), 'chinese', '简体中文',
+                          '请先在相机的 Language／语言菜单选择“简体中文”，等待保存后重新检查。'),
 }
 
 
@@ -65,21 +68,32 @@ def _observe(backend, identifiers):
                  isinstance(saved, str) and saved in allowed)
         confirmed = snapshot.get('camera_idle') is True and state.get('verified') is True
         reason = ''
+        reason_code = ''
         if not known or not confirmed:
             status = 'unknown'
+            reason_code = ('observer_unavailable' if not callable(reader) else 'unknown_value' if not known
+                           else 'camera_not_idle' if snapshot.get('camera_idle') is not True else 'unverified')
             reason = (('当前版本尚未接入该功能已验证的实机状态读取接口，已保留功能。'
                        if not callable(reader) else '无法可靠确认运行与保存状态。') + rule.instruction)
         elif identifier == 'exposure' and state.get('recall_inactive') is not True:
             status = 'blocked'
+            reason_code = 'recall_active'
             reason = '请先退出存储调用，再重新检查曝光控制类型。'
+        elif identifier == 'ftp' and state.get('custom_keys_released') is not True:
+            status = 'blocked' if state.get('custom_keys_released') is False else 'unknown'
+            reason_code = 'ftp_keys_bound' if status=='blocked' else 'ftp_keys_unknown'
+            reason = ('仍有自定义键绑定“FTP传输”或“FTP传输（本图像）”，请先在相机中改为其他功能，再重新检查。'
+                      if status=='blocked' else '无法确认自定义键是否仍绑定FTP，已保留功能。')
         elif current != saved:
             status = 'blocked'
+            reason_code = 'saved_mismatch'
             reason = '运行值与保存值不一致，请等待相机保存完成后重新检查。'
         else:
             stopped = True
             if identifier == 'ftp':
                 flags = [state.get(k) for k in ('transfer_idle', 'connection_idle', 'media_released')]
                 if any(type(value) is not bool for value in flags):
+                    reason_code = 'ftp_release_unknown'
                     reason = 'FTP传输收尾或介质释放状态未知。'
                     status = 'unknown'
                     stopped = None
@@ -88,13 +102,14 @@ def _observe(backend, identifiers):
             if stopped is not None:
                 status = 'safe' if current in rule.safe and stopped else 'needs-reset'
                 if status == 'needs-reset' and identifier not in capabilities:
+                    reason_code = 'automatic_reset_unavailable'
                     reason = (('已读取机身状态，但FTP尚未完全停止。请先在相机中关闭FTP，必要时重启，再重新检查。'
                                if identifier == 'ftp' else
                                '当前连接尚未提供已验证的自动停用接口。' + rule.instruction))
         rows.append(dict(id=identifier, name=rule.name, status=status,
                          current=current if known else None, saved=saved if known else None,
                          target=rule.target, target_label=rule.target_label,
-                         automatic=identifier in capabilities, reason=reason))
+                         automatic=identifier in capabilities, reason=reason, reason_code=reason_code))
     return rows
 
 
@@ -167,6 +182,10 @@ def prepare_close(backend, features, directory, progress=lambda _: None, *, appl
         report.update(status='uncertain' if in_flight else 'cancelled',
                       error='关闭前准备已中断；已调整的设置保持，不自动恢复运行功能。')
     except Exception as exc:
+        observe_exception(exc)
+        observation = getattr(exc, 'close_observation', None)
+        if isinstance(observation, dict):
+            report['observation'] = observation
         report.update(status='uncertain' if in_flight else 'required',
                       error='关闭前准备未完成：' + (str(exc) if isinstance(exc, DeviceError) else type(exc).__name__))
     try:

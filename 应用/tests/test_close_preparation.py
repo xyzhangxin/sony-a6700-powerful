@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from a6700_unlock.backup import create_backup, load_backup
 from a6700_unlock.close_preparation import RULES, prepare_close
+from a6700_unlock.close_setting import ORDER
 from a6700_unlock.device_profile import inspect_sectors
 from a6700_unlock.desktop.physical import PhysicalService
 from a6700_unlock.desktop.simulation import fixture, MemoryDevice, SimulationService
@@ -31,6 +32,18 @@ class Device(MemoryDevice):
 
 
 class ClosePreparationTests(unittest.TestCase):
+    def test_observer_rejection_retains_reason_and_does_not_change_settings(self):
+        from a6700_unlock.close_state import CloseStateError
+        from a6700_unlock.host_diagnostics import host_diagnostics
+        with patch.object(self.device, 'read_close_state', side_effect=CloseStateError('private detail', 'native_rejected', 5)), \
+             host_diagnostics() as evidence:
+            report = prepare_close(self.device, ['sound'], self.root)
+        self.assertFalse(report['ready'])
+        self.assertFalse(report['settings_write_attempted'])
+        self.assertEqual(self.device.close_setting_writes, [])
+        self.assertEqual(report['observation'], {'reason':'native_rejected', 'native_status':5})
+        self.assertEqual(evidence['exception_chain'][0]['site'], 'close_preparation._observe')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -44,7 +57,7 @@ class ClosePreparationTests(unittest.TestCase):
     def close(self, features=None, **kwargs):
         return _execute_session(self.profile, self.device, 'close', self.root,
                                 kwargs.pop('progress', lambda _: None),
-                                features=features or list(RULES), **kwargs)
+                                features=features or list(ORDER), **kwargs)
 
     def test_all_settings_stop_save_readback_before_firmware_write(self):
         original_write = self.device.write
@@ -63,7 +76,32 @@ class ClosePreparationTests(unittest.TestCase):
         self.assertEqual(result['status'], 'completed', result)
         self.assertTrue(result['settings_write_attempted'])
         self.assertTrue(result['write_attempted'])
-        self.assertEqual(result['close_preparation']['completed'], list(RULES))
+        self.assertEqual(result['close_preparation']['completed'], list(ORDER))
+
+    def test_bound_ftp_key_blocks_settings_and_firmware(self):
+        self.device.close_settings['ftp']['custom_keys_released']=False
+        result=self.close(['ftp','sound'])
+        self.assertEqual(result['status'],'close-preparation-required')
+        self.assertFalse(result['settings_write_attempted'])
+        self.assertFalse(result['write_attempted'])
+        self.assertEqual(result['close_preparation']['checks'][0]['reason_code'],'ftp_keys_bound')
+
+    def test_missing_key_observation_never_implies_released(self):
+        del self.device.close_settings['ftp']['custom_keys_released']
+        report=prepare_close(self.device,['ftp'],self.root)
+        self.assertFalse(report['ready'])
+        self.assertEqual(report['checks'][0]['reason_code'],'ftp_keys_unknown')
+
+    def test_english_close_requires_manual_chinese_and_never_calls_setter(self):
+        self.device.close_settings['native_english'].update(current='english',saved='english')
+        report=prepare_close(self.device,['native_english'],self.root)
+        self.assertFalse(report['ready'])
+        self.assertEqual(self.device.close_setting_writes,[])
+        self.device.close_settings['native_english'].update(current='chinese',saved='chinese')
+        with tempfile.TemporaryDirectory() as directory:
+            report=prepare_close(self.device,['native_english'],Path(directory))
+        self.assertTrue(report['ready'])
+        self.assertEqual(self.device.close_setting_writes,[])
 
     def test_only_selected_setting_changes_and_legal_off_is_preserved(self):
         before = deepcopy(self.device.close_settings)

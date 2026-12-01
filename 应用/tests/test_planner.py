@@ -290,11 +290,11 @@ class PlannerTests(unittest.TestCase):
     def test_real_catalog_loads_with_unified_features_and_complete_definitions(self):
         catalog = load_catalog()
         self.assertEqual({f["id"] for f in catalog.data["features"]},
-                         {"ftp", "shutter", "exposure", "sound", "pixel_shift", "dynamic_active"})
-        self.assertEqual(len(catalog.edits), 358)
+                         {"ftp", "shutter", "exposure", "sound", "pixel_shift", "dynamic_active", "native_english"})
+        self.assertEqual(len(catalog.edits), 493)
         self.assertEqual(catalog.data["historical_app_only_parent_permission_bytes"], 12)
-        self.assertEqual(catalog.summary()["images"]["app"]["changed_bytes"], 123)
-        self.assertEqual(catalog.summary()["images"]["wbi"]["changed_bytes"], 228)
+        self.assertEqual(catalog.summary()["images"]["app"]["changed_bytes"], 199)
+        self.assertEqual(catalog.summary()["images"]["wbi"]["changed_bytes"], 290)
         self.assertEqual(catalog.summary()["images"]["cpapp"]["changed_bytes"], 1)
         sound = next(f for f in catalog.data["features"] if f["id"] == "sound")
         self.assertNotIn("requires", sound)
@@ -308,6 +308,7 @@ class PlannerTests(unittest.TestCase):
         from a6700_unlock.device_profile import DeviceProfile, inspect_sectors, load_device_profile
         catalog = load_catalog()
         real = load_device_profile(catalog)
+        index = next(r["index"] for r in real.entries if r["device"]==2 and r["device_offset"]==6109184)
         data = deepcopy(real.data)
         sectors = [bytearray(512) for _ in data["entries"]]
         by_file = {(r.get("image"), r.get("file_offset")): r["index"]
@@ -328,11 +329,11 @@ class PlannerTests(unittest.TestCase):
         stock = list(map(bytes, sectors))
         plan0, unlocked = inspect_sectors(profile, stock, "unlock", features=["sound"])
         self.assertTrue(plan0["compatible"])
-        self.assertEqual(unlocked[258][181], 0x0E)
-        self.assertEqual(unlocked[258][256], 0x00)
+        self.assertEqual(unlocked[index][181], 0x0E)
+        self.assertEqual(unlocked[index][256], 0x00)
         legacy = list(map(bytearray, unlocked))
-        legacy[258][181] = 0x1F
-        legacy[258][256] = 0x03
+        legacy[index][181] = 0x1F
+        legacy[index][256] = 0x03
         legacy = list(map(bytes, legacy))
         inspected, _ = inspect_sectors(profile, legacy, "inspect")
         sound_row = next(f for f in inspected["features"] if f["id"] == "sound")
@@ -340,12 +341,12 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(sound_row["state"], "partial")
         fix_plan, fixed = inspect_sectors(profile, legacy, "unlock", features=["sound"])
         self.assertEqual((fix_plan["status"], fix_plan["changed_sectors"], fix_plan["changed_bytes"]), ("ready", 1, 2))
-        self.assertEqual(fix_plan["changed_indices"], [258])
-        self.assertEqual((fixed[258][181], fixed[258][256]), (0x0E, 0x00))
+        self.assertEqual(fix_plan["changed_indices"], [index])
+        self.assertEqual((fixed[index][181], fixed[index][256]), (0x0E, 0x00))
         after_inspect, _ = inspect_sectors(profile, fixed, "inspect")
         self.assertEqual(next(f for f in after_inspect["features"] if f["id"] == "sound")["state"], "enabled")
         _, closed = inspect_sectors(profile, fixed, "close", features=["sound"])
-        self.assertEqual((closed[258][181], closed[258][256]), (0x1F, 0x00))
+        self.assertEqual((closed[index][181], closed[index][256]), (0x1F, 0x00))
         self.assertEqual(closed, stock)
 
 

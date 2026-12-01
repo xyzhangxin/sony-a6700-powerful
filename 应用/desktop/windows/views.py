@@ -235,7 +235,9 @@ class Views:
         l=self.page('请稍候',text);l.addStretch();self.clear(self.footer_layout)
 
     def render_interrupted(self,text):
-        self.transitioning=False;self.inflight=None;self.mode.setEnabled(True);self.state={};self.page_key=None;self.scroll.setEnabled(True)
+        self.transitioning=False;self.inflight=None;self.operation_request=None;self.operation_started=False;self.mode.setEnabled(True);self.state={};self.page_key=None;self.scroll.setEnabled(True)
+        self.reset_audio_import_flow()
+        self.audio_slots_busy = False
         self.refresh_chrome('stopped');l=self.page('本地设备服务已停止','重新插拔 USB 不会重启已停止的本地服务。')
         _,card=panel(l);icon_text(card,'warning',text,'heading',AMBER)
         card.addWidget(label('下方按钮只重启本机服务和检查环境，不会自动连接相机或重放上次操作。','muted'))

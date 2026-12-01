@@ -157,7 +157,7 @@ def _load_guard_volatile_data():
 
 
 def guard_volatile_overlay(profile):
-    """Guard sectors whose pinned bytes include ext2 inode time fields.
+    """Reviewed inode times or unused directory-tail padding, never live entries.
 
     The camera refreshes atime/ctime/mtime inside its own /usr inode table on
     ordinary boots, so a full-sector pin of those guard sectors flags an
@@ -198,8 +198,23 @@ def guard_volatile_overlay(profile):
                 or len(record.get("normalized_sha256", "")) != 64
                 or any(c not in "0123456789abcdef" for c in record["normalized_sha256"])):
             raise CatalogError("Guard volatile record does not match profile entry")
-        records[index] = dict(inode_size=inode,
-                              fields=[tuple(span) for span in fields],
+        normalization = record.get("normalization", "inode-times")
+        record_inode, record_fields = inode, [tuple(span) for span in fields]
+        if normalization == "ext2-directory-tail-padding":
+            tail = record.get("directory_tail") or {}
+            at, minimum, size = (tail.get(k) for k in ("offset", "minimum_size", "record_size"))
+            if (any(type(v) is not int for v in (at, minimum, size))
+                    or at < 0 or minimum < 8 or minimum % 4 or at % 4
+                    or at + size != 512 or minimum >= size
+                    or record["normalized_sha256"] != row["sha256"]):
+                raise CatalogError("Invalid ext2 directory tail padding rule")
+            # Only unused bytes after the last live entry's minimum extent.
+            # Inode, rec_len, type and name remain covered by the full digest.
+            record_inode, record_fields = 512, [(at + minimum, 512)]
+        elif normalization != "inode-times":
+            raise CatalogError("Unknown guard normalization")
+        records[index] = dict(inode_size=record_inode, fields=record_fields,
+                              normalization=normalization,
                               normalized_sha256=record["normalized_sha256"])
     return records
 
@@ -235,10 +250,13 @@ def guard_compatibility_overlay(profile):
         if not 0 <= index < len(profile.entries):
             raise CatalogError("Guard compatibility index outside profile")
         row = profile.entries[index]
-        if (row["role"] != "guard" or row["device"] != record["device"]
-                or row["device_offset"] != record["device_offset"]
-                or row["sha256"] != record["original_sha256"]):
-            raise CatalogError("Guard compatibility record does not match profile entry")
+        for field, expected in (("role", "guard"), ("device", record.get("device")),
+                                ("device_offset", record.get("device_offset")),
+                                ("sha256", record.get("original_sha256"))):
+            if row.get(field) != expected:
+                label = "original_sha256" if field == "sha256" else field
+                raise CatalogError("Guard compatibility record does not match profile entry: "
+                                   + str(index) + " field=" + label)
         variants = {}
         for variant in record["variants"]:
             digest = variant["sha256"]

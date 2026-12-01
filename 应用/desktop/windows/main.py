@@ -42,7 +42,7 @@ class Window(Views,QMainWindow):
         self.state={};self.pending_mode=None;self.closing=False;self.update_status=None;self.update_available=False;self._auto_update_check=False
         self._catalog_update_inflight = False
         self._pending_audio_catalog = False
-        self.transitioning=False;self.inflight=None;self.operation_started=False;self.page_key=None
+        self.transitioning=False;self.inflight=None;self.operation_request=None;self.operation_started=False;self.page_key=None
         self.update_preferences = QSettings('Powerful6700', 'ApplicationUpdates')
         self.checked_app_at_startup = False
         self.enable_usage_session = enable_usage_session
@@ -61,6 +61,7 @@ class Window(Views,QMainWindow):
         self.audio_slots_busy = False
         self.audio_slots_loaded_op = None
         self.audio_import_flow_active = False
+        self.audio_import_request = None
         self.audio_import_flow_slot = None
         self.audio_import_flow_message = ''
         self.audio_plan = None
@@ -77,7 +78,7 @@ class Window(Views,QMainWindow):
 
     def start(self):
         try:
-            self.transitioning = False; self.inflight = None; self.state = {}; self.page_key = None
+            self.transitioning = False; self.inflight = None; self.operation_request = None; self.state = {}; self.page_key = None
             self.operation_started = False; self.preparation_acknowledged=False; self.scroll.setEnabled(True)
             self._catalog_update_inflight = False; self._pending_audio_catalog = False
             self.reset_audio_import_flow()
@@ -213,6 +214,7 @@ class Window(Views,QMainWindow):
 
     def reset_audio_import_flow(self):
         self.audio_import_flow_active = False
+        self.audio_import_request = None
         self.audio_import_flow_slot = None
         self.audio_import_flow_message = ''
         self.audio_plan = None
@@ -240,7 +242,14 @@ class Window(Views,QMainWindow):
             self.audio_import_flow_message = ''
             self.audio_error_text = '音频来源无效。'
             return
-        self.client.send('plan_audio_import', **extra)
+        self.send_audio_import('plan_audio_import', **extra)
+
+    def send_audio_import(self, command, **values):
+        self.audio_import_request = values.setdefault('request_id', uuid4().hex)
+        try:
+            self.client.send(command, **values)
+        except (OSError, RuntimeError):
+            self.render_interrupted('声音导入服务连接已中断，结果待核实；请保留记录，重新检查，不要直接重复写入。')
 
     def _preview_market_sound(self, sound):
         def fetch_catalog(pkg_id, snd_id, full_id):
@@ -298,6 +307,7 @@ class Window(Views,QMainWindow):
                 self.update_status = None
                 self.update_available = False
             self.inflight = 'inspect' if name=='prepare_and_inspect' else name
+            self.operation_request = values.setdefault('request_id', uuid4().hex)
             self.operation_started = False
             self.mode.setEnabled(False)
             self.mode_segments.setEnabled(False)
@@ -377,8 +387,8 @@ class Window(Views,QMainWindow):
         if self.manual_app_update:
             messages = {
                 'up-to-date': '当前已是最新应用版本。',
-                'offline': '无法连接 GitHub，请检查网络后重试。',
-                'rate-limited': 'GitHub 暂时限制了查询，请稍后重试。',
+                'offline': '暂时无法连接更新服务，请检查网络，或前往官网下载安装。',
+                'rate-limited': '更新服务暂时繁忙，已暂停频繁查询。请稍后重试，或前往官网下载安装。',
                 'checking': '正在检查应用更新，请稍候。',
             }
             QMessageBox.information(self, '应用更新', messages.get(status, '暂时无法检查应用更新，请稍后重试。'))
@@ -469,7 +479,7 @@ class Window(Views,QMainWindow):
             self.finish_app_download({'status': 'download-failed'})
         self.app_update_request = None
         if self.failure_dialog is not None:self.failure_dialog.service_exited()
-        uncertain = self.inflight in ('unlock', 'close', 'update_fl23', 'update_ftp', 'recover_custom_sound') or (self.state.get('busy') and self.state.get('action') in ('unlock', 'close', 'recover_custom_sound'))
+        uncertain = self.audio_import_flow_active or self.inflight in ('unlock', 'close', 'update_fl23', 'update_ftp', 'recover_custom_sound') or (self.state.get('busy') and self.state.get('action') in ('unlock', 'close', 'recover_custom_sound'))
         self.render_interrupted('结果待核实：服务在功能操作中退出。请保留本机记录，先重新检查，不要盲目重复写入。'
                                 if uncertain else '本机服务已退出。重新启动服务后，重新准备并连接相机。')
 
@@ -485,11 +495,14 @@ class Window(Views,QMainWindow):
             self.state = event['state']
             if self.state.get('phase') != 'result':
                 self.dismiss_feedback_toast()
+            matches_operation = bool(self.operation_request and event.get('request_id') == self.operation_request)
             if self.state.get('busy'):
                 self.operation_started = True
                 self.inflight = self.state.get('action')
-            elif self.operation_started:
+            elif matches_operation or (self.operation_started and self.operation_request is None):
                 self.inflight = None
+                self.operation_request = None
+                self.operation_started = False
             if (self.viewing_market
                     and self.state.get('phase') in ('running', 'result')
                     and self.state.get('action') == 'recover_custom_sound'):
@@ -524,7 +537,9 @@ class Window(Views,QMainWindow):
             self.update_status = labels.get(status, None)
             if status == 'activated':
                 self.update_available = True
-            self.inflight = None
+            if self.inflight == 'check_updates' and event.get('request_id') == self.operation_request:
+                self.inflight = None
+                self.operation_request = None
             self.scroll.setEnabled(True)
             self.render()
             if self._pending_audio_catalog:
@@ -583,13 +598,15 @@ class Window(Views,QMainWindow):
                 self.audio_market.error = result.get('error') or '音频试听准备失败。'
                 self.audio_market.changed.emit()
         elif event.get('type') == 'audio-import-plan-result':
+            if self.audio_import_request and event.get('request_id') != self.audio_import_request:
+                return
             result = event.get('result', {})
             self.audio_plan = result
             if self.audio_import_flow_active:
                 if result.get('status') == 'ready' and result.get('can_execute') and result.get('digest'):
                     slot = (result.get('target') or {}).get('slot', self.audio_import_flow_slot)
                     self.audio_import_flow_message = f'音频检查通过，正在确认导入槽位 {slot}…'
-                    self.client.send('confirm_audio_import', plan_digest=result['digest'], confirmed=True, request_id=uuid4().hex)
+                    self.send_audio_import('confirm_audio_import', plan_digest=result['digest'], confirmed=True)
                 else:
                     self.audio_import_flow_active = False
                     self.audio_import_flow_message = ''
@@ -598,6 +615,8 @@ class Window(Views,QMainWindow):
             if hasattr(self, 'market_widget'):
                 self.market_widget.notify_install_state()
         elif event.get('type') == 'audio-import-confirmation-result':
+            if self.audio_import_request and event.get('request_id') != self.audio_import_request:
+                return
             result = event.get('result', {})
             self.audio_confirmation = result
             if self.audio_import_flow_active:
@@ -605,7 +624,7 @@ class Window(Views,QMainWindow):
                 if result.get('user_confirmation') == 'confirmed' and digest and self.audio_plan and digest == self.audio_plan.get('digest'):
                     slot = (self.audio_plan.get('target') or {}).get('slot', self.audio_import_flow_slot)
                     self.audio_import_flow_message = f'正在写入相机槽位 {slot} 并执行独立回读…'
-                    self.client.send('execute_audio_import', plan_digest=digest, request_id=uuid4().hex)
+                    self.send_audio_import('execute_audio_import', plan_digest=digest)
                 else:
                     self.audio_import_flow_active = False
                     self.audio_import_flow_message = ''
@@ -618,6 +637,9 @@ class Window(Views,QMainWindow):
                 if hasattr(self, 'market_widget'):
                     self.market_widget.notify_install_state()
         elif event.get('type') == 'audio-import-execute-result':
+            if self.audio_import_request and event.get('request_id') != self.audio_import_request:
+                return
+            self.audio_import_request = None
             result = event.get('result', {})
             self.audio_execute = result
             self.audio_import_flow_active = False
@@ -651,9 +673,18 @@ class Window(Views,QMainWindow):
             if hasattr(self, 'market_widget'):
                 self.market_widget.notify_install_state()
         elif event.get('type') == 'error':
-            self._catalog_update_inflight = False
-            self.inflight = None
-            self.scroll.setEnabled(True)
+            request_id = event.get('request_id')
+            if self.operation_request and request_id == self.operation_request:
+                self._catalog_update_inflight = False
+                self.inflight = None
+                self.operation_request = None
+            if self.audio_import_request and request_id == self.audio_import_request:
+                self.reset_audio_import_flow()
+                self.audio_error_text = event.get('message') or '声音导入请求未能执行。'
+                if hasattr(self, 'market_widget'):
+                    self.market_widget.notify_install_state()
+            self.scroll.setEnabled(not self.inflight or self.operation_started)
+            self.render()
             QMessageBox.information(self, '暂时无法继续', event.get('message', '请先完成前置步骤。'))
 
 

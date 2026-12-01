@@ -60,9 +60,16 @@ def load_bundle():
         raise DeviceError("迁移原生载荷校验失败")
     shipped_volatile = json.loads(files("a6700_unlock").joinpath("data/guard-volatile.json").read_bytes())
     generic_volatile = json.loads(root.joinpath("generic-guard-volatile.json").read_bytes())
+    # The migration bundle remains frozen to its verified 0.4.2 window.
+    # New capabilities insert rows in the current profile, changing indexes
+    # and IDs. The frozen resource is already hash-bound above. Additional
+    # current metadata checks below may strengthen its old normalization;
+    # never reinterpret its old reader output using the expanded profile.
+    old_rules={(r['device'],r['device_offset']):r for r in generic_volatile['records'].values()}
+    new_rules={(r['device'],r['device_offset']):r for r in shipped_volatile['records'].values()}
     if (generic_volatile.get("profile_sha256") != generic.digest
-            or {k: v for k, v in shipped_volatile.items() if k != "profile_sha256"}
-            != {k: v for k, v in generic_volatile.items() if k != "profile_sha256"}):
+            or any(shipped_volatile.get(k)!=generic_volatile.get(k)
+                   for k in ('schema','kind','inode_size','volatile_fields'))):
         raise DeviceError("通用版 inode 守卫规则不匹配")
     return MigrationBundle(profile, generic, assets, sha(raw))
 
@@ -82,7 +89,36 @@ def generic_inspection(bundle, sectors):
                            allow_guard_compatibility=False)[0]
 
 
+def audit_metadata_policy(bundle, sectors):
+    """Keep the old bundle immutable and add current metadata constraints."""
+    from .catalog import load_catalog
+    from .device_profile import load_device_profile, guard_volatile_overlay, _zero_inode_times
+    if len(sectors)!=len(bundle.profile.entries) or any(len(raw)!=512 for raw in sectors):
+        raise DeviceError("迁移窗口读取不完整")
+    current=load_device_profile(load_catalog())
+    rules=guard_volatile_overlay(current)
+    current_by_key={(r['device'],r['device_offset']):(r,rules.get(r['index']))
+                    for r in current.entries if r['role']=='guard'}
+    reviewed=json.loads(files('a6700_unlock').joinpath('data/ftp-migration/generic-guard-volatile.json').read_bytes())
+    old_rows={(r['device'],r['device_offset']):r for r in bundle.generic.entries if r['role']=='guard'}
+    raw_by_key={(r['device'],r['device_offset']):raw for r,raw in zip(bundle.profile.entries,sectors)}
+    for record in reviewed['records'].values():
+        key=(record['device'],record['device_offset'])
+        if key not in old_rows:raise DeviceError('冻结迁移元数据范围不匹配')
+        row=old_rows[key]
+        raw=raw_by_key[key];expected=row['sha256']
+        modern=current_by_key.get(key)
+        if modern and modern[0]['sha256']==expected and modern[1] is not None:
+            rule=modern[1]
+            raw=_zero_inode_times(raw,rule['inode_size'],rule['fields'])
+            expected=rule['normalized_sha256']
+        # Missing rules compare full raw bytes; they are not waived.
+        if sha(raw)!=expected:
+            raise DeviceError('迁移元数据不符合当前已验证规则：'+str(row['device_offset']))
+
+
 def migration_plan(bundle, before):
+    audit_metadata_policy(bundle,before)
     plan, after = inspect_sectors(bundle.profile, before, "unlock", features=SELECTED,
                                  allow_guard_compatibility=False)
     if not plan["compatible"]:

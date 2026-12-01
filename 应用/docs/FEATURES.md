@@ -1,21 +1,22 @@
-# 一期功能与具体修改点
+# 功能与具体修改点
 
-由 `scripts/render_features.py` 根据安装包内同一份 JSON 清单生成。0.2 测试版只允许四项功能写入。未完成的两项保留历史字段供识别和审计，解锁／关闭／恢复均禁用；下表历史字节数不等于本版写入范围。功能历史实测不代表统一 USB 工具已完成实机验收。
+由 `scripts/render_features.py` 根据安装包内同一份 JSON 清单生成。本清单对应 0.5.4 开发源码，新增原生英文菜单与完整 FTP 自定义键矩阵尚待联合实机验收。位移多帧合成和动态增强防抖保留历史字段供识别和审计，解锁／关闭／恢复均禁用。FL2／FL3、创意外观名称及自定义快门声由独立能力包定义，不计入下面的固定字段合计。
 
 ## 范围
 
 | 功能（本版状态） | 系统文件相对原始变化字节 | WBI 相对原始变化字节 | CP 分区相对原始变化字节 | 证据与边界 |
 |---|---:|---:|---:|---|
-| 原生 FTP 菜单、开关及设置解锁（可测试） | 90 | 151 | 0 | RAW+JPEG 上传及回家联网传输有正向实测；跨关机队列未全面验证；回放未传输筛选不在本期范围 |
+| 原生 FTP 菜单、开关及设置解锁（可测试） | 162 | 213 | 0 | RAW+JPEG 上传及回家联网传输有正向实测；跨关机队列未全面验证；回放未传输筛选不在本期范围 |
 | 关机快门帘及静音联动解锁（可测试） | 9 | 21 | 0 | 正常关机闭帘、开机释放、设置保存和静音联动有用户实测；长期可靠性及取电池保持未验证 |
 | 灵活曝光（可测试） | 17 | 39 | 0 | 2026-10-19 实机写入 App 17＋WBI 39 字节，原生执行与独立回读一致；菜单已出现且可选；三项独立控制、实际曝光与关机保存已有用户正向反馈；与快门声音组合、长期稳定性及跨机身一致性未完全验证 |
 | 电子快门声音（可测试） | 2 | 4 | 1 | 声音增量与灵活曝光字段不重叠；sound-after-exposure 是验证基线，不是运行时依赖；单独选择声音只改声音字段；2026-10-20 实机：菜单 4 项正常，电子快门有“克哒”声，“除快门以外”与“关”静音，重启保持由用户确认；CP 触发字节位于 /dev/nflasha8 扇区 11932（扇区内 181，tbb[1] 1f→0e 仅电子快门分支跳入发声；扇区内 256 固定 00 保持机械/电子前帘静音并自动修复旧 03），回退由同一扇区写回 1f/00，不影响菜单 |
 | 位移多帧合成（Pixel Shift）（暂禁用） | 3 | 9 | 0 | 2026-10-20 实机写入 App 3＋WBI 9 字节，8 个扇区；菜单与合成流程、实际成像和关机保存尚待完整验收；仅支持当前 sound-after-exposure 基线 |
 | 动态增强防抖（Dynamic Active）（暂禁用） | 2 | 4 | 0 | 历史实机写入及独立回读通过，菜单显示和可选择已由用户确认；实际功能仍未完成；普通录像适用；高帧率、S&Q、镜头开关等原有限制保留；关闭前请在相机中切回增强或标准；本工具不修改当前防抖设置值；当前整合版尚未实机安装／关闭验收；录像效果、重启保持的详细对照记录未补齐 |
+| 原生英文菜单（可测试） | 4 | 0 | 0 | 仅开放English选项，不修改地区身份；关闭前须先切回简体中文；本地集成候选，英文选择、保存、冷启动与关闭的实机验收尚未完成 |
 
-共 358 个字段定义；全部功能相对原始内容改变 App 123 字节、WBI 228 字节、CP 分区 1 字节。这是六项历史定义的合计；本版仅前四项可写。字段可能为多字节计数，字段数与变化字节数不同。
+共 493 个字段定义；全部功能相对原始内容改变 App 199 字节、WBI 290 字节、CP 分区 1 字节。这是本清单全部定义的合计，包含禁用的历史研究字段；实际操作仅包含用户所选且已开放的功能。字段可能为多字节计数，字段数与变化字节数不同。
 
-FTP 参数包括开关 `0x5a5`，连接方式 `0x5a6`、服务器 `0x5a8`、自动传输 `0x5aa`，以及 `0x5ac～0x5b0` 的照片格式／尺寸、视频目标和节能设置。RAW+JPEG 双传使用原生选项，不新增传输程序。
+FTP 参数包括开关 `0x5a5`，连接方式 `0x5a6`、服务器 `0x5a8`、自动传输 `0x5aa`，以及 `0x5ac～0x5b0` 的照片格式／尺寸、视频目标和节能设置。RAW+JPEG 双传使用原生选项，不新增传输程序。FTP 修订 3 在原有 241 字节基础上加入 134 字节自定义键矩阵（10 App UI、62 App 选项、62 WBI 选项）；旧修订 2 仅补齐这 134 字节。关闭前须解除 FTP 按键绑定。
 
 快门功能包括主项 `0x6b2` 与静音联动 `0x4bb` 的原生菜单、机型支持和 WBI 对应状态；不强制设置为开启，不修改 CP、机械驱动或关机动作代码。
 
@@ -42,7 +43,7 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 - `app` 是已解密 `/lib/appFw.so` 的 ELF **文件偏移**，不是 ELF 虚拟地址或分区偏移。
 - `wbi` 是已解密且提取的 WBI2 逻辑内容偏移，保留原头。不是 Pico 裸 eMMC 密文地址。
 - 表中解锁值是本期最终目标，已合并历史修改；已知值包含未解锁、最终值和明确支持的历史中间值。
-- 所有记录均只修改固定长度字段；原型计划不包含将文件偏移映射到真实闪存的逻辑。
+- 所有记录均只修改固定长度字段；实际分区映射由同包 device-profile.json 定义，读写器按适配集和独立回读执行。
 
 ## 镜像身份
 
@@ -58,6 +59,78 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 
 | 字段 ID | 视图 | 文件偏移 | 未解锁值 | 解锁值 | 已知值 | 修改用途 |
 |---|---|---|---|---|---|---|
+| `ftp-ckm-ui-01` | `app` | `0x3788db6` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-02` | `app` | `0x3788db7` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-03` | `app` | `0x3788dbb` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-04` | `app` | `0x3788dbc` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-05` | `app` | `0x3788dbd` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-06` | `app` | `0x3788dc1` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-07` | `app` | `0x3788dc2` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-08` | `app` | `0x3788dc3` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-09` | `app` | `0x3788e52` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-ui-10` | `app` | `0x3788e53` | `00` | `01` | `00, 01` | ds_menu_custom_key_setting_function A6700 m3 support flag |
+| `ftp-ckm-app-opt-01` | `app` | `0x3ef8714` | `00` | `01` | `00, 01` | 0x5f4 option 0x4a8 static support |
+| `ftp-ckm-app-opt-02` | `app` | `0x3efad0c` | `00` | `01` | `00, 01` | 0x5f9 option 0x4a8 static support |
+| `ftp-ckm-app-opt-03` | `app` | `0x3efb4a4` | `00` | `01` | `00, 01` | 0x5fa option 0x4a8 static support |
+| `ftp-ckm-app-opt-04` | `app` | `0x3efbc3c` | `00` | `01` | `00, 01` | 0x5fb option 0x4a8 static support |
+| `ftp-ckm-app-opt-05` | `app` | `0x3efc3d4` | `00` | `01` | `00, 01` | 0x5fc option 0x4a8 static support |
+| `ftp-ckm-app-opt-06` | `app` | `0x3efcb6c` | `00` | `01` | `00, 01` | 0x5fd option 0x4a8 static support |
+| `ftp-ckm-app-opt-07` | `app` | `0x3efd304` | `00` | `01` | `00, 01` | 0x5fe option 0x4a8 static support |
+| `ftp-ckm-app-opt-08` | `app` | `0x3efda9c` | `00` | `01` | `00, 01` | 0x5ff option 0x4a8 static support |
+| `ftp-ckm-app-opt-09` | `app` | `0x3efe234` | `00` | `01` | `00, 01` | 0x600 option 0x4a8 static support |
+| `ftp-ckm-app-opt-10` | `app` | `0x3efe9cc` | `00` | `01` | `00, 01` | 0x601 option 0x4a8 static support |
+| `ftp-ckm-app-opt-11` | `app` | `0x3eff164` | `00` | `01` | `00, 01` | 0x602 option 0x4a8 static support |
+| `ftp-ckm-app-opt-12` | `app` | `0x3eff8fc` | `00` | `01` | `00, 01` | 0x603 option 0x4a8 static support |
+| `ftp-ckm-app-opt-13` | `app` | `0x3f00094` | `00` | `01` | `00, 01` | 0x604 option 0x4a8 static support |
+| `ftp-ckm-app-opt-14` | `app` | `0x3f0082c` | `00` | `01` | `00, 01` | 0x605 option 0x4a8 static support |
+| `ftp-ckm-app-opt-15` | `app` | `0x3f00fc4` | `00` | `01` | `00, 01` | 0x606 option 0x4a8 static support |
+| `ftp-ckm-app-opt-16` | `app` | `0x3f0175c` | `00` | `01` | `00, 01` | 0x607 option 0x4a8 static support |
+| `ftp-ckm-app-opt-17` | `app` | `0x3f01ef4` | `00` | `01` | `00, 01` | 0x608 option 0x4a8 static support |
+| `ftp-ckm-app-opt-18` | `app` | `0x3f0268c` | `00` | `01` | `00, 01` | 0x609 option 0x4a8 static support |
+| `ftp-ckm-app-opt-19` | `app` | `0x3f02e24` | `00` | `01` | `00, 01` | 0x60a option 0x4a8 static support |
+| `ftp-ckm-app-opt-20` | `app` | `0x3f04c84` | `00` | `01` | `00, 01` | 0x60f option 0x4a8 static support |
+| `ftp-ckm-app-opt-21` | `app` | `0x3f0727c` | `00` | `01` | `00, 01` | 0x614 option 0x4a8 static support |
+| `ftp-ckm-app-opt-22` | `app` | `0x3f07a14` | `00` | `01` | `00, 01` | 0x615 option 0x4a8 static support |
+| `ftp-ckm-app-opt-23` | `app` | `0x3f081ac` | `00` | `01` | `00, 01` | 0x616 option 0x4a8 static support |
+| `ftp-ckm-app-opt-24` | `app` | `0x3f08944` | `00` | `01` | `00, 01` | 0x617 option 0x4a8 static support |
+| `ftp-ckm-app-opt-25` | `app` | `0x3f090dc` | `00` | `01` | `00, 01` | 0x618 option 0x4a8 static support |
+| `ftp-ckm-app-opt-26` | `app` | `0x3f09874` | `00` | `01` | `00, 01` | 0x619 option 0x4a8 static support |
+| `ftp-ckm-app-opt-27` | `app` | `0x3f0a00c` | `00` | `01` | `00, 01` | 0x61a option 0x4a8 static support |
+| `ftp-ckm-app-opt-28` | `app` | `0x3f0a7a4` | `00` | `01` | `00, 01` | 0x61b option 0x4a8 static support |
+| `ftp-ckm-app-opt-29` | `app` | `0x3f0af3c` | `00` | `01` | `00, 01` | 0x61c option 0x4a8 static support |
+| `ftp-ckm-app-opt-30` | `app` | `0x3f0b6d4` | `00` | `01` | `00, 01` | 0x61d option 0x4a8 static support |
+| `ftp-ckm-app-opt-31` | `app` | `0x3f0be6c` | `00` | `01` | `00, 01` | 0x61e option 0x4a8 static support |
+| `ftp-ckm-app-opt-32` | `app` | `0x3f0c604` | `00` | `01` | `00, 01` | 0x61f option 0x4a8 static support |
+| `ftp-ckm-app-opt-33` | `app` | `0x3f0cd9c` | `00` | `01` | `00, 01` | 0x620 option 0x4a8 static support |
+| `ftp-ckm-app-opt-34` | `app` | `0x3f0d534` | `00` | `01` | `00, 01` | 0x621 option 0x4a8 static support |
+| `ftp-ckm-app-opt-35` | `app` | `0x3f0dccc` | `00` | `01` | `00, 01` | 0x622 option 0x4a8 static support |
+| `ftp-ckm-app-opt-36` | `app` | `0x3f0e464` | `00` | `01` | `00, 01` | 0x623 option 0x4a8 static support |
+| `ftp-ckm-app-opt-37` | `app` | `0x3f0ebfc` | `00` | `01` | `00, 01` | 0x624 option 0x4a8 static support |
+| `ftp-ckm-app-opt-38` | `app` | `0x3f0f394` | `00` | `01` | `00, 01` | 0x625 option 0x4a8 static support |
+| `ftp-ckm-app-opt-39` | `app` | `0x3f0f55c` | `00` | `01` | `00, 01` | 0x626 option 0x4a8 static support |
+| `ftp-ckm-app-opt-40` | `app` | `0x3f0f564` | `00` | `01` | `00, 01` | 0x626 option 0x4c7 static support |
+| `ftp-ckm-app-opt-41` | `app` | `0x3f0f66c` | `00` | `01` | `00, 01` | 0x627 option 0x4a8 static support |
+| `ftp-ckm-app-opt-42` | `app` | `0x3f0f674` | `00` | `01` | `00, 01` | 0x627 option 0x4c7 static support |
+| `ftp-ckm-app-opt-43` | `app` | `0x3f0f77c` | `00` | `01` | `00, 01` | 0x628 option 0x4a8 static support |
+| `ftp-ckm-app-opt-44` | `app` | `0x3f0f784` | `00` | `01` | `00, 01` | 0x628 option 0x4c7 static support |
+| `ftp-ckm-app-opt-45` | `app` | `0x3f0f88c` | `00` | `01` | `00, 01` | 0x629 option 0x4a8 static support |
+| `ftp-ckm-app-opt-46` | `app` | `0x3f0f894` | `00` | `01` | `00, 01` | 0x629 option 0x4c7 static support |
+| `ftp-ckm-app-opt-47` | `app` | `0x3f0f99c` | `00` | `01` | `00, 01` | 0x62a option 0x4a8 static support |
+| `ftp-ckm-app-opt-48` | `app` | `0x3f0f9a4` | `00` | `01` | `00, 01` | 0x62a option 0x4c7 static support |
+| `ftp-ckm-app-opt-49` | `app` | `0x3f0faac` | `00` | `01` | `00, 01` | 0x62b option 0x4a8 static support |
+| `ftp-ckm-app-opt-50` | `app` | `0x3f0fab4` | `00` | `01` | `00, 01` | 0x62b option 0x4c7 static support |
+| `ftp-ckm-app-opt-51` | `app` | `0x3f0fbbc` | `00` | `01` | `00, 01` | 0x62c option 0x4a8 static support |
+| `ftp-ckm-app-opt-52` | `app` | `0x3f0fbc4` | `00` | `01` | `00, 01` | 0x62c option 0x4c7 static support |
+| `ftp-ckm-app-opt-53` | `app` | `0x3f0fccc` | `00` | `01` | `00, 01` | 0x62d option 0x4a8 static support |
+| `ftp-ckm-app-opt-54` | `app` | `0x3f0fcd4` | `00` | `01` | `00, 01` | 0x62d option 0x4c7 static support |
+| `ftp-ckm-app-opt-55` | `app` | `0x3f0fddc` | `00` | `01` | `00, 01` | 0x62e option 0x4a8 static support |
+| `ftp-ckm-app-opt-56` | `app` | `0x3f0fde4` | `00` | `01` | `00, 01` | 0x62e option 0x4c7 static support |
+| `ftp-ckm-app-opt-57` | `app` | `0x3f0feec` | `00` | `01` | `00, 01` | 0x62f option 0x4a8 static support |
+| `ftp-ckm-app-opt-58` | `app` | `0x3f0fef4` | `00` | `01` | `00, 01` | 0x62f option 0x4c7 static support |
+| `ftp-ckm-app-opt-59` | `app` | `0x3f0fffc` | `00` | `01` | `00, 01` | 0x630 option 0x4a8 static support |
+| `ftp-ckm-app-opt-60` | `app` | `0x3f10004` | `00` | `01` | `00, 01` | 0x630 option 0x4c7 static support |
+| `ftp-ckm-app-opt-61` | `app` | `0x3f1010c` | `00` | `01` | `00, 01` | 0x631 option 0x4a8 static support |
+| `ftp-ckm-app-opt-62` | `app` | `0x3f10114` | `00` | `01` | `00, 01` | 0x631 option 0x4c7 static support |
 | `edit-002` | `app` | `0x3f17524` | `00` | `01` | `00, 01` | FTP switch 0x5a5 static model support |
 | `edit-003` | `app` | `0x3f1752c` | `00` | `01` | `00, 01` | 0x5a6: setting_ftp_connect_method |
 | `edit-004` | `app` | `0x3f17534` | `00` | `01` | `00, 01` | 0x5a8: setting_set_server |
@@ -149,6 +222,21 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `edit-097` | `app` | `0x4c35a2a` | `00` | `01` | `00, 01` | FTP leaf menu 0x91b current-model permission |
 | `edit-098` | `app` | `0x4c35aca` | `00` | `01` | `00, 01` | FTP leaf menu 0x91c current-model permission |
 | `edit-099` | `app` | `0x4c45f6a` | `00` | `01` | `00, 01` | FTP child menu 0x22e current-model permission |
+| `ftp-ckm-wbi-opt-07` | `wbi` | `0x6cc8ac` | `00` | `01` | `00, 01` | 0x5fe option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-36` | `wbi` | `0x6d602c` | `00` | `01` | `00, 01` | 0x623 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-37` | `wbi` | `0x6d870c` | `00` | `01` | `00, 01` | 0x624 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-38` | `wbi` | `0x6dadec` | `00` | `01` | `00, 01` | 0x625 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-13` | `wbi` | `0x6dd1ec` | `00` | `01` | `00, 01` | 0x604 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-14` | `wbi` | `0x6df8cc` | `00` | `01` | `00, 01` | 0x605 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-32` | `wbi` | `0x6ec4ac` | `00` | `01` | `00, 01` | 0x61f option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-33` | `wbi` | `0x6eeb8c` | `00` | `01` | `00, 01` | 0x620 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-34` | `wbi` | `0x6f126c` | `00` | `01` | `00, 01` | 0x621 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-35` | `wbi` | `0x6f394c` | `00` | `01` | `00, 01` | 0x622 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-04` | `wbi` | `0x6fd40c` | `00` | `01` | `00, 01` | 0x5fb option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-16` | `wbi` | `0x73368c` | `00` | `01` | `00, 01` | 0x607 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-17` | `wbi` | `0x735d6c` | `00` | `01` | `00, 01` | 0x608 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-01` | `wbi` | `0x7483ec` | `00` | `01` | `00, 01` | 0x5f4 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-15` | `wbi` | `0x74bfac` | `00` | `01` | `00, 01` | 0x606 option 0x4a8 WBI runtime support |
 | `edit-103` | `wbi` | `0x2521728` | `00` | `01` | `00, 01` | FTP parent menu 0x226 current-model permission in snapshot |
 | `edit-104` | `wbi` | `0x2538492` | `00` | `01` | `00, 01` | FTP child menu 0x22d current-model permission in snapshot |
 | `edit-106` | `wbi` | `0x2548932` | `00` | `01` | `00, 01` | FTP child menu 0x227 current-model permission in snapshot |
@@ -218,6 +306,15 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `edit-176` | `wbi` | `0x25c0c2a` | `00` | `01` | `00, 01` | FTP leaf menu 0x91b current-model permission in snapshot |
 | `edit-177` | `wbi` | `0x25c0cca` | `00` | `01` | `00, 01` | FTP leaf menu 0x91c current-model permission in snapshot |
 | `edit-178` | `wbi` | `0x25e116a` | `00` | `01` | `00, 01` | FTP child menu 0x22e current-model permission in snapshot |
+| `ftp-ckm-wbi-opt-08` | `wbi` | `0x3cddf8c` | `00` | `01` | `00, 01` | 0x5ff option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-09` | `wbi` | `0x3ce066c` | `00` | `01` | `00, 01` | 0x600 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-11` | `wbi` | `0x3ce142c` | `00` | `01` | `00, 01` | 0x602 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-12` | `wbi` | `0x3ce3b0c` | `00` | `01` | `00, 01` | 0x603 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-23` | `wbi` | `0x3ceb6cc` | `00` | `01` | `00, 01` | 0x616 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-24` | `wbi` | `0x3ceddac` | `00` | `01` | `00, 01` | 0x617 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-25` | `wbi` | `0x3cf048c` | `00` | `01` | `00, 01` | 0x618 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-10` | `wbi` | `0x3d10d4c` | `00` | `01` | `00, 01` | 0x601 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-06` | `wbi` | `0x4c601cc` | `00` | `01` | `00, 01` | 0x5fd option 0x4a8 WBI runtime support |
 | `edit-181` | `wbi` | `0x7494f34` | `01000000` | `00000000` | `00000000, 01000000` | 0x5a6: remove one unsupported-model reference |
 | `edit-182` | `wbi` | `0x7494f38` | `01000000` | `00000000` | `00000000, 01000000` | 0x5a8: remove one unsupported-model reference |
 | `edit-183` | `wbi` | `0x7494f3c` | `01000000` | `00000000` | `00000000, 01000000` | 0x5aa: remove one unsupported-model reference |
@@ -292,6 +389,14 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `edit-259` | `wbi` | `0x852a854` | `01` | `00` | `00, 01` | 0x5b0: native flag at zero reference count |
 | `edit-260` | `wbi` | `0x852a855` | `01` | `00` | `00, 01` | 0x5b0: native flag at zero reference count |
 | `edit-261` | `wbi` | `0x852a856` | `01` | `00` | `00, 01` | 0x5b0: native flag at zero reference count |
+| `ftp-ckm-wbi-opt-03` | `wbi` | `0xe37dd2c` | `00` | `01` | `00, 01` | 0x5fa option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-29` | `wbi` | `0xe38f00c` | `00` | `01` | `00, 01` | 0x61c option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-30` | `wbi` | `0xe3916ec` | `00` | `01` | `00, 01` | 0x61d option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-31` | `wbi` | `0xe393dcc` | `00` | `01` | `00, 01` | 0x61e option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-26` | `wbi` | `0xe3beb6c` | `00` | `01` | `00, 01` | 0x619 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-27` | `wbi` | `0xe3c124c` | `00` | `01` | `00, 01` | 0x61a option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-28` | `wbi` | `0xe3c392c` | `00` | `01` | `00, 01` | 0x61b option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-05` | `wbi` | `0xe4a1aec` | `00` | `01` | `00, 01` | 0x5fc option 0x4a8 WBI runtime support |
 | `edit-264` | `wbi` | `0xe4a6e2c` | `00` | `01` | `00, 01` | FTP switch 0x5a5: runtime availability hash flag |
 | `edit-265` | `wbi` | `0xe4a6e4c` | `00` | `01` | `00, 01` | 0x5a6: runtime model availability |
 | `edit-266` | `wbi` | `0xe4a6e6c` | `00` | `01` | `00, 01` | 0x5a8: runtime model availability |
@@ -301,7 +406,37 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `edit-270` | `wbi` | `0xe4a6eec` | `00` | `01` | `00, 01` | 0x5ae: runtime model availability |
 | `edit-271` | `wbi` | `0xe4a6f0c` | `00` | `01` | `00, 01` | 0x5af: runtime model availability |
 | `edit-272` | `wbi` | `0xe4a6f2c` | `00` | `01` | `00, 01` | 0x5b0: runtime model availability |
+| `ftp-ckm-wbi-opt-02` | `wbi` | `0xe4d864c` | `00` | `01` | `00, 01` | 0x5f9 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-20` | `wbi` | `0xe4f06ac` | `00` | `01` | `00, 01` | 0x60f option 0x4a8 WBI runtime support |
 | `ftp-r2-playback-key-wbi` | `wbi` | `0xe4f6d2c` | `00` | `00` | `00, 01` | Upstream-tested Playback FTP custom-key fix (FT-101) |
+| `ftp-ckm-wbi-opt-18` | `wbi` | `0xe5b144c` | `00` | `01` | `00, 01` | 0x609 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-19` | `wbi` | `0xe5b3b2c` | `00` | `01` | `00, 01` | 0x60a option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-21` | `wbi` | `0xe5b990c` | `00` | `01` | `00, 01` | 0x614 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-22` | `wbi` | `0xe5bbfec` | `00` | `01` | `00, 01` | 0x615 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-40` | `wbi` | `0xe5c880c` | `00` | `01` | `00, 01` | 0x626 option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-39` | `wbi` | `0xe5c888c` | `00` | `01` | `00, 01` | 0x626 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-42` | `wbi` | `0xe5c8dec` | `00` | `01` | `00, 01` | 0x627 option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-41` | `wbi` | `0xe5c8e6c` | `00` | `01` | `00, 01` | 0x627 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-44` | `wbi` | `0xe5c93cc` | `00` | `01` | `00, 01` | 0x628 option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-43` | `wbi` | `0xe5c944c` | `00` | `01` | `00, 01` | 0x628 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-46` | `wbi` | `0xe5c99ac` | `00` | `01` | `00, 01` | 0x629 option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-45` | `wbi` | `0xe5c9a2c` | `00` | `01` | `00, 01` | 0x629 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-48` | `wbi` | `0xe5c9f8c` | `00` | `01` | `00, 01` | 0x62a option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-47` | `wbi` | `0xe5ca00c` | `00` | `01` | `00, 01` | 0x62a option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-50` | `wbi` | `0xe5ca56c` | `00` | `01` | `00, 01` | 0x62b option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-49` | `wbi` | `0xe5ca5ec` | `00` | `01` | `00, 01` | 0x62b option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-52` | `wbi` | `0xe5cab4c` | `00` | `01` | `00, 01` | 0x62c option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-51` | `wbi` | `0xe5cabcc` | `00` | `01` | `00, 01` | 0x62c option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-54` | `wbi` | `0xe5cb12c` | `00` | `01` | `00, 01` | 0x62d option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-53` | `wbi` | `0xe5cb1ac` | `00` | `01` | `00, 01` | 0x62d option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-56` | `wbi` | `0xe5cb70c` | `00` | `01` | `00, 01` | 0x62e option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-55` | `wbi` | `0xe5cb78c` | `00` | `01` | `00, 01` | 0x62e option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-58` | `wbi` | `0xe5cbcec` | `00` | `01` | `00, 01` | 0x62f option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-57` | `wbi` | `0xe5cbd6c` | `00` | `01` | `00, 01` | 0x62f option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-60` | `wbi` | `0xe5cc2cc` | `00` | `01` | `00, 01` | 0x630 option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-59` | `wbi` | `0xe5cc34c` | `00` | `01` | `00, 01` | 0x630 option 0x4a8 WBI runtime support |
+| `ftp-ckm-wbi-opt-62` | `wbi` | `0xe5cc8ac` | `00` | `01` | `00, 01` | 0x631 option 0x4c7 WBI runtime support |
+| `ftp-ckm-wbi-opt-61` | `wbi` | `0xe5cc92c` | `00` | `01` | `00, 01` | 0x631 option 0x4a8 WBI runtime support |
 
 ## 关机快门帘及静音联动解锁
 
@@ -451,6 +586,14 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `wbi-2495b3a` | `wbi` | `0x2495b3a` | `00` | `01` | `00, 01` | WBI-resident leaf 0x3a3 gate: 00 locked, 01 open |
 | `wbi-3e2839c` | `wbi` | `0x3e2839c` | `00` | `01` | `00, 01` | ACTIVE_PLUS runtime value-support flag |
 | `wbi-743f53c` | `wbi` | `0x743f53c` | `01` | `00` | `01, 00` | remove exactly one unsupported-value contribution; upper 3 counter bytes pinned |
+
+## 原生英文菜单
+
+当前集成与验收边界见 [验证记录](VALIDATION.md) 与 [变更记录](../CHANGELOG.md)。
+
+| 字段 ID | 视图 | 文件偏移 | 未解锁值 | 解锁值 | 已知值 | 修改用途 |
+|---|---|---|---|---|---|---|
+| `native-english-menu-predicate` | `app` | `0x23080f8` | `f4179f1a` | `34008052` | `f4179f1a, 34008052` | Enable only the native English choice predicate; no region or Backup writes |
 
 ## 来源文件校验索引
 

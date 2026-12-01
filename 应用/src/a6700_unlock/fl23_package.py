@@ -20,6 +20,7 @@ from .device_protocol import DeviceError,request,response
 from .diagnostic_records import PACKAGE_REQUEST_LIMIT
 from .operations import save_json,make_directory,record_warning
 from . import host_io
+from .host_diagnostics import observe_exception
 
 sha=lambda data:hashlib.sha256(data).hexdigest()
 
@@ -312,6 +313,101 @@ def service_files(backend,directory,*,trace=None):
             backend.cleanup_warning='FL23 执行结果未知，服务文件待独立恢复；请保留本机记录，不重复写入。'
 
 
+def _transaction_progress(callback, result):
+    def report(message):
+        try:
+            callback(message)
+        except KeyboardInterrupt:
+            if not result.get('write_attempted'):
+                raise
+            # Finish the bounded package transaction and independent readback.
+            # Interrupting between startup pause and commit strands a half install.
+            result['cancellation_deferred'] = True
+    return report
+
+
+def transaction_reply(raw, nonce, expected_count, recipe):
+    """Decode a nonce-bound optional digest trailer, never raw guard sectors."""
+    if len(raw) < 44:
+        return response(raw, nonce, expected_count)
+    flags = struct.unpack_from('<I', raw, 40)[0]
+    diagnostic = None
+    if flags & 2:
+        size = 44 + expected_count * 512
+        if len(raw) != size + 112:
+            raise DeviceError('FL23 失败诊断回包长度不匹配')
+        magic, phase, kind, index, expected, actual, actual_raw = struct.unpack_from('<4sIII32s32s32s', raw, size)
+        if magic != b'F67D' or phase not in (1,2) or kind not in (1,2,3):
+            raise DeviceError('FL23 失败诊断格式不匹配')
+        result = response(raw[:size], nonce, expected_count)
+        rows = recipe['guards'] if kind == 1 else recipe['entries']
+        global_index = len(recipe['entries']) + index if kind == 1 else index
+        if result['status'] != 1 or index >= len(rows) or result['failed_index'] != global_index:
+            raise DeviceError('FL23 失败诊断与固定适配范围不匹配')
+        row = rows[index]
+        if kind in (1,2) and expected.hex() != row['sha256' if kind == 1 else 'unmanaged_sha256']:
+            raise DeviceError('FL23 失败诊断期望摘要不匹配')
+        diagnostic = dict(phase='preflight' if phase == 1 else 'write-recheck',
+                          comparison='guard' if kind == 1 else 'target-content' if kind == 2 else 'preimage',
+                          expected_sha256=expected.hex(), actual_sha256=actual.hex(), actual_raw_sha256=actual_raw.hex(),
+                          hash_scope='normalized' if kind in (1,2) else 'raw',
+                          guard_index=index if kind == 1 else None, entry_index=index if kind != 1 else None,
+                          device=recipe['devices'][row['device']], device_offset=row['device_offset'])
+    else:
+        result = response(raw, nonce, expected_count)
+    if diagnostic is not None:
+        result['transaction_failure'] = diagnostic
+    return result
+
+
+def transaction_failure_context(recipe, result, writing=False):
+    diagnostic = result.get('transaction_failure')
+    if isinstance(diagnostic, dict):
+        return dict(diagnostic, request_type='writer' if writing else 'reader')
+    index = result.get('failed_index')
+    if type(index) is not int or index < 0:
+        return None
+    count = len(recipe['entries'])
+    guard = index >= count
+    rows = recipe['guards'] if guard else recipe['entries']
+    relative = index - count if guard else index
+    if relative >= len(rows):
+        return None
+    row = rows[relative]
+    return dict(phase='native-validation', comparison='guard' if guard else 'target-content',
+                request_type='writer' if writing else 'reader', guard_index=relative if guard else None,
+                entry_index=relative if not guard else None, device=recipe['devices'][row['device']],
+                device_offset=row['device_offset'],
+                expected_sha256=row['sha256' if guard else 'unmanaged_sha256'], actual_sha256=None)
+
+
+def _transaction_rejection(label, result, diagnostic=None):
+    # Raw sectors stay in the local request/reply journal, never in UI errors.
+    fields = {k: result[k] for k in ('status', 'failed_index', 'touched', 'rolled_back')
+              if type(result.get(k)) in (int, bool)}
+    if result.get('error') == 'preimage changed':
+        fields['error'] = 'preimage changed'
+    hint = ('当前前态与已验证版本不一致；请保留本次记录并上传诊断报告，'
+            '不要反复解锁／关闭或手动补写。' if result.get('error') == 'preimage changed'
+            else '请保留本次记录并上传诊断报告。')
+    detail = ''
+    if diagnostic:
+        name = ('守卫 ' + str(diagnostic['guard_index']) if diagnostic.get('guard_index') is not None
+                else '目标 ' + str(diagnostic.get('entry_index')))
+        phase = {'preflight':'写入前检查', 'write-recheck':'提交前再次校验',
+                 'native-validation':'原生校验（旧回包未细分阶段）'}[diagnostic['phase']]
+        detail = ('\n阶段：' + phase + '；' + name + '；请求：' + diagnostic['request_type']
+                  + '\n设备：' + diagnostic['device'] + '；偏移：' + str(diagnostic['device_offset'])
+                  + '\n期望摘要：' + diagnostic['expected_sha256']
+                  + '\n实际摘要：' + (diagnostic.get('actual_sha256') or '旧载荷未提供'))
+        if diagnostic.get('actual_raw_sha256') and diagnostic.get('actual_raw_sha256') != diagnostic.get('actual_sha256'):
+            detail += '\n实际原始摘要：' + diagnostic['actual_raw_sha256']
+    exc = DeviceError(label + '：' + str(fields) + detail + '。' + hint)
+    if diagnostic:
+        exc.transaction_failure = diagnostic
+    return exc
+
+
 class Session:
     def __init__(self,package,backend,invoke,directory):
         self.package,self.backend,self.invoke,self.directory=package,backend,invoke,Path(directory)
@@ -340,8 +436,8 @@ class Session:
     def blocks(self,before=None,after=None):
         nonce=uuid.uuid4().bytes;writing=before is not None;p=self.package.profile
         cfg=request(p,nonce,before,after)
-        result=self.exchange('writer' if writing else 'reader',cfg,lambda raw:response(raw,nonce,0 if writing else len(p.entries)))
-        if result['status']:raise DeviceError('FL23 固定事务拒绝：'+str(result))
+        result=self.exchange('writer' if writing else 'reader',cfg,lambda raw:transaction_reply(raw,nonce,0 if writing else len(p.entries),self.package.recipe))
+        if result['status']:raise _transaction_rejection('FL23 固定事务拒绝', result, transaction_failure_context(self.package.recipe,result,writing))
         return result['sectors']
     def menu_part_blocks(self,part,before=None,after=None):
         from .custom_sound_capability_package import menu_ui_request,menu_ui_response
@@ -351,7 +447,7 @@ class Session:
         label=part['name']+('-writer' if writing else '-reader')
         result=self.exchange_payload(label,binary,cfg,lambda raw:menu_ui_response(raw,nonce,part,writing=writing),
                                      operation='menu_write' if writing else 'menu_read', menu_part=part['name'])
-        if result['status']:raise DeviceError('自定义快门声菜单UI事务拒绝：'+str(result))
+        if result['status']:raise _transaction_rejection('自定义快门声菜单UI事务拒绝', result)
         return result['sectors']
     def inspect_menu_ui(self):
         assets=getattr(self.package,'menu_ui',None)
@@ -612,6 +708,7 @@ def perform(backend,action,directory,progress=lambda _:None,features=None,*,vali
     result=dict(action=action,status='error',device_access=True,write_attempted=False,verified=False,
         service_restore_verified=False,
         run_directory=str(run),feature='fl23',profile_sha256=package.profile.digest,full_backup=False)
+    progress = _transaction_progress(progress, result)
     try:
         with service_files(backend,run,trace=trace) as invoke:
             session=Session(package,backend,invoke,run)
@@ -684,7 +781,10 @@ def perform(backend,action,directory,progress=lambda _:None,features=None,*,vali
                 progress('FL2／FL3 写入及独立回读通过；冷启动后检查菜单和成像。')
         result['service_restore_verified']=True
     except BaseException as exc:
+        observe_exception(exc)
         result.update(status='uncertain' if result['write_attempted'] else 'error',error=str(exc) or type(exc).__name__)
+        if isinstance(getattr(exc, 'transaction_failure', None), dict):
+            result['transaction_failure'] = exc.transaction_failure
     result.update(transaction_phase=trace.phase, request_steps=list(trace.steps))
     save_json(run/'result.json',result)
     return result
@@ -716,6 +816,7 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
     result=dict(action=action,status='error',device_access=True,write_attempted=False,verified=False,
         service_restore_verified=False,
         run_directory=str(run),selected_features=list(selected),profile_sha256=package.profile.digest,full_backup=False)
+    progress = _transaction_progress(progress, result)
     def rows(row,detail):
         items=[row,dict(id='creative_look_names',name=FEATURES[1]['name'],state=detail['names_state'],available=True)]
         if has_custom:
@@ -936,7 +1037,10 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                     progress('所选功能写入及回读通过；冷启动后生效。')
         result['service_restore_verified']=True
     except BaseException as exc:
+        observe_exception(exc)
         result.update(status='uncertain' if result['write_attempted'] else 'error',error=str(exc) or type(exc).__name__)
+        if isinstance(getattr(exc, 'transaction_failure', None), dict):
+            result['transaction_failure'] = exc.transaction_failure
     result.update(transaction_phase=trace.phase, request_steps=list(trace.steps))
     save_json(run/'result.json',result)
     return result

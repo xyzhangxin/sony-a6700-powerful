@@ -76,7 +76,8 @@ QDialog { background:#f5f7f7; }
 
 # Presentation metadata mirrors the Mac feature title / explanation / icon map.
 FEATURES={
- 'ftp':('FTP 传输','解锁原生 FTP 菜单与传输设置','transfer'),
+ 'ftp':('FTP 传输','解锁原生 FTP 菜单与传输设置，支持自定义键发起 FTP 上传','transfer'),
+ 'native_english':('原生英文菜单','在相机语言菜单中增加 English，保留简体中文；关闭前先切回中文','layers'),
  'shutter':('关机快门帘','关机闭帘与静音模式联动','aperture'),
  'exposure':('灵活曝光','视频快门、光圈、ISO 独立控制','sliders'),
  'sound':('电子快门声音','解锁电子快门声音与音量选项','sound'),

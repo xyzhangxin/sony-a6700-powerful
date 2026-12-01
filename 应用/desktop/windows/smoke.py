@@ -2,7 +2,7 @@
 import json
 import sys
 import time
-from unittest.mock import PropertyMock, patch
+from unittest.mock import PropertyMock, patch, ANY, Mock
 from PySide6.QtCore import QTimer, Qt, QEvent
 from PySide6.QtGui import QKeyEvent
 from dialogs import OperationConfirmation
@@ -33,7 +33,21 @@ def run(window, report):
                 assert isinstance(dialog,OperationConfirmation)
                 assert dialog.cancel_button.isDefault()
                 assert dialog.execute_button.isEnabled()
+                from PySide6.QtWidgets import QScrollArea
+                dialog.resize(580,600)
                 for _ in range(5):app.processEvents()
+                details=dialog.findChild(QScrollArea,'confirmationDetails')
+                assert details is not None
+                position=dialog.execute_button.mapTo(dialog,dialog.execute_button.rect().bottomRight())
+                assert position.y()<dialog.height(), 'Confirmation button outside dialog'
+                details.verticalScrollBar().setValue(details.verticalScrollBar().maximum())
+                app.processEvents()
+                assert dialog.execute_button.mapTo(dialog,dialog.execute_button.rect().bottomRight())==position
+                from PySide6.QtWidgets import QLabel
+                warning=dialog.findChild(QLabel,'confirmationDataLoss')
+                if warning is not None:
+                    assert warning.isVisible() and warning.mapTo(dialog,warning.rect().bottomRight()).y()<position.y()
+                details.verticalScrollBar().setValue(0)
                 if report is not None:
                     dialog.grab().save(str(report.with_name('Windows-confirm-'+action+'.png')))
                 if enter:
@@ -84,7 +98,7 @@ def run(window, report):
             assert connect.isEnabled()
             with patch.object(window.client, 'send', wraps=window.client.send) as sent:
                 connect.click()
-                sent.assert_called_once_with('prepare_and_inspect', acknowledged=True, prepared=True)
+                sent.assert_called_once_with('prepare_and_inspect', acknowledged=True, prepared=True, request_id=ANY)
             if 'animated-spinner-elapsed-and-live-details' not in checks:
                 until(lambda: window.state.get('busy'))
                 assert isinstance(window.spinner,ActivityIndicator)
@@ -105,9 +119,9 @@ def run(window, report):
         assert not any('免责声明与开源许可' in item.text() for item in window.scroll.widget().findChildren(QLabel))
         checks.append('merged-preparation-first-screen')
         prepare()
-        assert sum(row.get('available',True) for row in window.state['features'])==7
-        assert {row['id'] for row in window.state['features'] if row.get('available',True)}=={'ftp','shutter','exposure','sound','fl23','creative_look_names','custom_shutter_sound'}
-        checks.append('preparation-and-inspect-seven-available')
+        assert sum(row.get('available',True) for row in window.state['features'])==8
+        assert {row['id'] for row in window.state['features'] if row.get('available',True)}=={'ftp','shutter','exposure','sound','native_english','fl23','creative_look_names','custom_shutter_sound'}
+        checks.append('preparation-and-inspect-eight-available')
         capture('features')
         left=window.scroll.widget().findChild(QWidget,'featureList')
         right=window.scroll.widget().findChild(QWidget,'actionPanel')
@@ -187,7 +201,7 @@ def run(window, report):
             window.state=legacy_state
             QTimer.singleShot(100, lambda: app.activeModalWidget().accept())
             update.click()
-            send.assert_called_once_with('update_fl23',reinstall_confirmation=migration['confirmation'])
+            send.assert_called_once_with('update_fl23',reinstall_confirmation=migration['confirmation'],request_id=ANY)
         assert window.inflight=='update_fl23'
         window.inflight=None;window.operation_started=False;window.state=saved;window.scroll.setEnabled(True);window.render()
         ftp_row = next(row for row in rows if row['id'] == 'ftp')
@@ -197,7 +211,7 @@ def run(window, report):
         ftp_update = window.scroll.widget().findChild(QPushButton, 'ftpUpdateButton')
         assert ftp_update is not None and ftp_update.isEnabled()
         with patch.object(window.client, 'send') as send:
-            ftp_update.click(); send.assert_called_once_with('update_ftp')
+            ftp_update.click(); send.assert_called_once_with('update_ftp',request_id=ANY)
         assert window.inflight == 'update_ftp'
         window.inflight = None; window.operation_started = False
         window.state = saved; window.scroll.setEnabled(True); window.render()
@@ -226,7 +240,7 @@ def run(window, report):
             assert not result['device_access'] and not result['write_attempted']
             assert not window.state['compatible'] and not window.state['ready']
             assert [s['id'] for s in result['aftercare']['steps']]==['off','usb-out','battery-out','wait','battery-in','on']
-            assert len(result['aftercare']['features'])==7
+            assert len(result['aftercare']['features'])==8
             notices=window.scroll.widget().findChildren(QLabel,'fl23StartupNotice')
             assert bool(notices)==(action=='unlock')
             if action=='unlock':
@@ -434,8 +448,11 @@ def run(window, report):
         assert buttons['重新准备并检查'].isEnabled()
         checks.append('incompatible-inspect-blocks-both-writers')
         # Terminate only this synthetic child, while no operation is in flight.
+        window.audio_import_flow_active = True  # Synthetic pending import, no camera write.
+        window.audio_import_request = 'synthetic-lost-import'
         window.client.process.kill()
         until(lambda: not window.state and not window.client.alive())
+        assert not window.camera_operation_active() and window.audio_import_request is None
         checks.append('simulation-service-interruption')
         window.start(); until(lambda: window.state.get('checked'))
         assert window.state['phase']=='notice' and not window.state['device_access']
@@ -506,6 +523,47 @@ def run(window, report):
             assert any('synthetic-receipt' in label.text() for label in window.feedback_toast.findChildren(QLabel))
             until(lambda: window.feedback_toast is None, timeout=7)
         checks.append('failure-feedback-retry-then-dismiss-and-toast-no-network')
+        # Disconnect has no intermediate busy=True event. Only its own reply
+        # releases the local reservation; an old idle state/update cannot do so.
+        saved = window.state
+        generation = window.client.generation
+        with patch.object(window.client, 'send') as send, patch.object(QMessageBox, 'information') as notice:
+            for cleanup in ('msc-observed', 'unconfirmed'):
+                window.command('disconnect_camera')
+                request = window.operation_request
+                assert request and window.camera_operation_active()
+                window.on_event(generation, dict(type='state', state=dict(saved, busy=False), request_id='stale'))
+                window.on_event(generation, dict(type='update-result', result={'status':'unchanged'}, request_id='background'))
+                assert window.camera_operation_active()
+                event = Mock()
+                window.closeEvent(event)
+                event.ignore.assert_called_once()
+                window.on_event(generation, dict(type='state', request_id=request, state=dict(
+                    saved, busy=False, connected=False, compatible=False,
+                    camera_disconnect={'cleanup_status':cleanup})))
+                assert not window.camera_operation_active() and window.operation_request is None
+                notice.reset_mock()
+                window.closeEvent(Mock())
+                notice.assert_not_called()
+                assert send.call_args.args[0] == 'shutdown'
+                window.closing = False
+            window.state = saved
+        checks.append('disconnect-terminal-reply-clears-reservation-without-busy-event')
+        with patch.object(window.client, 'send'), patch.object(QMessageBox, 'information'):
+            window.audio_import_flow_active = True
+            window.send_audio_import('plan_audio_import', slot=1)
+            request = window.audio_import_request
+            window.on_event(generation, dict(type='error', request_id='unrelated', message='synthetic'))
+            assert window.audio_import_flow_active
+            window.on_event(generation, dict(type='error', request_id=request, message='synthetic import rejected'))
+            assert not window.camera_operation_active()
+            assert window.audio_error_text == 'synthetic import rejected'
+        checks.append('audio-request-rejection-clears-only-matching-flow')
+        with patch.object(window.client, 'send', side_effect=BrokenPipeError('synthetic')):
+            window.audio_import_flow_active = True
+            window.send_audio_import('execute_audio_import', plan_digest='synthetic')
+            assert not window.camera_operation_active() and window.audio_import_request is None
+        checks.append('audio-transport-failure-clears-local-flow-with-uncertain-result')
         value=dict(ok=True, checks=checks, device_access=False, write_attempted=False)
     except Exception as exc:
         value=dict(ok=False,checks=checks,error=str(exc),device_access=False)

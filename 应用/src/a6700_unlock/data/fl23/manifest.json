@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "feature": "fl23",
-  "profile_sha256": "cac58c8c8ddbd59e0c11dab358e9ae9652efdb121d1cdff5292580d91206dc94",
+  "profile_sha256": "ed7aa2704e589e30259d9f248b1567dede07553a8900af27428b11232e3ad1c2",
   "carrier_sha256": "0154c9a1fc2e30e40e82f4a0e0559286416b144025f2429e07ade4c0f4c91ca5",
   "carrier_bytes": 939760,
   "deployment": "file-carrier",
@@ -9,24 +9,24 @@
   "hardware_validation": "pending",
   "payloads": {
     "reader": {
-      "bytes": 174608,
-      "sha256": "34e73dc5ce9661ea632ac706df92fd031e45066600db19b8347524faaf804ade"
+      "bytes": 174680,
+      "sha256": "fa5d4a5f985f8ceb222648da06b15987daa6c31e3968dd71df9e8c3572d6d153"
     },
     "writer": {
-      "bytes": 174800,
-      "sha256": "abc7d6ebd31e1235c76825aac5d0dd97f7be328de9a2802325b05060ef07c4d1"
+      "bytes": 178976,
+      "sha256": "f5f78d860878f67d63860f3df812510b9a206cfa11ae5deb7a996ffbde89ad58"
     },
     "files": {
       "bytes": 12096,
-      "sha256": "c8b6d108955aa1aad97f3126a7eee2900e9cbd779510915629e5f0fef4c321d0"
+      "sha256": "79d345c85e8efdabe4465752a897bc875e9b310d266c546b623b29273d3bd4e7"
     }
   },
   "source_sha256": {
-    "transaction.c": "44565da1ac34b8751d4e2edf59765e0cd72748650aba24cdcd26803e0e4c36ec",
-    "profile.h": "ca4bfe470f48573be1824b89e8a03e4da42cc9dc21b68db2c3a6d284aa64a42e",
+    "transaction.c": "b4bad0fa406cd2d637edf490d449fff232a9bc98c043a03653d446f54bb23c79",
+    "profile.h": "8ae53b9d21bef1a8da08b40fcb2cb383aad7de14fa4d37ca7760beb30393ec64",
     "sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
     "fl23_files.c": "4b776971cec029dcd2f6112787777a58734714773c0dee5b1512a641f6beab2e",
-    "file-profile.h": "5fd9498861d0d270c7f5bc098b150e07f7d07012bd41926236a73fb0499bd118"
+    "file-profile.h": "bd4579d7707dd2f8c8696755c0e2f46cfea786990a04f7571766cd5a421149e5"
   },
   "upstream_source_sha256": {
     "native/transaction.c": "53cd3393c07dfdb7a219cf73906862ac389df9d853a90d762deec777c0e37e82",

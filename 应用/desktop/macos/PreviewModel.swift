@@ -1124,8 +1124,8 @@ final class PreviewModel: ObservableObject {
         guard manualAppUpdate else { return }
         switch status {
         case "up-to-date": appUpdateMessage = "当前已是最新应用版本。"
-        case "offline": appUpdateMessage = "无法连接 GitHub，请检查网络后重试。"
-        case "rate-limited": appUpdateMessage = "GitHub 暂时限制了查询，请稍后重试。"
+        case "offline": appUpdateMessage = "暂时无法连接更新服务，请检查网络，或前往官网下载安装。"
+        case "rate-limited": appUpdateMessage = "更新服务暂时繁忙，已暂停频繁查询。请稍后重试，或前往官网下载安装。"
         case "checking": appUpdateMessage = "正在检查应用更新，请稍候。"
         default: appUpdateMessage = "暂时无法检查应用更新，请稍后重试。"
         }

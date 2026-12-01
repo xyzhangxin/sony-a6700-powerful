@@ -9,6 +9,11 @@ from .usb import INZONE_BUDS_PIDS
 
 _active = ContextVar('powerful6700_host_diagnostics', default=None)
 _HOST_SITES = {
+    'a6700_unlock.fl23_package': {'perform', 'perform_options', 'inspect', 'require_stock_values'},
+    'a6700_unlock.close_preparation': {'prepare_close', '_observe', 'recheck_preparation'},
+    'a6700_unlock.close_state': {'read_close_state', 'parse_observer', 'setting_snapshot', 'ftp_snapshot'},
+    'a6700_unlock.close_setting': {'reset_close_setting', 'guard_pending_settings', 'verify_pending_settings'},
+    'a6700_unlock.host_io': {'open_lock', 'exclusive_lock'},
     'a6700_unlock.windows_driver': {'devices', 'driver_state', 'prepare', 'start', '_runas', '_current_msc'},
     'a6700_unlock.usb.backend': {'capture_macos', '_bundled_capture', '_connect', 'capture', 'prepare_access'},
     'a6700_unlock.usb.legacy': {'choose_initial_device', 'iter_usb_devices', 'get_libusb_backend', 'candidates',
@@ -37,6 +42,19 @@ def _sample(key, values):
     row = dict(elapsed_ms=elapsed, **values)
     entry = evidence.setdefault(key, dict(first=row, samples=0))
     entry.update(last=row, samples=min(65535, entry['samples'] + 1))
+
+
+def record_setting_transaction(value):
+    from .setting_diagnostics import safe_setting_transaction
+    active = _active.get()
+    clean = safe_setting_transaction(value)
+    if active is None or clean is None:
+        return
+    rows = active[0].setdefault('setting_transactions', [])
+    if clean.get('record_ref'):
+        rows[:] = [row for row in rows if row.get('record_ref') != clean['record_ref']]
+    rows.append(clean)
+    del rows[:-8]
 
 
 def observe_usb_ids(pids, *, libusb=False):
@@ -76,7 +94,7 @@ def observe_exception(exc):
     while exc is not None and id(exc) not in seen and len(chain) < 5:
         seen.add(id(exc))
         name = type(exc).__name__
-        known = {'DeviceError', 'DeviceBusyError', 'ProbeError', 'USBError', 'USBTimeoutError',
+        known = {'DeviceError', 'DeviceBusyError', 'CloseStateError', 'ProbeError', 'USBError', 'USBTimeoutError',
                  'NoBackendError', 'PermissionError', 'TimeoutError', 'TimeoutExpired',
                  'FileNotFoundError', 'ConnectionRefusedError', 'BrokenPipeError', 'OSError',
                  'ValueError', 'RuntimeError', 'NotImplementedError', '_CaptureTransportError'}
@@ -110,6 +128,30 @@ def host_events(evidence, phase, elapsed):
     """Compact facts for maintainers when only the primary JSON arrives."""
     def event(step, status, event_phase=phase, at=elapsed):
         return dict(step_id=step, phase=event_phase, status=status, source='core', elapsed_ms=at)
+
+    from .setting_diagnostics import safe_setting_transaction
+    for raw in evidence.get('setting_transactions', [])[-8:]:
+        row = safe_setting_transaction(raw)
+        if row is None:
+            continue
+        yield event('setting_transaction_' + row['phase'], 'observed', 'prepare_settings')
+        for name, state in row.get('records', {}).items():
+            if state != 'present':
+                yield event('setting_record_' + name + '_' + state, 'unknown', 'prepare_settings')
+        for name in ('service_restore_verified', 'request_bound', 'native_reply_valid', 'proof_bound'):
+            if name in row:
+                yield event('setting_' + name + ('_yes' if row[name] else '_no'),
+                            'passed' if row[name] else 'failed', 'prepare_settings')
+        if 'native_status' in row:
+            yield event('setting_native_status_' + str(row['native_status']), 'observed', 'prepare_settings')
+        if 'native_reply_reason' in row:
+            yield event('setting_reply_' + row['native_reply_reason'], 'observed', 'prepare_settings')
+        for step in row.get('transport_steps', ()):
+            if 'operation' in step:
+                label = 'setting_' + step['operation']
+                label += '_' + step.get('transport_stage', 'request')
+                label += '_' + step.get('reply', 'not_observed')
+                yield event(label, 'passed' if step.get('reply') == 'accepted' else 'unknown', 'prepare_settings')
 
     for source in ('os_inventory', 'libusb_inventory'):
         if source in evidence:

@@ -88,6 +88,48 @@ def compatibility_checks(plan):
     return [category for category in COMPATIBILITY_DETAILS if category in categories]
 
 
+def safe_close_preparation(value):
+    """Fixed setting enums only: never copy reason text, paths or FTP secrets."""
+    from .close_preparation import RULES
+    if not isinstance(value, dict):
+        return None
+    statuses = {'checking', 'required', 'planned', 'ready', 'uncertain', 'cancelled', 'restart-required'}
+    if value.get('status') not in statuses:
+        return None
+    result = {'status': value['status']}
+    for key in ('ready', 'settings_write_attempted', 'settings_verified', 'restart_required'):
+        if type(value.get(key)) is bool:
+            result[key] = value[key]
+    for key in ('planned', 'completed'):
+        result[key] = [f for f in value.get(key, ())[:len(RULES)] if isinstance(f, str) and f in RULES]
+    checks = []
+    reasons = {'observer_unavailable', 'unknown_value', 'camera_not_idle', 'unverified',
+               'recall_active', 'saved_mismatch', 'ftp_release_unknown', 'automatic_reset_unavailable',
+               'ftp_keys_bound','ftp_keys_unknown'}
+    for row in value.get('checks', ())[:len(RULES)]:
+        if not isinstance(row, dict) or row.get('id') not in RULES or row.get('status') not in {'unknown', 'blocked', 'safe', 'needs-reset'}:
+            continue
+        rule = RULES[row['id']]
+        item = {'id': row['id'], 'status': row['status']}
+        for key in ('current', 'saved', 'target'):
+            if row.get(key) in rule.safe + rule.active:
+                item[key] = row[key]
+        if type(row.get('automatic')) is bool:
+            item['automatic'] = row['automatic']
+        if row.get('reason_code') in reasons:
+            item['reason_code'] = row['reason_code']
+        checks.append(item)
+    result['checks'] = checks
+    observation = value.get('observation')
+    if isinstance(observation, dict) and observation.get('reason') in {'reply_length', 'reply_identity', 'native_rejected',
+                                                                    'saved_read_invalid','model_saved_mismatch','choice_changed'}:
+        result['observation'] = {'reason': observation['reason']}
+        code = observation.get('native_status')
+        if observation['reason'] == 'native_rejected' and type(code) is int and 0 <= code <= 0xffffffff:
+            result['observation']['native_status'] = code
+    return result
+
+
 class FailureTrace:
     """Record fixed stage IDs only; progress text never enters a report."""
     def __init__(self):
@@ -136,6 +178,18 @@ class FailureTrace:
                 result['stage_id'] = self.events[-1]['phase']
             elapsed = min(86400000, max(0, int((time.monotonic() - self.started) * 1000)))
             summary = snapshot['result']
+            preparation = safe_close_preparation((outcome or {}).get('close_preparation'))
+            if preparation and preparation.get('ready') is False:
+                result['stage_id'] = 'prepare_settings'
+                for row in preparation['checks']:
+                    if row.get('reason_code'):
+                        result['events'].append(dict(step_id='close_' + row['reason_code'], feature_id=row['id'],
+                            phase='prepare_settings', status='failed', source='core', elapsed_ms=elapsed))
+                observation = preparation.get('observation') or {}
+                if observation:
+                    result['events'].append(dict(step_id='close_observer_' + observation['reason'] +
+                        ('_' + str(observation['native_status']) if 'native_status' in observation else ''),
+                        phase='prepare_settings', status='failed', source='core', elapsed_ms=elapsed))
             flags = (('write_attempted', 'execute'), ('settings_write_attempted', 'prepare_settings'),
                      ('verified', 'verify'), ('rolled_back', 'verify'))
             for field, phase in flags:
@@ -211,6 +265,12 @@ class FailureTrace:
                                                      source='core', elapsed_ms=elapsed))
                     break
             if host_evidence:
+                from .setting_diagnostics import safe_setting_transaction
+                host_evidence = dict(host_evidence)
+                if 'setting_transactions' in host_evidence:
+                    raw_rows = host_evidence['setting_transactions']
+                    host_evidence['setting_transactions'] = [clean for row in (raw_rows[-8:] if isinstance(raw_rows, list) else [])
+                                                            if (clean := safe_setting_transaction(row)) is not None]
                 result['host_connection'] = dict(host_evidence, runtime=host_runtime())
                 result['events'].extend(host_events(host_evidence, result['stage_id'], elapsed))
                 if result['error_code'] == 'unknown':
@@ -297,10 +357,12 @@ def valid_check_index(value):
 def package_subtransactions(outcome):
     """Take only the current result and its known, directly linked stages."""
     stages = [(name, outcome.get(name)) for name in
-              ('package_unlock_preflight', 'package_close_preflight', 'fl23_inspection')]
+              ('package_unlock_preflight', 'package_close_preflight', 'fl23_inspection', 'ordinary_close_preflight')]
     for component in outcome.get('components', ())[:8]:
         if component.get('name') in ('ordinary', 'fl23'):
             stages.append((component['name'], component.get('result')))
+        elif component.get('action') in ('close', 'unlock'):
+            stages.append(('reinstall_' + component['action'], component.get('result')))
     if 'transaction_phase' in outcome:
         stages.append(('fl23', outcome))
     return [(name, child) for name, child in stages if isinstance(child, dict)]
@@ -351,6 +413,10 @@ def subtransaction_files(outcome):
         checks = compatibility_checks(plan)
         if checks:
             result['compatibility_checks'] = checks
+        from .diagnostic_records import safe_fl23_transaction_failure
+        failure = safe_fl23_transaction_failure(child.get('transaction_failure'))
+        if failure is not None:
+            result['fl23_transaction_failure'] = failure
         result['observed_features'] = feature_rows(plan.get('features'))
         result['final_features'] = feature_rows(child.get('final_features'))
         files[prefix + '/result.json'] = result
@@ -384,6 +450,9 @@ def failure_details(report, outcome, snapshot, known_edits=()):
         result['host_connection'] = report['host_connection']
     if report.get('camera_status_code'):
         result['camera_status_code'] = report['camera_status_code']
+    preparation = safe_close_preparation(outcome.get('close_preparation'))
+    if preparation is not None:
+        result['close_preparation'] = preparation
     for key in ('write_attempted', 'settings_write_attempted', 'verified', 'rolled_back'):
         value = outcome.get(key, (snapshot.get('result') or {}).get(key))
         if type(value) is bool:
@@ -409,6 +478,14 @@ def failure_details(report, outcome, snapshot, known_edits=()):
     runtime_summary = custom_sound_runtime_summary(runtime_source)
     if runtime_summary is not None:
         result['custom_sound_runtime'] = runtime_summary
+
+    from .diagnostic_records import safe_fl23_transaction_failure
+    candidate = outcome.get('transaction_failure')
+    if candidate is None and isinstance(fl23_inspection, dict):
+        candidate = fl23_inspection.get('transaction_failure')
+    failure = safe_fl23_transaction_failure(candidate)
+    if failure is not None:
+        result['fl23_transaction_failure'] = failure
 
     files = {'result.json': result}
     plan = outcome.get('plan')

@@ -9,6 +9,7 @@ import time
 from .close_state import SETTINGS,read_close_state
 from .device_protocol import DeviceError
 from .desktop.aftercare import FL23_STARTUP_NOTICE
+from .setting_diagnostics import observe_setting_transaction
 
 TARGETS={'ftp':'off','sound':'on','shutter':'off','exposure':'pasm'}
 ORDER=('ftp','sound','shutter','exposure')
@@ -126,6 +127,7 @@ def guard_pending_settings(directory,*,observe_returned=False,allow_restart=Fals
                 result=json.loads((run/'result.json').read_text(encoding='utf-8'))
                 if proof==_proof(run,proof['state']) and _restart_ready(result['feature'],proof['state']):continue
             except (OSError,ValueError,KeyError):pass
+        observe_setting_transaction(run, 'pending_guard')
         raise DeviceError('上次机身设置复位尚未独立确认，请保留记录并先核对：'+str(run))
 
 
@@ -133,20 +135,23 @@ def verify_pending_settings(backend,directory):
     """Observe only proven-returned calls; never resend a setting operation."""
     from .operations import save_json
     for run in pending_settings(directory):
+        observe_setting_transaction(run, 'reobserve')
         if not _returned_setting(run):raise DeviceError('上次原生调用是否退出未知，不能重新访问相机')
         old=json.loads((run/'result.json').read_text(encoding='utf-8'));feature=old['feature']
         state=read_close_state(backend,ORDER,secrets.token_hex(16))
         if not state['camera_idle'] or not _ready(feature,state['features'][feature]):
             if _restart_ready(feature,state):
                 if not (run/'restart.json').exists():save_json(run/'restart.json',_proof(run,state))
+                observe_setting_transaction(run, 'restart_required')
                 raise SettingRestartRequired(RESTART_MESSAGE)
             raise DeviceError('原生调用已经返回，但设置或资源释放仍未完成；未重复发送设置')
         save_json(run/'verification.json',_proof(run,state))
+        observe_setting_transaction(run, 'verified')
 
 
 def reset_close_setting(backend,feature,target):
     from .operations import default_state_dir,make_directory,save_json
-    from .fl23_package import service_files,save_bytes
+    from .fl23_package import service_files,save_bytes,PackageTrace
     if TARGETS.get(feature)!=target:raise DeviceError('自动复位目标不受支持')
     binary,manifest=setting_assets()
     before=read_close_state(backend,ORDER,secrets.token_hex(16))
@@ -158,14 +163,23 @@ def reset_close_setting(backend,feature,target):
     run=default_state_dir()/'runs'/('close-setting-'+secrets.token_hex(12));make_directory(run)
     result=dict(action='reset-close-setting',feature=feature,target=target,status='NOT_SENT',
                 write_attempted=False,settings_write_attempted=False,verified=False,service_restore_verified=False)
+    trace = PackageTrace()
     try:
-        with service_files(backend,run) as invoke:
+        with service_files(backend,run,trace=trace) as invoke:
             save_json(run/'intent.json',dict(feature=feature,target=target,before=before,
                 payload_sha256=manifest['payload_sha256'],request_sha256=hashlib.sha256(cfg).hexdigest()))
             save_bytes(run/'request.bin',cfg)
             result.update(status='SETTING_RESET_UNCONFIRMED',settings_write_attempted=True)
-            raw=invoke(binary,cfg);save_bytes(run/'reply.bin',raw)
-            parse_setting_reply(raw,cfg)
+            step = trace.start('reset_setting')
+            step['request'] = 'attempted'
+            raw=invoke(binary,cfg);step['reply'] = 'received'
+            save_bytes(run/'reply.bin',raw)
+            try:
+                parse_setting_reply(raw,cfg)
+            except Exception:
+                step['reply'] = 'invalid'
+                raise
+            step['reply'] = 'accepted'
         result['service_restore_verified']=True
         # Only observations repeat. The setting command is sent exactly once.
         deadline=time.monotonic()+15
@@ -192,6 +206,15 @@ def reset_close_setting(backend,feature,target):
         result['error']=str(exc) if isinstance(exc,DeviceError) else type(exc).__name__
         raise
     finally:
-        save_json(run/'result.json',result)
+        result['transport_steps'] = list(trace.steps)
+        # The context manager can restore files while propagating a rejected
+        # native receipt. Preserve that fact without accepting the receipt.
+        if any(step.get('operation') == 'restore_service' and step.get('reply') == 'accepted'
+               for step in trace.steps):
+            result['service_restore_verified'] = True
+        try:
+            save_json(run/'result.json',result)
+        finally:
+            observe_setting_transaction(run, 'reset')
         if result['status']=='SETTING_RESET_RESTART_REQUIRED':
             save_json(run/'restart.json',_proof(run,result['last_observed']))

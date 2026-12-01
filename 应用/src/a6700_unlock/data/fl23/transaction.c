@@ -28,7 +28,7 @@ static long call4(long n, long a, long b, long c, long d) {
     return x0;
 }
 static unsigned char input[HEADER + ENTRY_COUNT * 1024u];
-static unsigned char output[REPLY + ENTRY_COUNT * 512u];
+static unsigned char output[REPLY + ENTRY_COUNT * 512u + 112u]; static unsigned char failure_detail[112];
 static unsigned char touched[ENTRY_COUNT];
 static const char result_path[]="/tmp/jiritsu/tmmc.jit";
 static const char *const devices[]={"/dev/nflasha15","/dev/nflasha5","/dev/nflasha8"};
@@ -77,9 +77,11 @@ static void finish(unsigned status,unsigned count,unsigned failed,unsigned writt
     put32(4,1);
     for(unsigned i=0;i<16;i++) output[8+i]=input[8+i];
     put32(24,status);put32(28,count);put32(32,failed);put32(36,written);put32(40,flags);
+    unsigned detail_bytes=status&&failure_detail[0]?112u:0u;
+    if(detail_bytes){put32(40,flags|2u);for(unsigned i=0;i<112;i++)output[REPLY+count*512u+i]=failure_detail[i];}
     long fd=call4(SYS_OPENAT,AT_FDCWD,(long)result_path,0x241,0600);
     if(fd>=0) {
-        if(io(SYS_WRITE,fd,output,REPLY+count*512u,0)) sync_fd(fd);
+        if(io(SYS_WRITE,fd,output,REPLY+count*512u+detail_bytes,0)) sync_fd(fd);
         call4(SYS_CLOSE,fd,0,0,0);
     }
 }
@@ -88,6 +90,24 @@ typedef unsigned char u8;
 typedef unsigned int u32;
 typedef unsigned long long u64;
 #include "sha256.h"
+static void failure_digest(unsigned phase,unsigned kind,unsigned index,const unsigned char *buf,
+                           const unsigned char *mask,const unsigned char *expected,int expected_is_hash){
+ unsigned char value[512],digest[32];
+ failure_detail[0]='F';failure_detail[1]='6';failure_detail[2]='7';failure_detail[3]='D';
+ for(unsigned i=0;i<4;i++){
+  failure_detail[4+i]=(unsigned char)(phase>>(i*8));
+  failure_detail[8+i]=(unsigned char)(kind>>(i*8));
+  failure_detail[12+i]=(unsigned char)(index>>(i*8));
+ }
+ for(unsigned i=0;i<512;i++)value[i]=mask&&(mask[i/8]&(1u<<(i%8)))?0:buf[i];
+ SHA256 h;sha_init(&h);sha_add(&h,value,512);sha_end(&h,digest);
+ for(unsigned i=0;i<32;i++)failure_detail[48+i]=digest[i];
+ sha_init(&h);sha_add(&h,buf,512);sha_end(&h,digest);
+ for(unsigned i=0;i<32;i++)failure_detail[80+i]=digest[i];
+ if(expected_is_hash)for(unsigned i=0;i<32;i++)failure_detail[16+i]=expected[i];
+ else{sha_init(&h);sha_add(&h,expected,512);sha_end(&h,digest);
+  for(unsigned i=0;i<32;i++)failure_detail[16+i]=digest[i];}
+}
 static int guard_hash(unsigned char *buf,const unsigned char *mask,const unsigned char *expected){
  unsigned char local[512],digest[32];
  for(unsigned i=0;i<512;i++)local[i]=mask[i/8]&(1u<<(i%8))?0:buf[i];
@@ -117,19 +137,19 @@ __attribute__((constructor)) static void run(void) {
     for(unsigned i=0;i<sizeof(EXTRA_GUARDS)/sizeof(EXTRA_GUARDS[0]);i++){
         const struct Guard *g=&EXTRA_GUARDS[i];
         if(!io(SYS_PREAD64,fds[g->device],buf,512,g->offset)){status=4;failed=ENTRY_COUNT+i;goto done;}
-        if(!guard_hash(buf,g->ignore,g->digest)){status=1;failed=ENTRY_COUNT+i;goto done;}
+        if(!guard_hash(buf,g->ignore,g->digest)){failure_digest(1,1,i,buf,g->ignore,g->digest,1);status=1;failed=ENTRY_COUNT+i;goto done;}
     }
 
     /* First pass validates every target AND every read-only layout guard. */
     for(unsigned i=0;i<ENTRY_COUNT;i++) {
         const struct Entry *e=&ENTRIES[i];
         if(!io(SYS_PREAD64,fds[e->device],buf,512,e->offset)) { status=4;failed=i;goto done; }
-        if(!guard_hash(buf,e->mask,TARGET_HASHES[i])){status=1;failed=i;goto done;}
+        if(!guard_hash(buf,e->mask,TARGET_HASHES[i])){failure_digest(1,2,i,buf,e->mask,TARGET_HASHES[i],1);status=1;failed=i;goto done;}
         if(!BUILD_WRITER) {
             for(unsigned j=0;j<512;j++) output[REPLY+i*512u+j]=buf[j];
         } else {
             const unsigned char *before=input+HEADER+i*1024u,*after=before+512;
-            if(!same(buf,before,512)) { status=1;failed=i;goto done; }
+            if(!same(buf,before,512)) { failure_digest(1,3,i,buf,0,before,0);status=1;failed=i;goto done; }
             for(unsigned j=0;j<512;j++) {
                 if(before[j]!=after[j] && !(e->mask[j/8] & (1u<<(j%8)))) {
                     status=2;failed=i;goto done;
@@ -158,7 +178,7 @@ __attribute__((constructor)) static void run(void) {
         if(same(before,after,512)&&!touched[i]) continue;
         /* Recheck immediately before this write as well as the first pass. */
         if(!io(SYS_PREAD64,fds[e->device],buf,512,e->offset)) { status=4;failed=i;goto rollback; }
-        if(!current_preimage(i,buf,before)) { status=1;failed=i;goto rollback; }
+        if(!current_preimage(i,buf,before)) { const unsigned char *expected=before;for(unsigned n=0;n<BOOT_COUNT;n++)if(BOOT_ENTRIES[n].index==i&&touched[i])expected=boot_before[n];failure_digest(2,3,i,buf,0,expected,0);status=1;failed=i;goto rollback; }
         if(!touched[i])written++;touched[i]=1;
         if(!io(SYS_PWRITE64,fds[e->device],after,512,e->offset)) { status=5;failed=i;goto rollback; }
         if(!sync_fd(fds[e->device])) { status=6;failed=i;goto rollback; }

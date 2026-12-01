@@ -16,6 +16,79 @@ from a6700_unlock.feedback import auto_failure_enabled, build_feedback, set_auto
 
 
 class AppSupportTests(unittest.TestCase):
+    def test_package_caught_exception_retains_diagnostic_site_without_raw_error(self):
+        from types import SimpleNamespace
+        from a6700_unlock import fl23_package
+        from a6700_unlock.device_protocol import DeviceError
+        from a6700_unlock.host_diagnostics import host_diagnostics
+        package = SimpleNamespace(carriers={}, profile=SimpleNamespace(digest='a' * 64))
+        with tempfile.TemporaryDirectory() as folder, host_diagnostics() as evidence, \
+             patch.object(fl23_package, 'service_files', side_effect=DeviceError('private body state')):
+            outcome = fl23_package.perform_options(package, None, 'close', Path(folder), lambda _: None)
+        self.assertEqual(outcome['status'], 'error')
+        self.assertFalse(outcome['write_attempted'])
+        self.assertEqual(evidence['exception_chain'][0]['site'], 'fl23_package.perform_options')
+        self.assertNotIn('private body state', json.dumps(evidence))
+
+    def test_close_failure_attachment_carries_safe_settings_reasons_and_native_status(self):
+        operation = str(uuid.uuid4())
+        trace = FailureTrace(); trace.begin(operation)
+        trace.progress('正在检查关闭前的机身设置和运行状态…')
+        prep = dict(status='required', ready=False, settings_write_attempted=False,
+                    planned=['sound', 'private'], completed=[],
+                    checks=[dict(id='sound', status='blocked', current='electronic-only', saved='on',
+                                 target='on', automatic=True, reason_code='saved_mismatch', reason='/private/secret'),
+                            dict(id='ftp', status='unknown', current='private-password', reason_code='ftp_release_unknown')],
+                    observation=dict(reason='native_rejected', native_status=5, payload='private-secret'),
+                    error='private-secret')
+        state = dict(action='close', operation_id=operation,
+                     result=dict(status='close-preparation-required', error='unknown'))
+        outcome = dict(close_preparation=prep, ordinary_close_preflight=dict(status='close-preparation-required'))
+        report = trace.report(state, outcome)
+        events = {r['step_id'] for r in build_feedback(report)['diagnostic']['events']}
+        self.assertTrue({'close_saved_mismatch', 'close_ftp_release_unknown', 'close_observer_native_rejected_5'} <= events)
+        files = failure_details(report, outcome, state)
+        saved = files['result.json']['close_preparation']
+        self.assertEqual(saved['planned'], ['sound'])
+        self.assertEqual(saved['checks'][0]['saved'], 'on')
+        self.assertNotIn('current', saved['checks'][1])
+        self.assertTrue(any('ordinary_close_preflight' in key for key in files))
+        self.assertNotIn(b'private', build_failure_archive(report, files))
+
+    def test_fl23_guard_diagnostic_reaches_export_without_sector_bytes(self):
+        from a6700_unlock.diagnostic_records import safe_fl23_transaction_failure
+        recipe=json.loads((Path(__file__).resolve().parents[1]/'src/a6700_unlock/data/fl23/recipe.json').read_text())
+        row=recipe['guards'][645]
+        failure=dict(phase='preflight',request_type='writer',comparison='guard',guard_index=645,
+                     entry_index=None,device=recipe['devices'][row['device']],device_offset=row['device_offset'],
+                     expected_sha256=row['sha256'],actual_sha256='a'*64,actual_raw_sha256='b'*64,
+                     hash_scope='normalized',sectors='PRIVATE-SECTORS',serial='PRIVATE-SERIAL')
+        operation=str(uuid.uuid4());trace=FailureTrace();trace.begin(operation)
+        state=dict(action='inspect',operation_id=operation,result=dict(status='blocked',error='preimage changed'))
+        outcome=dict(fl23_inspection=dict(status='error',transaction_failure=failure))
+        report=trace.report(state,outcome)
+        files=failure_details(report,outcome,state)
+        saved=files['result.json']['fl23_transaction_failure']
+        self.assertEqual(saved['guard_index'],645)
+        self.assertEqual(saved['actual_raw_sha256'],'b'*64)
+        self.assertNotIn(b'PRIVATE',build_failure_archive(report,files))
+        from a6700_unlock.failure_feedback import subtransaction_files
+        nested=subtransaction_files(dict(components=[dict(name='fl23',result=dict(status='error',transaction_failure=failure))]))
+        self.assertTrue(any(v.get('fl23_transaction_failure')==saved for v in nested.values()))
+        failure['device_offset']+=512
+        self.assertIsNone(safe_fl23_transaction_failure(failure))
+
+    def test_empty_plan_is_not_guard_mismatch_but_actual_guard_still_blocks(self):
+        operation = str(uuid.uuid4())
+        trace = FailureTrace(); trace.begin(operation)
+        trace.progress('正在读取目标…')
+        state = dict(action='inspect', operation_id=operation, result=dict(status='blocked', error='读取 timeout'))
+        report = trace.report(state, dict(plan=dict(issues=[])))
+        self.assertEqual(report['error_code'], 'usb_timeout')
+        state['result']['compatibility_checks'] = ['structure']
+        report = trace.report(state, dict(plan=dict(issues=[dict(kind='sector-guard-mismatch', index=0, role='guard')])))
+        self.assertEqual(report['error_code'], 'guard_mismatch')
+
     def test_host_connection_reports_observations_and_exception_without_identifiers(self):
         from a6700_unlock import host_diagnostics as host
         from a6700_unlock.device_protocol import DeviceError

@@ -1,11 +1,24 @@
 """Native FTP enums and runtime evidence, independent of a camera."""
 import unittest
+import struct
 
 from a6700_unlock.close_state import FTP_FIELDS, SETTINGS, ftp_snapshot, setting_snapshot
 from a6700_unlock.device_protocol import DeviceError
 
 
 class FTPStateTests(unittest.TestCase):
+    def test_native_rejection_is_distinct_from_stale_reply_without_accepting_either(self):
+        from a6700_unlock.close_state import parse_observer, CloseStateError
+        nonce = '11' * 16
+        raw = bytearray(1068)
+        struct.pack_into('<4sI16sIIQI', raw, 0, b'A67B', 1, bytes.fromhex(nonce), 5, 75, 0, 1024)
+        with self.assertRaises(CloseStateError) as rejected:
+            parse_observer(raw, nonce, {})
+        self.assertEqual(rejected.exception.close_observation, {'reason':'native_rejected', 'native_status':5})
+        with self.assertRaises(CloseStateError) as stale:
+            parse_observer(raw, '22' * 16, {})
+        self.assertEqual(stale.exception.close_observation, {'reason':'reply_identity'})
+
     def sample(self):
         ones = {'setting_ftp_function': 1, 'ftp_transfer_canceling': 1,
                 'ftp_stopping': 1, 'ftp_transfer_state': 10}

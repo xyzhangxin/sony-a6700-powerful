@@ -132,9 +132,46 @@ class UsbTests(unittest.TestCase):
                 return [interface]
             def set_configuration(self):
                 raise AssertionError('discovery must not configure USB')
-        self_error = self.legacy.USBError
         interface = [SimpleNamespace(bEndpointAddress=a, bmAttributes=2) for a in (0x81, 2)]
-        self.assertEqual(self.legacy.find_bulk_endpoints(Device())[1:], (0x81, 2))
+        for self_error in (self.legacy.USBError, ValueError, NotImplementedError):
+            with self.subTest(error=self_error.__name__):
+                self.assertEqual(self.legacy.find_bulk_endpoints(Device())[1:], (0x81, 2))
+
+    def test_windows_initial_interface_pending_refreshes_before_authentication_once(self):
+        initial = SimpleNamespace(idProduct=0x0e76)
+        target = Mock()
+        service = SimpleNamespace(product_id=0x0336, interface=SimpleNamespace(bInterfaceClass=0xff))
+        with patch.object(self.legacy.sys, 'platform', 'win32'), \
+             patch.object(self.legacy, 'get_libusb_backend') as contexts, \
+             patch.object(self.legacy, 'choose_initial_device', return_value=initial), \
+             patch.object(self.legacy, 'open_target', side_effect=[NotImplementedError(), target]), \
+             patch.object(self.legacy, 'open_service_target', return_value=service), \
+             patch.object(self.legacy, 'authenticate_target') as auth, \
+             patch.object(self.legacy, 'close_target'), \
+             patch.object(self.legacy.usb.util, 'dispose_resources') as dispose, \
+             patch.object(self.legacy.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
+            result, _ = self.legacy.run_authentication(None, 0x0336, 1, False)
+        self.assertIs(result, service)
+        self.assertEqual([call.args[0] for call in auth.call_args_list], [target, service])
+        dispose.assert_called_once_with(initial)
+        self.assertEqual(contexts.call_count, 2)
+
+    def test_windows_initial_interface_timeout_preserves_error_and_never_authenticates(self):
+        device = SimpleNamespace(idProduct=0x0e76)
+        for error in (NotImplementedError('not ready'), self.legacy.USBError('denied', error_code=-3)):
+            with self.subTest(error=type(error).__name__), \
+                 patch.object(self.legacy.sys, 'platform', 'win32'), \
+                 patch.object(self.legacy, 'get_libusb_backend'), \
+                 patch.object(self.legacy, 'choose_initial_device', return_value=device), \
+                 patch.object(self.legacy, 'open_target', side_effect=error) as opening, \
+                 patch.object(self.legacy, 'authenticate_target') as auth, \
+                 patch.object(self.legacy.usb.util, 'dispose_resources'), \
+                 patch.object(self.legacy.time, 'monotonic', side_effect=[0, 2]):
+                with self.assertRaises(type(error)) as caught:
+                    self.legacy.run_authentication(None, 0x0336, 1, False)
+                self.assertIs(caught.exception, error)
+                opening.assert_called_once()
+                auth.assert_not_called()
 
     def test_service_discovery_defers_endpoint_access_until_open(self):
         service = SimpleNamespace(idProduct=0x0336)

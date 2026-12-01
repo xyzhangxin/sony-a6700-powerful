@@ -26,12 +26,15 @@ class CapabilityPackageTests(unittest.TestCase):
         self.assertEqual(self.adapter['schema'], ADAPTER_SET_SCHEMA)
         self.assertEqual(self.adapter['profile_sha256'], self.profile.digest)
         self.assertEqual(self.adapter['catalog_sha256'], self.profile.catalog.digest)
-        self.assertEqual(len(self.adapter['packages']), 9)
+        self.assertEqual(len(self.adapter['packages']), 10)
         self.assertEqual(self.adapter['digest'], builtin_adapter_set(self.profile)['digest'])
         versions = package_versions(self.adapter)
         self.assertEqual(versions['fl23']['workflow_revision'], 1)
         self.assertFalse(versions['pixel_shift']['available'])
         self.assertTrue(versions['custom_shutter_sound']['available'])
+        self.assertTrue(versions['native_english']['available'])
+        english=next(p for p in self.adapter['packages'] if p['package_id']=='native_english')
+        self.assertEqual(english['modification']['edit_ids'],['native-english-menu-predicate'])
 
     def test_availability_is_part_of_the_exact_adapter_digest(self):
         other = builtin_adapter_set(self.profile, fl23_available=False)

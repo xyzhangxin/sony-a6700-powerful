@@ -210,7 +210,8 @@ def main():
     def run_app_update(request_id):
         nonlocal app_update_offer
         try:
-            result = check_app_update()
+            result = check_app_update(cache_path=(args.state_dir or default_state_dir()) /
+                                      'app-updates' / 'index-cache.json')
         except Exception:
             result = dict(status='unavailable')
         app_update_offer = result if result['status'] == 'available' else None

@@ -1,6 +1,6 @@
 {
-  "bundle_version": "0.1.0.dev27",
-  "catalog_id": "a6700-2.00-ftp-correct-playback-0839",
+  "bundle_version": "0.5.4",
+  "catalog_id": "a6700-2.00-english-ftp-r3",
   "device_write_supported": false,
   "edits": [
     {
@@ -5751,6 +5751,1764 @@
       "sources": [
         "mingwucn/Sony_research_6700@55054b91319393c598246c2e8302f84c0f74eab0"
       ]
+    },
+    {
+      "id": "native-english-menu-predicate",
+      "feature": "native_english",
+      "image": "app",
+      "offset": 36733176,
+      "disabled": "f4179f1a",
+      "enabled": "34008052",
+      "known_values": [
+        "f4179f1a",
+        "34008052"
+      ],
+      "purpose": "Enable only the native English choice predicate; no region or Backup writes",
+      "sources": [
+        "Sony_research_6700@55054b91319393c598246c2e8302f84c0f74eab0/research/ENGLISH_LANGUAGE_CANDIDATE.md"
+      ]
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-01",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232246,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-02",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232247,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-03",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232251,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-04",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232252,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-05",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232253,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-06",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232257,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-07",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232258,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-08",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232259,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-09",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232402,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-ui-10",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58232403,
+      "purpose": "ds_menu_custom_key_setting_function A6700 m3 support flag"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-01",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66029332,
+      "purpose": "0x5f4 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-02",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66039052,
+      "purpose": "0x5f9 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-03",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66040996,
+      "purpose": "0x5fa option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-04",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66042940,
+      "purpose": "0x5fb option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-05",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66044884,
+      "purpose": "0x5fc option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-06",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66046828,
+      "purpose": "0x5fd option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-07",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66048772,
+      "purpose": "0x5fe option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-08",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66050716,
+      "purpose": "0x5ff option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-09",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66052660,
+      "purpose": "0x600 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-10",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66054604,
+      "purpose": "0x601 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-11",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66056548,
+      "purpose": "0x602 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-12",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66058492,
+      "purpose": "0x603 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-13",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66060436,
+      "purpose": "0x604 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-14",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66062380,
+      "purpose": "0x605 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-15",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66064324,
+      "purpose": "0x606 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-16",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66066268,
+      "purpose": "0x607 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-17",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66068212,
+      "purpose": "0x608 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-18",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66070156,
+      "purpose": "0x609 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-19",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66072100,
+      "purpose": "0x60a option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-20",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66079876,
+      "purpose": "0x60f option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-21",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66089596,
+      "purpose": "0x614 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-22",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66091540,
+      "purpose": "0x615 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-23",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66093484,
+      "purpose": "0x616 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-24",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66095428,
+      "purpose": "0x617 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-25",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66097372,
+      "purpose": "0x618 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-26",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66099316,
+      "purpose": "0x619 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-27",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66101260,
+      "purpose": "0x61a option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-28",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66103204,
+      "purpose": "0x61b option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-29",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66105148,
+      "purpose": "0x61c option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-30",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66107092,
+      "purpose": "0x61d option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-31",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66109036,
+      "purpose": "0x61e option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-32",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66110980,
+      "purpose": "0x61f option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-33",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66112924,
+      "purpose": "0x620 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-34",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66114868,
+      "purpose": "0x621 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-35",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66116812,
+      "purpose": "0x622 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-36",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66118756,
+      "purpose": "0x623 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-37",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66120700,
+      "purpose": "0x624 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-38",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66122644,
+      "purpose": "0x625 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-39",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123100,
+      "purpose": "0x626 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-40",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123108,
+      "purpose": "0x626 option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-41",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123372,
+      "purpose": "0x627 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-42",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123380,
+      "purpose": "0x627 option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-43",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123644,
+      "purpose": "0x628 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-44",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123652,
+      "purpose": "0x628 option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-45",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123916,
+      "purpose": "0x629 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-46",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66123924,
+      "purpose": "0x629 option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-47",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66124188,
+      "purpose": "0x62a option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-48",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66124196,
+      "purpose": "0x62a option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-49",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66124460,
+      "purpose": "0x62b option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-50",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66124468,
+      "purpose": "0x62b option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-51",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66124732,
+      "purpose": "0x62c option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-52",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66124740,
+      "purpose": "0x62c option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-53",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125004,
+      "purpose": "0x62d option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-54",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125012,
+      "purpose": "0x62d option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-55",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125276,
+      "purpose": "0x62e option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-56",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125284,
+      "purpose": "0x62e option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-57",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125548,
+      "purpose": "0x62f option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-58",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125556,
+      "purpose": "0x62f option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-59",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125820,
+      "purpose": "0x630 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-60",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66125828,
+      "purpose": "0x630 option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-61",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66126092,
+      "purpose": "0x631 option 0x4a8 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-app-opt-62",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66126100,
+      "purpose": "0x631 option 0x4c7 static support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-07",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7129260,
+      "purpose": "0x5fe option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-36",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7168044,
+      "purpose": "0x623 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-37",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7177996,
+      "purpose": "0x624 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-38",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7187948,
+      "purpose": "0x625 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-13",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7197164,
+      "purpose": "0x604 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-14",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7207116,
+      "purpose": "0x605 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-32",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7259308,
+      "purpose": "0x61f option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-33",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7269260,
+      "purpose": "0x620 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-34",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7279212,
+      "purpose": "0x621 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-35",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7289164,
+      "purpose": "0x622 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-04",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7328780,
+      "purpose": "0x5fb option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-16",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7550604,
+      "purpose": "0x607 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-17",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7560556,
+      "purpose": "0x608 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-01",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7635948,
+      "purpose": "0x5f4 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-15",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7651244,
+      "purpose": "0x606 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-08",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63823756,
+      "purpose": "0x5ff option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-09",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63833708,
+      "purpose": "0x600 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-11",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63837228,
+      "purpose": "0x602 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-12",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63847180,
+      "purpose": "0x603 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-23",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63878860,
+      "purpose": "0x616 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-24",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63888812,
+      "purpose": "0x617 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-25",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63898764,
+      "purpose": "0x618 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-10",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 64032076,
+      "purpose": "0x601 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-06",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 80085452,
+      "purpose": "0x5fd option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-03",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238542124,
+      "purpose": "0x5fa option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-29",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238612492,
+      "purpose": "0x61c option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-30",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238622444,
+      "purpose": "0x61d option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-31",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238632396,
+      "purpose": "0x61e option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-26",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238807916,
+      "purpose": "0x619 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-27",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238817868,
+      "purpose": "0x61a option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-28",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238827820,
+      "purpose": "0x61b option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-05",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 239737580,
+      "purpose": "0x5fc option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-02",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 239961676,
+      "purpose": "0x5f9 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-20",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240060076,
+      "purpose": "0x60f option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-18",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240849996,
+      "purpose": "0x609 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-19",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240859948,
+      "purpose": "0x60a option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-21",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240883980,
+      "purpose": "0x614 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-22",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240893932,
+      "purpose": "0x615 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-40",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240945164,
+      "purpose": "0x626 option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-39",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240945292,
+      "purpose": "0x626 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-42",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240946668,
+      "purpose": "0x627 option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-41",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240946796,
+      "purpose": "0x627 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-44",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240948172,
+      "purpose": "0x628 option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-43",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240948300,
+      "purpose": "0x628 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-46",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240949676,
+      "purpose": "0x629 option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-45",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240949804,
+      "purpose": "0x629 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-48",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240951180,
+      "purpose": "0x62a option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-47",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240951308,
+      "purpose": "0x62a option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-50",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240952684,
+      "purpose": "0x62b option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-49",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240952812,
+      "purpose": "0x62b option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-52",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240954188,
+      "purpose": "0x62c option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-51",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240954316,
+      "purpose": "0x62c option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-54",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240955692,
+      "purpose": "0x62d option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-53",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240955820,
+      "purpose": "0x62d option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-56",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240957196,
+      "purpose": "0x62e option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-55",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240957324,
+      "purpose": "0x62e option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-58",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240958700,
+      "purpose": "0x62f option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-57",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240958828,
+      "purpose": "0x62f option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-60",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240960204,
+      "purpose": "0x630 option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-59",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240960332,
+      "purpose": "0x630 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-62",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240961708,
+      "purpose": "0x631 option 0x4c7 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "ftp",
+      "id": "ftp-ckm-wbi-opt-61",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240961836,
+      "purpose": "0x631 option 0x4a8 WBI runtime support"
     }
   ],
   "features": [
@@ -5764,7 +7522,7 @@
         "回放未传输筛选不在本期范围"
       ],
       "name": "原生 FTP 菜单、开关及设置解锁",
-      "revision": 2,
+      "revision": 3,
       "updates": [
         {
           "edit_ids": [
@@ -5773,6 +7531,147 @@
           "id": "ftp-playback-key-0839",
           "revision": 2,
           "verification": "static-map-verified-local-hardware-pending"
+        },
+        {
+          "id": "ftp-custom-key-matrix",
+          "revision": 3,
+          "edit_ids": [
+            "ftp-ckm-ui-01",
+            "ftp-ckm-ui-02",
+            "ftp-ckm-ui-03",
+            "ftp-ckm-ui-04",
+            "ftp-ckm-ui-05",
+            "ftp-ckm-ui-06",
+            "ftp-ckm-ui-07",
+            "ftp-ckm-ui-08",
+            "ftp-ckm-ui-09",
+            "ftp-ckm-ui-10",
+            "ftp-ckm-app-opt-01",
+            "ftp-ckm-app-opt-02",
+            "ftp-ckm-app-opt-03",
+            "ftp-ckm-app-opt-04",
+            "ftp-ckm-app-opt-05",
+            "ftp-ckm-app-opt-06",
+            "ftp-ckm-app-opt-07",
+            "ftp-ckm-app-opt-08",
+            "ftp-ckm-app-opt-09",
+            "ftp-ckm-app-opt-10",
+            "ftp-ckm-app-opt-11",
+            "ftp-ckm-app-opt-12",
+            "ftp-ckm-app-opt-13",
+            "ftp-ckm-app-opt-14",
+            "ftp-ckm-app-opt-15",
+            "ftp-ckm-app-opt-16",
+            "ftp-ckm-app-opt-17",
+            "ftp-ckm-app-opt-18",
+            "ftp-ckm-app-opt-19",
+            "ftp-ckm-app-opt-20",
+            "ftp-ckm-app-opt-21",
+            "ftp-ckm-app-opt-22",
+            "ftp-ckm-app-opt-23",
+            "ftp-ckm-app-opt-24",
+            "ftp-ckm-app-opt-25",
+            "ftp-ckm-app-opt-26",
+            "ftp-ckm-app-opt-27",
+            "ftp-ckm-app-opt-28",
+            "ftp-ckm-app-opt-29",
+            "ftp-ckm-app-opt-30",
+            "ftp-ckm-app-opt-31",
+            "ftp-ckm-app-opt-32",
+            "ftp-ckm-app-opt-33",
+            "ftp-ckm-app-opt-34",
+            "ftp-ckm-app-opt-35",
+            "ftp-ckm-app-opt-36",
+            "ftp-ckm-app-opt-37",
+            "ftp-ckm-app-opt-38",
+            "ftp-ckm-app-opt-39",
+            "ftp-ckm-app-opt-40",
+            "ftp-ckm-app-opt-41",
+            "ftp-ckm-app-opt-42",
+            "ftp-ckm-app-opt-43",
+            "ftp-ckm-app-opt-44",
+            "ftp-ckm-app-opt-45",
+            "ftp-ckm-app-opt-46",
+            "ftp-ckm-app-opt-47",
+            "ftp-ckm-app-opt-48",
+            "ftp-ckm-app-opt-49",
+            "ftp-ckm-app-opt-50",
+            "ftp-ckm-app-opt-51",
+            "ftp-ckm-app-opt-52",
+            "ftp-ckm-app-opt-53",
+            "ftp-ckm-app-opt-54",
+            "ftp-ckm-app-opt-55",
+            "ftp-ckm-app-opt-56",
+            "ftp-ckm-app-opt-57",
+            "ftp-ckm-app-opt-58",
+            "ftp-ckm-app-opt-59",
+            "ftp-ckm-app-opt-60",
+            "ftp-ckm-app-opt-61",
+            "ftp-ckm-app-opt-62",
+            "ftp-ckm-wbi-opt-07",
+            "ftp-ckm-wbi-opt-36",
+            "ftp-ckm-wbi-opt-37",
+            "ftp-ckm-wbi-opt-38",
+            "ftp-ckm-wbi-opt-13",
+            "ftp-ckm-wbi-opt-14",
+            "ftp-ckm-wbi-opt-32",
+            "ftp-ckm-wbi-opt-33",
+            "ftp-ckm-wbi-opt-34",
+            "ftp-ckm-wbi-opt-35",
+            "ftp-ckm-wbi-opt-04",
+            "ftp-ckm-wbi-opt-16",
+            "ftp-ckm-wbi-opt-17",
+            "ftp-ckm-wbi-opt-01",
+            "ftp-ckm-wbi-opt-15",
+            "ftp-ckm-wbi-opt-08",
+            "ftp-ckm-wbi-opt-09",
+            "ftp-ckm-wbi-opt-11",
+            "ftp-ckm-wbi-opt-12",
+            "ftp-ckm-wbi-opt-23",
+            "ftp-ckm-wbi-opt-24",
+            "ftp-ckm-wbi-opt-25",
+            "ftp-ckm-wbi-opt-10",
+            "ftp-ckm-wbi-opt-06",
+            "ftp-ckm-wbi-opt-03",
+            "ftp-ckm-wbi-opt-29",
+            "ftp-ckm-wbi-opt-30",
+            "ftp-ckm-wbi-opt-31",
+            "ftp-ckm-wbi-opt-26",
+            "ftp-ckm-wbi-opt-27",
+            "ftp-ckm-wbi-opt-28",
+            "ftp-ckm-wbi-opt-05",
+            "ftp-ckm-wbi-opt-02",
+            "ftp-ckm-wbi-opt-20",
+            "ftp-ckm-wbi-opt-18",
+            "ftp-ckm-wbi-opt-19",
+            "ftp-ckm-wbi-opt-21",
+            "ftp-ckm-wbi-opt-22",
+            "ftp-ckm-wbi-opt-40",
+            "ftp-ckm-wbi-opt-39",
+            "ftp-ckm-wbi-opt-42",
+            "ftp-ckm-wbi-opt-41",
+            "ftp-ckm-wbi-opt-44",
+            "ftp-ckm-wbi-opt-43",
+            "ftp-ckm-wbi-opt-46",
+            "ftp-ckm-wbi-opt-45",
+            "ftp-ckm-wbi-opt-48",
+            "ftp-ckm-wbi-opt-47",
+            "ftp-ckm-wbi-opt-50",
+            "ftp-ckm-wbi-opt-49",
+            "ftp-ckm-wbi-opt-52",
+            "ftp-ckm-wbi-opt-51",
+            "ftp-ckm-wbi-opt-54",
+            "ftp-ckm-wbi-opt-53",
+            "ftp-ckm-wbi-opt-56",
+            "ftp-ckm-wbi-opt-55",
+            "ftp-ckm-wbi-opt-58",
+            "ftp-ckm-wbi-opt-57",
+            "ftp-ckm-wbi-opt-60",
+            "ftp-ckm-wbi-opt-59",
+            "ftp-ckm-wbi-opt-62",
+            "ftp-ckm-wbi-opt-61"
+          ],
+          "verification": "matrix-hardware-tested-key-upload-pending"
         }
       ],
       "verification": "historical-hardware-tested"
@@ -5838,6 +7737,16 @@
       "name": "动态增强防抖（Dynamic Active）",
       "unavailable_reason": "开发与验证尚未完成，0.1 测试版暂不开放",
       "verification": "incomplete-disabled-for-testing"
+    },
+    {
+      "id": "native_english",
+      "name": "原生英文菜单",
+      "available": true,
+      "verification": "offline-verified-live-acceptance-pending",
+      "limits": [
+        "仅开放English选项，不修改地区身份；关闭前须先切回简体中文",
+        "本地集成候选，英文选择、保存、冷启动与关闭的实机验收尚未完成"
+      ]
     }
   ],
   "firmware": "2.00",

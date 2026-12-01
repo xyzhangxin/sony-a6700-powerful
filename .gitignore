@@ -27,6 +27,7 @@ captures/
 !应用/src/a6700_unlock/data/native/reader.elf
 !应用/src/a6700_unlock/data/native/writer.elf
 !应用/src/a6700_unlock/data/native/custom-sound-reader.elf
+!应用/src/a6700_unlock/data/native/choice-state.elf
 !应用/src/a6700_unlock/data/native/custom-sound-binding/probe.elf
 !应用/src/a6700_unlock/data/ftp-migration/native/reader.elf
 !应用/src/a6700_unlock/data/ftp-migration/native/writer.elf

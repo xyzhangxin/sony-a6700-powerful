@@ -49,7 +49,8 @@ static u32 close_reset_apply(u64 bias){
  ((void(*)(void*,u32))(bias+entries[action-1]))(object,targets[action-1]);
  words[21]=1;status=0;
 destroy:
- ((void(*)(void*))(bias+0x2d1b0cc))(object);
+ /* Stock destructor is a single RET, now shared with the FL23 startup hook.
+  * The temporary model wrapper owns no resource; do not dispatch that hook. */
 leave:
  lock_leave(lock);return status;
 }

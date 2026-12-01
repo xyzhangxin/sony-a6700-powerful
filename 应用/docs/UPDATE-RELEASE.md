@@ -1,5 +1,28 @@
 # 更新签名与发布运维
 
+## 0.5.4 应用更新分发（候选，2026-12-01）
+
+共用 `desktop/app_updates.py` 优先读取 `https://6700.susukele.com/updates/Powerful6700-update.json`，失败后读取 GitHub Releases 的 `latest/download/Powerful6700-update.json`。两处必须分发同一份签名文件，不查询匿名 GitHub API、不在客户端分发 GitHub 令牌，不改相机功能包 `/v1/updates/stable`。
+
+索引为 `{payload, signature}`；payload 的 schema=1，包含正式三段版本号、Unix 秒 issued_at/expires_at、两个平台的长度与 SHA-256，以及 Mac 原生安装器签名。索引 Ed25519 签名覆盖 `Powerful6700.AppUpdateIndex/v1\n` 加 sort_keys/紧凑分隔/ASCII JSON；公钥与原生安装器一致，私钥仅在维护者本机。禁止索引携带任意 URL。索引最多 1 MiB、有效期最多 366 天、未来时钟容差 5 分钟；发行默认有效期 180 天，临近到期需重新签发相同或更高版本索引。
+
+客户端重新验签持久化缓存，10 分钟内复用；网络失败时仍可提供未过期的已验签新版，但过期缓存／超过刷新期的同版本缓存不作为“已是最新”的依据。失败暂停查询 60 秒；限流默认 10 分钟，数字 Retry-After 限于 60 秒至 1 小时。缓存不可写不影响更新。已缓存更高版本时拒绝较低版本索引。
+
+下载固定官网 `/releases/v<版本>/<文件名>`，失败或摘要不匹配后尝试固定 GitHub Releases 地址。每个来源仅一次，临时文件在校验大小与摘要后才原子发布；两个来源都失败则保留旧文件。Mac 的独立安装签名随已验签索引传递，由既有原生助手再次验证 ZIP／包标识／版本；Windows 保留下载 ZIP 后手动替换流程。
+
+发行顺序（均须维护者审核）：
+
+1. 冻结同一份 0.5.4 源码，构建并验证 Mac／Windows ZIP，保持已发布 0.5.3 附件不变。
+2. 运行 `scripts/sign_app_update.py <Mac ZIP> --private-key <仓库外私钥>`，再运行 `scripts/sign_app_update_index.py --version 0.5.4 --artifacts <发行目录> --private-key <同一私钥> --output <发行目录>/Powerful6700-update.json`。工具校验 Mac 原生签名与内嵌版本。
+3. GitHub 草稿上传两端 ZIP、源码、Mac `.ed25519` 和 `Powerful6700-update.json`，完整后才转正式／Latest；网站先同步版本目录并核对大小／摘要，再原子替换 `/updates/Powerful6700-update.json`。可用 `scripts/publish_app_update_index.py --index <签名索引> --site-root <站点暂存目录>` 校验两个完整 ZIP 后原子生成索引，再在审核后的部署中同步；现有镜像定时任务不会自动发布新索引，后续每次发版仍须执行此步骤。索引响应建议 Cache-Control max-age=300；不要让定时镜像任务发布没有完整附件的索引。
+4. 公网分别回读两个索引验签，并验证两端下载。上线后用 0.5.4 检查“已是最新”，用测试隔离的旧版本比较值检查 0.5.4 提醒；这不能冒充 0.5.2/0.5.3 实装的网络行为。
+5. 撤销坏发行应先撤下 Latest 与坏索引，发布更高修订版本；客户端不接受把有效缓存退回旧版本。旧包仍可从官网手动获取。
+
+旧版 0.5.2／0.5.3 的检查地址已固化，不能远程切到新入口。未遇 API 限流的用户仍可走原在线流程；已被限流的用户需先从官网下载一次 0.5.4，之后使用新通道。本地离线测试不等于生产索引已经部署。
+
+
+2026-12-01 发布收尾补充：GitHub正式Latest与官网镜像分别验收。发布或取消预发布后，必须手动运行既有镜像同步并核对公网双平台按钮和包摘要，不等每天04:30任务。0.5.2／0.5.3直连GitHub匿名API，受出口IP额度影响；用已授权API响应注入检测函数只能证明解析与资产匹配，不能代替真实匿名网络检查。限流时记录HTTP状态／恢复时间，停止重复查询，提供官网直接下载入口。详情见[官网同步](../../docs/国内下载镜像/README.md)。
+
 本入口对应 `package_updates.py`、`online_updates.py`、Worker `scripts/sign-index.mjs` 和 `data/update-trust.json`。更新只改变本机适配集，不直接改变相机。 独立 macOS 应用的 `desktop/runtime-dependencies.json` 还固定 cryptography 46.0.3、cffi 2.1.1（cp313 arm64）和 pycparser 3.12；构建时校验 wheel 哈希并将原生库裁剪到 arm64，缺少这些组件的包不能称为支持签名更新。
 
 ## 0.5.1 双平台发布（2026-11-21）

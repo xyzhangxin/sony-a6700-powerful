@@ -688,7 +688,7 @@ class FileRevisionNativeTests(unittest.TestCase):
 
 
 class RevisionUpdateTests(unittest.TestCase):
-    def run_update(self,file_id,*,fail=None):
+    def run_update(self,file_id,*,fail=None,progress=lambda _:None):
         import contextlib
         import a6700_unlock.fl23_package as module
         recipe=synthetic();entries=[]
@@ -735,7 +735,7 @@ class RevisionUpdateTests(unittest.TestCase):
         @contextlib.contextmanager
         def files(*_, **_kwargs):yield None
         with tempfile.TemporaryDirectory() as tmp,mock.patch.object(module,'Session',Fake),mock.patch.object(module,'service_files',files):
-            result=module.perform_options(package,backend,'unlock',Path(tmp),lambda _:None,['fl23'])
+            result=module.perform_options(package,backend,'unlock',Path(tmp),progress,['fl23'])
         return result,state,before
     def test_repair_updates_preserve_names_cp_resident_and_restore_branches(self):
         for ident in (5,7):
@@ -747,6 +747,24 @@ class RevisionUpdateTests(unittest.TestCase):
             self.assertEqual(state['events'][0],('branches',0));self.assertEqual(state['events'][-1],('branches',1))
             self.assertFalse(result['final_features'][0]['update_available'])
             self.assertEqual(result['final_features'][1]['state'],'enabled' if ident==7 else 'disabled')
+    def test_cancel_after_startup_pause_finishes_commit_and_readback(self):
+        def cancel_on_upload(message):
+            if '/setting/fl23' in message:
+                raise KeyboardInterrupt()
+        result, state, before = self.run_update(7, progress=cancel_on_upload)
+        self.assertEqual(result['status'], 'completed', result)
+        self.assertTrue(result['cancellation_deferred'])
+        self.assertTrue(result['verified'])
+        self.assertEqual(state['file_id'], 3)
+        self.assertEqual(state['blocks'], before)
+
+    def test_cancel_before_first_write_sends_no_mutation(self):
+        def cancel(_): raise KeyboardInterrupt()
+        result, state, _ = self.run_update(7, progress=cancel)
+        self.assertFalse(result['write_attempted'])
+        self.assertFalse(result['verified'])
+        self.assertEqual(state['events'], [])
+
     def test_current_revision_is_a_true_noop(self):
         for ident in (1,3):
             result,state,_=self.run_update(ident)
@@ -1226,3 +1244,100 @@ class NativeJointLifecycleTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class RejectionPresentationTests(unittest.TestCase):
+    def test_native_rejection_keeps_scalars_without_exporting_sector_bytes(self):
+        from a6700_unlock.fl23_package import _transaction_rejection
+        message = str(_transaction_rejection('FL23 固定事务拒绝', dict(
+            status=1, error='preimage changed', failed_index=40, touched=0,
+            rolled_back=False, sectors=[b'PRIVATE-SECTOR' * 512])))
+        self.assertIn("'failed_index': 40", message)
+        self.assertIn("'touched': 0", message)
+        self.assertIn('保留本次记录', message)
+        self.assertNotIn('PRIVATE-SECTOR', message)
+        self.assertLess(len(message), 350)
+
+
+@unittest.skipUnless(native.AVAILABLE, 'native emulator unavailable')
+class GuardDiagnosticNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.base = Path(cls.temp.name)
+        cls.recipe = synthetic()
+        cls.recipe['guards'] = [dict(device=0, device_offset=243794432,
+                                    ignored_offsets=list(range(360,512)), sha256=sha(bytes(512)))]
+        cls.recipe.pop('profile_sha256')
+        cls.recipe['profile_sha256'] = sha(json.dumps(cls.recipe,sort_keys=True,separators=(',',':')).encode())
+        (cls.base/'recipe.json').write_text(json.dumps(cls.recipe))
+        (cls.base/'carrier.bin').write_bytes(b'x'*1100)
+        builder.build(cls.base/'recipe.json', cls.base/'carrier.bin',
+                      ROOT/'src/a6700_unlock/native/fl23_sha256.h',destination=cls.base/'out')
+
+    @classmethod
+    def tearDownClass(cls): cls.temp.cleanup()
+
+    def execute(self, writing, target=None, guard=None):
+        recipe=self.recipe;profile=Profile(recipe)
+        zero=bytes(512);after=bytearray(zero);after[4]=1
+        config=request(profile,b'n'*16,[zero] if writing else None,[bytes(after)] if writing else None)
+        machine_profile=SimpleNamespace(entries=recipe['entries']+[recipe['guards'][0]],
+                                        data=dict(devices=recipe['devices']))
+        vm=native.Machine(machine_profile,(self.base/'out'/('writer.elf' if writing else 'reader.elf')).read_bytes(),
+                          config,[target if target is not None else zero,guard if guard is not None else zero])
+        raw=vm.run()
+        from a6700_unlock.fl23_package import transaction_reply, transaction_failure_context
+        result=transaction_reply(raw,b'n'*16,0 if writing else 1,recipe)
+        return vm,raw,result,transaction_failure_context(recipe,result,writing)
+
+    def test_reader_and_writer_report_actual_guard_hash_before_any_write(self):
+        changed=bytearray(512);changed[100]=7
+        for writing in (False,True):
+            vm,raw,result,detail=self.execute(writing,guard=bytes(changed))
+            self.assertEqual(result['status'],1)
+            self.assertEqual(result['touched'],0)
+            self.assertEqual(vm.write_count,0)
+            self.assertEqual(detail['phase'],'preflight')
+            self.assertEqual(detail['guard_index'],0)
+            self.assertEqual(detail['device_offset'],243794432)
+            self.assertEqual(detail['expected_sha256'],sha(bytes(512)))
+            self.assertEqual(detail['actual_sha256'],sha(changed))
+            self.assertEqual(len(raw),44+(0 if writing else 512)+112)
+            with self.assertRaises(DeviceError):
+                from a6700_unlock.fl23_package import transaction_reply
+                transaction_reply(raw,b'x'*16,0 if writing else 1,self.recipe)
+
+    def test_unused_padding_is_accepted_without_modifying_guard_or_accepting_live_data(self):
+        padding=bytearray(512);padding[400:420]=b'deleted-temp.so'.ljust(20,b'!')
+        for writing in (False,True):
+            vm,raw,result,detail=self.execute(writing,guard=bytes(padding))
+            self.assertEqual(result['status'],0)
+            self.assertIsNone(detail)
+            self.assertEqual(bytes(vm.blocks[(0,243794432)]),bytes(padding))
+        padding[328]=36  # A changed live rec_len is outside the padding rule.
+        vm,raw,result,detail=self.execute(False,guard=bytes(padding))
+        self.assertEqual(result['status'],1)
+        self.assertEqual(vm.write_count,0)
+        self.assertEqual(detail['actual_raw_sha256'],sha(padding))
+        self.assertNotEqual(detail['actual_sha256'],detail['actual_raw_sha256'])
+
+    def test_writer_preimage_refusal_is_separate_from_guard_failure(self):
+        changed=bytearray(512);changed[4]=1
+        vm,raw,result,detail=self.execute(True,target=bytes(changed))
+        self.assertEqual(result['status'],1);self.assertEqual(vm.write_count,0)
+        self.assertEqual(detail['entry_index'],0)
+        self.assertEqual(detail['comparison'],'preimage')
+        self.assertEqual(detail['actual_sha256'],sha(changed))
+
+    def test_duplicate_guard_alias_is_rejected_and_legacy_index_is_decoded(self):
+        from copy import deepcopy
+        from a6700_unlock.fl23_package import transaction_failure_context
+        duplicate=deepcopy(self.recipe);duplicate['guards']*=2
+        with self.assertRaisesRegex(ValueError,'Duplicate FL23 guard'):
+            builder.header(duplicate)
+        recipe=json.loads((ROOT/'src/a6700_unlock/data/fl23/recipe.json').read_text())
+        detail=transaction_failure_context(recipe,dict(failed_index=713))
+        self.assertEqual(detail['guard_index'],645)
+        self.assertEqual(detail['device_offset'],243794432)
+        self.assertIsNone(detail['actual_sha256'])

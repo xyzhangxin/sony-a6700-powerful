@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "kind": "guard-volatile-overlay",
-  "profile_sha256": "de0757d937ca87d07d46b034a3d6cdd517ccae29b71cd4110633133faa4a5fa1",
-  "profile_id": "a6700-2.00-ftp-correct-playback-0839",
-  "catalog_id": "a6700-2.00-ftp-correct-playback-0839",
-  "description": "落在 ext2 inode 表内的结构守卫扇区：相机开机自行刷新 inode 的 atime/ctime/mtime，比对前把这些时间字段清零，期望哈希换成清零后的原厂值；扇区其余字节仍逐字节钉死。",
+  "profile_sha256": "bedaa61604c57765b2eb0db1570a4de728310b6d2c1bf9abd63aa4ecfd14e513",
+  "profile_id": "a6700-2.00-english-ftp-r3",
+  "catalog_id": "a6700-2.00-english-ftp-r3",
+  "description": "5个真实ext2 inode表扇区仅归一时间字段；/lib目录尾扇区仅归一最后有效目录项之后未使用的152字节，inode号、记录长度、类型、名称及其余字节保持哈希校验。",
   "inode_size": 256,
   "volatile_fields": [
     [
@@ -38,26 +38,17 @@
       "device_offset": 100717056,
       "normalized_sha256": "eb981170b613078b59e912a1f431c43391055046dd0c9050dcd6c3bc1fecb686"
     },
-    "29": {
-      "device": 0,
-      "device_offset": 156667904,
-      "normalized_sha256": "d3abc70b58f5e9bee6037bdf0b94dd00cf46c140b2a21929005562378daffc73"
-    },
-    "39": {
-      "device": 0,
-      "device_offset": 228248576,
-      "normalized_sha256": "675ee19d7e46aa1fb54c050943182385627dea94681011d449c55d583d255205"
-    },
-    "40": {
-      "device": 0,
-      "device_offset": 228249088,
-      "normalized_sha256": "e1a0d4a39cf7e0791e2f8eeed289b96f1da1331e6d6ad5a253be758f8bdd28be"
-    },
-    "50": {
+    "101": {
       "device": 0,
       "device_offset": 243794432,
-      "normalized_sha256": "c0d4408454352ec40966e6e47ebe3515a94ef78f3cee5f2e9a9b0a99b25539cc"
+      "normalization": "ext2-directory-tail-padding",
+      "directory_tail": {
+        "offset": 324,
+        "minimum_size": 36,
+        "record_size": 188
+      },
+      "normalized_sha256": "3955e8cef8e0b1af7cb88b11c327d349b1f9558de92ed5376e00759812598d07"
     }
   },
-  "provenance": "时间戳漂移由 wanghm105/Powerful6700-Windows 在真机发现(2026-10-23);本表 9 项记录已用 A6700 2.00 原厂固件镜像独立复核:原始扇区哈希与上游 profile 守卫值 9/9 一致,清零时间字段后的哈希与本表 9/9 一致。"
+  "provenance": "2026-12-01按固定原厂SystemImage的ext2组描述符逐项复核，保留5个真实inode表扇区。旧9项摘要一致性复核仅证明哈希计算，不能证明元数据类型；移除误标的ELF文件头、2个App间接块表半扇区和/lib目录尾扇区，保持其结构校验。原始记录及勘误见维护侧Pilot守卫兼容核对证据。 /lib目录尾由原始组描述符、目录inode24385第6数据块238080及完整目录项解析绑定；仅末项空闲填充可变，活动目录新增/改名/重映射仍拒绝。"
 }

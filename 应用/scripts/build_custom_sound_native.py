@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -41,6 +42,19 @@ def main() -> None:
         for name, digest in manifest['source_files'].items():
             if hashlib.sha256((source/name).read_bytes()).hexdigest() != digest:
                 raise SystemExit('Binding observer source changed: '+name)
+        # Prevent receipt refreshes from silently assigning a new Pin host to
+        # the legacy native layout while Python selects the current layout.
+        header = (source / 'host-probe-profile.h').read_text(encoding='utf-8')
+        table_line = next(line for line in header.splitlines() if 'host_receipts[' in line)
+        rows = re.findall(r'\{\{([0-9,]+)\},([01])\}', table_line)
+        native = {bytes(map(int, raw.split(','))).hex(): int(profile) for raw, profile in rows}
+        pin = manifest.get('pin_host') or {}
+        pin_receipts = {manifest['receipts'][str(flag)] for flag in pin.get('flags', ())}
+        pin_receipts.update(manifest['legacy_receipts'][key] for key in pin.get('legacy_ids', ()))
+        receipts = set(manifest['receipts'].values()) | set(manifest.get('legacy_receipts', {}).values())
+        if (set(native) != receipts or len(rows) != len(native)
+                or any(native[receipt] != int(receipt in pin_receipts) for receipt in receipts)):
+            raise SystemExit('Binding native receipt layout differs from host parser')
         if args.output is None:
             raise SystemExit('--binding requires a separate --output directory')
         args.output.mkdir(parents=True, exist_ok=True)

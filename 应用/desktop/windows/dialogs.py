@@ -1,7 +1,7 @@
 """Branded operation confirmation; no device access or transaction ownership."""
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QDialog,QWidget,QVBoxLayout,QHBoxLayout,QFrame,
+from PySide6.QtWidgets import (QDialog,QWidget,QVBoxLayout,QHBoxLayout,QFrame,QScrollArea,
                               QGraphicsDropShadowEffect,QPushButton)
 from design import label,button,panel,row,column,Symbol,FEATURES,ACCENT,AMBER,line
 
@@ -23,7 +23,11 @@ class OperationConfirmation(QDialog):
         card.setStyleSheet('QFrame#confirmationCard { background:white; border:1px solid #e6e9e8; border-radius:16px; }')
         shadow=QGraphicsDropShadowEffect(card);shadow.setBlurRadius(32);shadow.setOffset(0,6);shadow.setColor(QColor(20,40,32,40));card.setGraphicsEffect(shadow)
         outer.addWidget(card)
-        body=QVBoxLayout(card);body.setContentsMargins(28,26,28,24);body.setSpacing(17)
+        layout=QVBoxLayout(card);layout.setContentsMargins(28,26,28,24);layout.setSpacing(17)
+        content=QWidget();body=QVBoxLayout(content);body.setContentsMargins(0,0,0,0);body.setSpacing(17)
+        scroll=QScrollArea();scroll.setObjectName('confirmationDetails');scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame);scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content);layout.addWidget(scroll,1)
         head=row(body,12);head.addWidget(Symbol('sliders' if action=='unlock' else 'layers',36,ACCENT,True));titles=column(head,5,1)
         titles.addWidget(label('确认解锁或更新所选功能' if updating else '确认解锁所选功能' if action=='unlock' else '确认关闭所选功能','heading'))
         titles.addWidget(label('本次仅影响下列功能，其他项目保持现状。','muted'))
@@ -42,14 +46,20 @@ class OperationConfirmation(QDialog):
             body.addWidget(label('当前为演示模式，不会连接或修改真实相机。','muted'))
         if action=='close':
             body.addWidget(label('将先恢复相关机身默认设置并独立回读，再关闭固件功能；设置结果不明时不会继续写固件。','muted'))
+            for feature in features:
+                if feature['id'] in ('native_english','ftp') and feature.get('close_notice'):
+                    body.addWidget(label(feature['close_notice'],'muted'))
         if not migration and any(f['id']=='fl23' for f in features):
             body.addWidget(label('关闭 FL2／FL3 会完整卸载其专属支持，保留其他已解锁功能。完成后务必断电重启，再检查创意外观菜单。' if action=='close' else 'FL2／FL3 与其他功能依次执行、分别核验；若中途失败，已完成的部分不会自动全部撤回，请先检查结果。','muted'))
         if not migration and any(f['id']=='creative_look_names' for f in features):
             body.addWidget(label('中文名称可独立关闭；未选择关闭的 FL2／FL3 保持。' if action=='close' else '中文名称覆盖主列表及编号 1～6；未选择的 FL2／FL3 保持当前状态。','muted'))
         if not migration and any(f['id']=='custom_shutter_sound' for f in features):
             body.addWidget(label('关闭会清除全部 10 个自定义声音槽及其设置。重新安装后，需要重新导入音频。基础「电子快门声音」可单独保留。' if action=='close' else '解锁自定义快门声会自动启用「电子快门声音」，写入 23 扇区菜单与十槽底座；断电取出电池至少 10 秒后装回，保持 USB 断开开机，待「电子快门声」显示槽位后再检查或连接。','muted'))
-        line(body)
-        buttons=row(body,10);buttons.addStretch()
+        line(layout)
+        if (action=='close' or migration) and any(f['id']=='custom_shutter_sound' for f in features):
+            warning=label('本次会清空 10 个自定义声音槽及设置，请保留原始音频。','amber')
+            warning.setObjectName('confirmationDataLoss');layout.addWidget(warning)
+        buttons=row(layout,10);buttons.addStretch()
         self.cancel_button=button(buttons,'返回调整',self.reject,'secondary')
         self.cancel_button.setObjectName('confirmationCancel')
         self.execute_button=button(buttons,('确认' if physical else '演示')+verb+f' {len(features)} 项',self.accept,'primary' if action=='unlock' else 'destructive')
@@ -58,6 +68,9 @@ class OperationConfirmation(QDialog):
         self.execute_button.setAutoDefault(True);self.cancel_button.setDefault(True)
         self.dim=QWidget(parent.centralWidget());self.dim.setStyleSheet('background:rgba(24,43,36,45);');self.dim.hide()
         self.finished.connect(lambda _:self.dim.hide())
+        screen=parent.screen()
+        height=min(720,screen.availableGeometry().height()-64) if screen else 720
+        self.resize(580,max(360,height))
     def showEvent(self,event):
         super().showEvent(event)
         self.dim.setGeometry(self.parentWidget().centralWidget().rect());self.dim.show();self.dim.raise_()

@@ -77,7 +77,7 @@ def device_lock(directory, *, observe_returned_settings=False):
     with contextlib.ExitStack() as stack:
         for path in (host_lock_path(), Path(directory) / "device.lock"):
             make_directory(path.parent)
-            lock = stack.enter_context(path.open("a+b"))
+            lock = stack.enter_context(host_io.open_lock(path))
             stack.enter_context(host_io.exclusive_lock(lock))
         from .package_installation import guard_pending_package_installation
         guard_pending_package_installation()
@@ -325,7 +325,7 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
             save_json(run_dir / "plan.json", plan)
             result["plan"] = plan
             if plan.get("guard_compatibility"):
-                progress(f"已识别 {len(plan['guard_compatibility'])} 个已知第三方回放筛选守卫状态。")
+                progress(f"已识别 {len(plan['guard_compatibility'])} 个已登记的兼容守卫状态。")
             if plan['compatible'] and action == 'close':
                 approval = dict(approval_guard=preparation_guard) if preparation_guard is not None else {}
                 preparation = prepare_close(backend, plan.get('selected_features', ()),

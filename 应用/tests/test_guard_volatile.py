@@ -127,7 +127,8 @@ class GuardVolatileTests(unittest.TestCase):
         profile = load_device_profile(load_catalog())
         self.assertEqual(raw["profile_sha256"], profile.digest)
         records = guard_volatile_overlay(profile)
-        self.assertEqual(sorted(records), [9, 14, 15, 17, 18, 29, 39, 40, 50])
+        self.assertEqual([(profile.entries[i]['device'],profile.entries[i]['device_offset']) for i in sorted(records)],
+                         [(0,42221568),(0,100666368),(0,100666880),(0,100716544),(0,100717056),(0,243794432)])
         for key, record in raw["records"].items():
             entry = profile.entries[int(key)]
             self.assertEqual(entry["role"], "guard")
@@ -139,3 +140,46 @@ class GuardVolatileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DirectoryPaddingTests(unittest.TestCase):
+    setUp = GuardVolatileTests.setUp
+    inspect = GuardVolatileTests.inspect
+    def test_only_unused_directory_tail_can_drift_and_raw_bytes_are_preserved(self):
+        base=bytearray(self.sectors[self.guard_index])
+        import struct
+        struct.pack_into('<IHBB',base,324,42,188,26,1)
+        base[332:358]=b'x'*26
+        expected=hashlib.sha256(base).hexdigest()
+        self.profile.entries[self.guard_index]['sha256']=expected
+        self.sectors[self.guard_index]=bytes(base)
+        data=overlay_for(self.profile,self.guard_index,expected)
+        data['records']['3'].update(normalization='ext2-directory-tail-padding',
+            directory_tail=dict(offset=324,minimum_size=36,record_size=188))
+        with patch.object(device_profile,'_guard_volatile_data',data):
+            changed=bytearray(base);changed[360:512]=b'old-deleted-file\0'.ljust(152,b'x')
+            sectors=list(self.sectors);sectors[self.guard_index]=bytes(changed)
+            plan,after=inspect_sectors(self.profile,sectors,'unlock')
+            self.assertTrue(plan['compatible'])
+            self.assertEqual(after[self.guard_index],bytes(changed))
+            self.assertNotIn(self.guard_index,plan['changed_indices'])
+            for at in (8,324,328,330,331,332,359):
+                invalid=bytearray(changed);invalid[at]^=1
+                sectors[self.guard_index]=bytes(invalid)
+                self.assertFalse(self.inspect(sectors)['compatible'],at)
+            data['records']['3']['directory_tail']['record_size']=192
+            with self.assertRaises(device_profile.CatalogError):guard_volatile_overlay(self.profile)
+
+    def test_fl23_and_primary_metadata_rules_agree_by_physical_location(self):
+        import json
+        from importlib.resources import files
+        primary=load_device_profile(load_catalog())
+        rules=guard_volatile_overlay(primary)
+        recipe=json.loads(files('a6700_unlock').joinpath('data/fl23/recipe.json').read_text())
+        guards={(r['device'],r['device_offset']):r for r in recipe['guards']}
+        for index,rule in rules.items():
+            row=primary.entries[index];guard=guards.get((row['device'],row['device_offset']))
+            if guard is None:continue
+            ignored={base+i for base in range(0,512,rule['inode_size']) for lo,hi in rule['fields'] for i in range(lo,hi)}
+            self.assertEqual(set(guard['ignored_offsets']),ignored)
+            self.assertEqual(guard['sha256'],rule['normalized_sha256'])

@@ -42,7 +42,11 @@ def header(recipe):
     if boot and (len(boot)!=2 or not all(r.get('boot_entry') for r in entries[-2:])):
         raise ValueError('AP/WBI boot entries must commit last')
     guards=[]
+    guard_locations=set()
     for row in recipe['guards']:
+        location=(row['device'],row['device_offset'])
+        if location in guard_locations:raise ValueError('Duplicate FL23 guard location; a guard must not alias another')
+        guard_locations.add(location)
         if row['device'] not in (0,1,2) or row['device_offset']%512:raise ValueError('Invalid FL23 guard')
         guards.append('{%dUL,%d,%s,%s}'%(row['device_offset'],row['device'],array(mask(row['ignored_offsets'])),array(bytes.fromhex(row['sha256']))))
     return ('struct Entry {unsigned long offset;unsigned char device;unsigned char mask[64];};\n'+
@@ -61,6 +65,24 @@ typedef unsigned char u8;
 typedef unsigned int u32;
 typedef unsigned long long u64;
 #include "sha256.h"
+static void failure_digest(unsigned phase,unsigned kind,unsigned index,const unsigned char *buf,
+                           const unsigned char *mask,const unsigned char *expected,int expected_is_hash){
+ unsigned char value[512],digest[32];
+ failure_detail[0]='F';failure_detail[1]='6';failure_detail[2]='7';failure_detail[3]='D';
+ for(unsigned i=0;i<4;i++){
+  failure_detail[4+i]=(unsigned char)(phase>>(i*8));
+  failure_detail[8+i]=(unsigned char)(kind>>(i*8));
+  failure_detail[12+i]=(unsigned char)(index>>(i*8));
+ }
+ for(unsigned i=0;i<512;i++)value[i]=mask&&(mask[i/8]&(1u<<(i%8)))?0:buf[i];
+ SHA256 h;sha_init(&h);sha_add(&h,value,512);sha_end(&h,digest);
+ for(unsigned i=0;i<32;i++)failure_detail[48+i]=digest[i];
+ sha_init(&h);sha_add(&h,buf,512);sha_end(&h,digest);
+ for(unsigned i=0;i<32;i++)failure_detail[80+i]=digest[i];
+ if(expected_is_hash)for(unsigned i=0;i<32;i++)failure_detail[16+i]=expected[i];
+ else{sha_init(&h);sha_add(&h,expected,512);sha_end(&h,digest);
+  for(unsigned i=0;i<32;i++)failure_detail[16+i]=digest[i];}
+}
 static int guard_hash(unsigned char *buf,const unsigned char *mask,const unsigned char *expected){
  unsigned char local[512],digest[32];
  for(unsigned i=0;i<512;i++)local[i]=mask[i/8]&(1u<<(i%8))?0:buf[i];
@@ -77,7 +99,7 @@ PRECHECK='''
     for(unsigned i=0;i<sizeof(EXTRA_GUARDS)/sizeof(EXTRA_GUARDS[0]);i++){
         const struct Guard *g=&EXTRA_GUARDS[i];
         if(!io(SYS_PREAD64,fds[g->device],buf,512,g->offset)){status=4;failed=ENTRY_COUNT+i;goto done;}
-        if(!guard_hash(buf,g->ignore,g->digest)){status=1;failed=ENTRY_COUNT+i;goto done;}
+        if(!guard_hash(buf,g->ignore,g->digest)){failure_digest(1,1,i,buf,g->ignore,g->digest,1);status=1;failed=ENTRY_COUNT+i;goto done;}
     }
 '''
 DISABLE='''
@@ -131,13 +153,24 @@ def build(recipe_path,carrier_path,sha_header,*,destination=None,variants_path=N
     guard='        if(!BUILD_WRITER) {'
     if any(text.count(m)!=1 for m in (boundary,marker,guard)):raise ValueError('Base transaction integration boundary changed')
     text=text.replace(boundary,GUARDS+'\n'+boundary).replace(marker,PRECHECK+'\n'+marker)
-    text=text.replace(guard,'        if(!guard_hash(buf,e->mask,TARGET_HASHES[i])){status=1;failed=i;goto done;}\n'+guard)
+    text=text.replace(guard,'        if(!guard_hash(buf,e->mask,TARGET_HASHES[i])){failure_digest(1,2,i,buf,e->mask,TARGET_HASHES[i],1);status=1;failed=i;goto done;}\n'+guard)
+    # Optional digest trailer is private to the FL23 v1 adapter. Successful
+    # frames and firmware writes are unchanged; never return raw guard bytes.
+    text=text.replace('static unsigned char output[REPLY + ENTRY_COUNT * 512u];',
+                      'static unsigned char output[REPLY + ENTRY_COUNT * 512u + 112u]; static unsigned char failure_detail[112];')
+    text=text.replace('    long fd=call4(SYS_OPENAT,AT_FDCWD,(long)result_path,0x241,0600);',
+                      '    unsigned detail_bytes=status&&failure_detail[0]?112u:0u;\n'
+                      '    if(detail_bytes){put32(40,flags|2u);for(unsigned i=0;i<112;i++)output[REPLY+count*512u+i]=failure_detail[i];}\n'
+                      '    long fd=call4(SYS_OPENAT,AT_FDCWD,(long)result_path,0x241,0600);')
+    text=text.replace('REPLY+count*512u,0)', 'REPLY+count*512u+detail_bytes,0)')
+    text=text.replace('if(!same(buf,before,512)) { status=1;failed=i;goto done; }',
+                      'if(!same(buf,before,512)) { failure_digest(1,3,i,buf,0,before,0);status=1;failed=i;goto done; }')
     marker='    if(BUILD_WRITER) for(unsigned i=0;i<ENTRY_COUNT;i++) {'
     if text.count(marker)!=1:raise ValueError('Native startup commit boundary changed')
     text=text.replace(marker,DISABLE+'\n'+marker)
     text=text.replace('if(same(before,after,512)) continue;','if(same(before,after,512)&&!touched[i]) continue;')
     text=text.replace('if(!same(buf,before,512)) { status=1;failed=i;goto rollback; }',
-                      'if(!current_preimage(i,buf,before)) { status=1;failed=i;goto rollback; }')
+                      'if(!current_preimage(i,buf,before)) { const unsigned char *expected=before;for(unsigned n=0;n<BOOT_COUNT;n++)if(BOOT_ENTRIES[n].index==i&&touched[i])expected=boot_before[n];failure_digest(2,3,i,buf,0,expected,0);status=1;failed=i;goto rollback; }')
     text=text.replace('touched[i]=1;written++;','if(!touched[i])written++;touched[i]=1;')
     if variants_path is None and (destination/'variants').is_dir():
         variants_path=destination/'variants'

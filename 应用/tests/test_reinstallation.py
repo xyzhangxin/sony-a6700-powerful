@@ -59,9 +59,13 @@ class ReinstallationTests(unittest.TestCase):
         ordinary = dict(status='inspected', plan=dict(features=observed[:1]))
         package = dict(status='inspected', plan=dict(features=observed[1:]))
         with tempfile.TemporaryDirectory() as directory,                 patch('a6700_unlock.operations._execute_session', return_value=ordinary),                 patch('a6700_unlock.fl23_package.perform', return_value=package),                 patch.object(service, '_perform_combined') as perform:
-            perform.return_value = dict(status='error', verified=False, write_attempted=False, error='close failed')
+            preparation = dict(status='required', ready=False, settings_write_attempted=True)
+            perform.return_value = dict(status='close-preparation-required', verified=False,
+                write_attempted=False, settings_write_attempted=True, close_preparation=preparation, error='close failed')
             result = service._perform_reinstallation(None, directory, lambda _: None, ['fl23'], plan['confirmation'])
             self.assertFalse(result['verified'])
+            self.assertTrue(result['settings_write_attempted'])
+            self.assertEqual(result['close_preparation'], preparation)
             self.assertEqual(perform.call_count, 1)
             self.assertEqual(perform.call_args.args[1], 'close')
             perform.reset_mock()

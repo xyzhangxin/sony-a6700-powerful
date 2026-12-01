@@ -11,12 +11,12 @@ from .package_installation import PackageBinding
 def assets():
     root = files('a6700_unlock').joinpath('data/native/custom-sound-binding')
     raw_manifest = root.joinpath('manifest.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '04a93939e329dc4abf256e8e0b2c8006b49892c451ac789d4f455df2c8d55f86':
+    if hashlib.sha256(raw_manifest).hexdigest() != '6ffd600decb04baa00e8d261f1ce6c16f92d7bb3d0796744a72baa55dee6bc49':
         raise DeviceError('声音加载器观察清单不匹配')
     manifest = json.loads(raw_manifest)
     if (manifest.get('schema') != 'a6700.custom-sound-binding/1'
             or manifest.get('host_sha256') != '799c133ff8fdf5ff0f095fcdec92f6c0ea03c68e0112a8288836ac244d7a2d0a'
-            or manifest.get('files', {}).get('probe.elf') != '3404b5f49db4a91f51e16b81a99fa3b81ed465ede9eb41b6dd3d82a2648e90a8'):
+            or manifest.get('files', {}).get('probe.elf') != 'e09145ee2cc67fe22c82a8e8a2b5afbf83a4b39a64f2c1df87debb0b2622a499'):
         raise DeviceError('不支持的声音加载器观察版本')
     for name, digest in manifest['files'].items():
         if '/' in name or name.startswith('.') or hashlib.sha256(root.joinpath(name).read_bytes()).hexdigest() != digest:
@@ -131,7 +131,9 @@ def diagnose_status8(raw, manifest=None):
             wrapper_early_abort_rc=int(w_early_abort_rc),
         )
     if autoload_present:
-        base.update(autoload_step=autoload_step, autoload_status=autoload_status)
+        base.update(autoload_step=autoload_step, autoload_status=autoload_status,
+                    autoload_version=int(cs_version), autoload_state=int(cs_detail[29]),
+                    autoload_published_count=int(cs_detail[19]).bit_count())
 
     if same_boot_session:
         base.update(category='same-boot-session', recovery_mode='power-cycle-wait')
@@ -214,7 +216,7 @@ def diagnose_status8(raw, manifest=None):
         )
         return message, base
 
-    if fl23_error != 0 and not receipt_matched:
+    if fl23_error != 0:
         base.update(category='fl23-worker-failed', recovery_mode='power-cycle-wait')
         message = (
             f'本次检查未检测到声音加载器的运行端点（原生状态 8：FL23 启动线程提前返回 {int(fl23_error)}）。'
@@ -222,11 +224,26 @@ def diagnose_status8(raw, manifest=None):
         )
         return message, base
 
+    if autoload_present and cs_version != 1:
+        base.update(category='autoload-version-unsupported', recovery_mode='collect-diagnostics')
+        return ('声音加载器观察版本不匹配（原生状态 8）。请保留音频并上传诊断报告，'
+                '先核对应用与机身载体版本；不要为消除提示关闭或重装自定义快门声。'), base
+
+    # Completion markers do not replace the native image, hook and owner guards.
+    # A rejected completed startup must not be reported as a timer still running.
+    if (receipt_matched and fl23_state == 6 and autoload_present
+            and autoload_status == 0 and autoload_step == 6):
+        base.update(category='startup-complete-probe-rejected', recovery_mode='collect-diagnostics')
+        return ('常驻与声音自动加载已报告完成，但运行端点校验未通过（原生状态 8）。'
+                '这不能判定为仍在启动，也不能据此确认声音已正常加载。'
+                '请保留 10 槽音频并上传诊断报告，注明机身是否显示槽位、能否切换和实际发声。'
+                '请勿反复断电或直接关闭／重装自定义快门声。'), base
+
     base.update(category='startup-in-progress', recovery_mode='power-cycle-wait')
     message = (
-        '本次检查未检测到声音加载器的运行端点（原生状态 8：常驻与声音加载仍在启动过程中或尚未完成挂载）。'
+        '本次检查未检测到声音加载器的运行端点（原生状态 8：尚未确认常驻与声音加载完成，具体原因待核对）。'
         '请不要直接关闭自定义快门声（关闭会清除 10 槽音频）；先断开 USB 与外接供电、取出电池至少 10 秒后装回，'
-        '保持 USB 断开开机，到「电子快门声」查看，出现槽位后重新连接。'
+        '保持 USB 断开开机，到「电子快门声」查看，出现槽位后重新连接。若完整断电后仍出现此提示，请上传诊断报告，勿重复重装。'
     )
     return message, base
 

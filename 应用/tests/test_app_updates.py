@@ -105,3 +105,199 @@ class AppUpdateTests(unittest.TestCase):
             self.assertTrue(seen[0].endswith('/v0.4.10/' + name + '.ed25519'))
             with self.assertRaises(ValueError):
                 download_install_signature(offer, archive, open_asset=lambda _: BytesIO(b'partial'))
+
+
+class SignedAppUpdateTests(unittest.TestCase):
+    def setUp(self):
+        import base64
+        from unittest.mock import patch
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from a6700_unlock.desktop import app_updates
+        self.module = app_updates
+        self.key = Ed25519PrivateKey.generate()
+        self.pin = patch.object(app_updates, '_PUBLIC_KEY', base64.b64encode(
+            self.key.public_key().public_bytes_raw()).decode())
+        self.pin.start()
+        self.addCleanup(self.pin.stop)
+        self.now = 1800000000
+        self.data = b'PK signed release bytes'
+        self.payload = dict(schema=1, version='0.5.4', issued_at=self.now - 60,
+                            expires_at=self.now + 86400, assets={})
+        for platform in ('macOS-arm64', 'Windows-x64'):
+            self.payload['assets'][platform] = dict(size=len(self.data), sha256=hashlib.sha256(self.data).hexdigest())
+        self.payload['assets']['macOS-arm64']['install_signature'] = base64.b64encode(b's' * 64).decode()
+
+    def document(self):
+        import base64
+        import copy
+        payload = copy.deepcopy(self.payload)
+        return dict(payload=payload, signature=base64.b64encode(self.key.sign(
+            self.module.index_signing_bytes(payload))).decode())
+
+    def check(self, **kwargs):
+        return check_app_update('0.5.3', system='win32', machine='AMD64', now=self.now,
+                                **dict({'fetch_index': lambda _: self.document()}, **kwargs))
+
+    def test_signed_index_platform_selection_and_embedded_mac_signature(self):
+        for system, machine, target in [('win32', 'AMD64', 'Windows-x64'), ('darwin', 'arm64', 'macOS-arm64')]:
+            offer = check_app_update('0.5.3', system=system, machine=machine, now=self.now,
+                                     fetch_index=lambda _: self.document())
+            self.assertEqual(offer['filename'], f'Powerful6700-0.5.4-{target}.zip')
+            self.assertTrue(offer['signed_index'])
+            if system == 'darwin':
+                with TemporaryDirectory() as directory:
+                    path = Path(directory) / offer['filename']
+                    download_install_signature(offer, path, open_asset=lambda _: self.fail('No extra network request'))
+                    self.assertEqual(path.with_suffix('.zip.ed25519').read_bytes(), b's' * 64)
+
+    def test_tampering_expiry_unknown_fields_and_missing_platform_fail_closed(self):
+        document = self.document()
+        document['payload']['assets']['Windows-x64']['sha256'] = '0' * 64
+        self.assertEqual(self.check(fetch_index=lambda _: document)['status'], 'unavailable')
+        for modify in (lambda p: p.update(expires_at=self.now), lambda p: p.update(issued_at=self.now+301),
+                       lambda p: p.update(version='../0.5.5'), lambda p: p.update(url='https://evil.invalid'),
+                       lambda p: p['assets'].pop('macOS-arm64'),
+                       lambda p: p['assets']['Windows-x64'].update(size=True)):
+            import copy
+            original = copy.deepcopy(self.payload)
+            modify(self.payload)
+            self.assertEqual(self.check()['status'], 'unavailable')
+            self.payload = original
+
+    def test_primary_and_static_github_fallback_never_call_api(self):
+        calls = []
+        def fetch(url):
+            calls.append(url)
+            if len(calls) == 1:
+                raise URLError('offline')
+            return self.document()
+        self.assertEqual(self.check(fetch_index=fetch)['status'], 'available')
+        self.assertEqual(calls, list(self.module._INDEX_URLS))
+        self.assertTrue(all('api.github.com' not in url for url in calls))
+
+    def test_cache_reverified_and_expiry_never_reported_up_to_date(self):
+        import json
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            self.assertEqual(self.check(cache_path=path)['status'], 'available')
+            def offline(_):
+                raise URLError('offline')
+            self.assertEqual(self.check(cache_path=path, fetch_index=lambda _: self.fail('Fresh cache'))['status'], 'available')
+            self.now += 700
+            self.assertEqual(self.check(cache_path=path, fetch_index=offline)['status'], 'available')
+            self.now += 86400
+            self.assertEqual(self.check(cache_path=path, fetch_index=offline)['status'], 'offline')
+            raw = json.loads(path.read_text())
+            raw['document'] = self.document()
+            raw['document']['payload']['version'] = '9.9.9'
+            path.write_text(json.dumps(raw))
+            self.assertEqual(self.check(cache_path=path, fetch_index=offline)['status'], 'offline')
+
+    def test_rate_limit_cooldown_persists_across_checks_then_retries(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            calls = []
+            def limited(url):
+                calls.append(url)
+                raise HTTPError(url, 429, 'limited', {'Retry-After': '120'}, None)
+            self.assertEqual(self.check(cache_path=path, fetch_index=limited)['status'], 'rate-limited')
+            self.assertEqual(len(calls), 2)
+            self.now += 119
+            self.assertEqual(self.check(cache_path=path, fetch_index=limited)['status'], 'rate-limited')
+            self.assertEqual(len(calls), 2)
+            self.now += 2
+            self.assertEqual(self.check(cache_path=path)['status'], 'available')
+
+    def test_cached_current_version_does_not_hide_network_failure_after_ttl(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            self.payload['version'] = '0.5.3'
+            self.assertEqual(self.check(cache_path=path)['status'], 'up-to-date')
+            self.now += 700
+            def offline(_):
+                raise URLError('offline')
+            self.assertEqual(self.check(cache_path=path, fetch_index=offline)['status'], 'offline')
+
+    def test_rollback_does_not_replace_newer_verified_cache(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            self.check(cache_path=path)
+            self.now += 700
+            self.payload['version'] = '0.5.2'
+            self.assertEqual(self.check(cache_path=path)['version'], '0.5.4')
+
+    def test_mirror_corruption_falls_back_with_same_digest_and_cleans_partials(self):
+        offer = self.check()
+        calls = []
+        def fetch(url):
+            calls.append(url)
+            return BytesIO(b'x' if len(calls) == 1 else self.data)
+        with TemporaryDirectory() as directory:
+            path = download_app_update(offer, Path(directory), lambda _: None, open_asset=fetch)
+            self.assertEqual(path.read_bytes(), self.data)
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(calls[0].startswith('https://6700.susukele.com/releases/v0.5.4/'))
+            self.assertTrue(calls[1].startswith('https://github.com/'))
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+            with self.assertRaises(ValueError):
+                download_app_update(offer, Path(directory), lambda _: None, open_asset=lambda _: BytesIO(b'bad'))
+            self.assertEqual(path.read_bytes(), self.data)
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+
+    def test_redirects_reject_credentials_ports_and_unknown_hosts(self):
+        from urllib.request import Request
+        handler = self.module._ReleaseAssetRedirects()
+        for url in ('http://github.com/a', 'https://evil.invalid/a', 'https://u@github.com/a', 'https://github.com:444/a'):
+            self.assertIsNone(handler.redirect_request(Request('https://github.com/a'), None, 302, '', {}, url))
+
+    def test_read_only_cache_does_not_block_a_valid_update(self):
+        from unittest.mock import patch
+        with TemporaryDirectory() as directory, patch.object(Path, 'mkdir', side_effect=PermissionError('read only')):
+            self.assertEqual(self.check(cache_path=Path(directory)/'index.json')['status'], 'available')
+
+    def test_malformed_cache_and_future_timestamp_cannot_suppress_fetch(self):
+        import json
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            for raw in ('[]', '{bad', json.dumps({'document': self.document(),
+                                                'checked_at': self.now + 100, 'retry_at': self.now + 10000})):
+                path.write_text(raw)
+                calls = []
+                def fetch(url):
+                    calls.append(url)
+                    return self.document()
+                self.assertEqual(self.check(cache_path=path, fetch_index=fetch)['status'], 'available')
+                self.assertEqual(len(calls), 1)
+
+    def test_site_publisher_requires_both_verified_archives_before_replacing_index(self):
+        import json
+        import importlib.util
+        script = Path(__file__).resolve().parents[1] / 'scripts/publish_app_update_index.py'
+        spec = importlib.util.spec_from_file_location('publish_index_test', script)
+        publisher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(publisher)
+        self.now = __import__('time').time()
+        self.payload.update(issued_at=int(self.now)-60, expires_at=int(self.now)+86400)
+        with TemporaryDirectory() as directory:
+            site = Path(directory)
+            index = site/'candidate.json'
+            index.write_text(json.dumps(self.document()))
+            release_dir = site/'releases/v0.5.4'
+            release_dir.mkdir(parents=True)
+            mac = release_dir/'Powerful6700-0.5.4-macOS-arm64.zip'
+            windows = release_dir/'Powerful6700-0.5.4-Windows-x64.zip'
+            mac.write_bytes(self.data)
+            with self.assertRaises(FileNotFoundError):
+                publisher.publish(index, site)
+            self.assertFalse((site/'updates/Powerful6700-update.json').exists())
+            windows.write_bytes(b'bad')
+            with self.assertRaises(ValueError):
+                publisher.publish(index, site)
+            windows.write_bytes(self.data)
+            target = publisher.publish(index, site)
+            self.assertEqual(target.read_bytes(), index.read_bytes())
+            original = target.read_bytes()
+            windows.write_bytes(b'bad')
+            with self.assertRaises(ValueError):
+                publisher.publish(index, site)
+            self.assertEqual(target.read_bytes(), original)

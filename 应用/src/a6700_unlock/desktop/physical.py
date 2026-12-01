@@ -46,7 +46,7 @@ def _build_custom_sound_row(matched_guards, package_result=None, *, installable=
                     from .aftercare import CUSTOM_SOUND_RECOVERY_NOTICE
                     reason += '\n' + CUSTOM_SOUND_RECOVERY_NOTICE
         elif state == 'partial':
-            reason = '检测到部分自定义快门声状态或菜单改动，可直接重新解锁补全或关闭彻底清除。'
+            reason = '检测到部分自定义快门声状态或菜单改动，请保留本次记录并上传诊断；需先核对具体状态，不能直接重装或关闭。'
         elif state == 'error':
             reason = (package_result.get('custom_sound_reason') or pkg_row.get('reason')
                       or '十槽自定义快门声状态异常，可直接关闭以彻底清理。')
@@ -606,7 +606,7 @@ class PhysicalService:
         run = Path(directory) / 'runs' / ('reinstall-' + uuid.uuid4().hex)
         make_directory(run)
         result = dict(action='unlock', status='error', verified=False, device_access=True,
-                      write_attempted=False, run_directory=str(run), components=[], full_backup=False)
+                      write_attempted=False, settings_write_attempted=False, run_directory=str(run), components=[], full_backup=False)
         try:
             ordinary = _execute_session(self.profile, backend, 'inspect', directory, progress,
                                         manage_backend=False)
@@ -631,6 +631,9 @@ class PhysicalService:
                                             features=selected, manage_backend=False)
                 result['components'].append(dict(action=action, result=part))
                 result['write_attempted'] |= bool(part.get('write_attempted'))
+                result['settings_write_attempted'] |= bool(part.get('settings_write_attempted'))
+                if part.get('close_preparation') is not None:
+                    result['close_preparation'] = part['close_preparation']
                 save_json(run / (action + '-result.json'), part)
                 if not part.get('verified') or part.get('status') not in ('completed', 'no-op', 'settings-prepared'):
                     result.update(status=part.get('status', 'error'),
