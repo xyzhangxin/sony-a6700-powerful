@@ -64,6 +64,28 @@ def feature_rows(rows):
     return output
 
 
+def package_observation_summary(value):
+    """Fixed install layers for partial-state diagnosis, without raw content."""
+    if not isinstance(value, dict): return None
+    states = ('enabled', 'disabled', 'partial')
+    result = {key:value[key] for key in ('fl23_state','startup','cp','native_fl23','names_state',
+                                       'custom_sound_state','menu_state') if value.get(key) in states}
+    for key in ('carrier_present', 'whole_close_ready'):
+        if type(value.get(key)) is bool: result[key] = value[key]
+    for key,limit in (('carrier_flags',7),('active_flags',7),('owned_mask',7),('carrier_revision',255)):
+        if type(value.get(key)) is int and 0 <= value[key] <= limit:result[key] = value[key]
+    units = value.get('cp_unit_states')
+    if isinstance(units,list):
+        result['cp_unit_states'] = [s for s in units[:16] if s in ('original','enabled','unknown')]
+    parts = value.get('menu_parts')
+    if isinstance(parts,list):
+        names = {'part-01-append','part-02-size','part-03-index','part-04-prepare','part-05-lookup','part-06-publish'}
+        result['menu_parts'] = [dict(part=p['part'],state=p['state']) for p in parts[:6]
+                                if isinstance(p,dict) and isinstance(p.get('part'),str)
+                                and p['part'] in names and p.get('state') in states]
+    return result or None
+
+
 def custom_sound_runtime_summary(runtime):
     """Return strictly allowlisted scalar telemetry for custom-sound probe checks."""
     if not isinstance(runtime, dict):
@@ -141,6 +163,8 @@ def collect(state_dir):
                 item["selected_features"] = [x for x in selected
                                              if isinstance(x, str) and x in FEATURES]
             item["final_features"] = feature_rows(result.get("final_features"))
+            observation = package_observation_summary(result.get('package_observation'))
+            if observation is not None:item['package_observation'] = observation
             plan = result.get("plan")
             if isinstance(plan, dict):
                 item["observed_features"] = feature_rows(plan.get("features"))

@@ -16,6 +16,46 @@ from a6700_unlock.feedback import auto_failure_enabled, build_feedback, set_auto
 
 
 class AppSupportTests(unittest.TestCase):
+    def test_partial_package_layers_survive_redaction_without_raw_values(self):
+        from a6700_unlock.failure_feedback import subtransaction_files
+        observation=dict(startup='partial',cp='enabled',native_fl23='disabled',carrier_present=True,
+            carrier_flags=7,active_flags=0,owned_mask=1,carrier_revision=12,whole_close_ready=True,
+            cp_unit_states=['original','enabled'],menu_state='enabled',
+            menu_parts=[dict(part='part-01-append',state='partial',raw='private')],
+            raw_sectors='private',path='/private/device',identity='private')
+        child=dict(action='inspect',status='error',package_observation=observation,
+                   plan=dict(features=[dict(id='fl23',state='partial')]))
+        files=subtransaction_files(dict(package_close_preflight=child))
+        result=files['subtransactions/01-package_close_preflight/result.json']['package_observation']
+        self.assertEqual(result['carrier_flags'],7);self.assertEqual(result['active_flags'],0)
+        self.assertEqual(result['cp_unit_states'],['original','enabled'])
+        self.assertEqual(result['menu_parts'],[dict(part='part-01-append',state='partial')])
+        self.assertNotIn('private',json.dumps(files))
+
+    def test_partial_reinstallation_rejection_is_actionable_before_device_access(self):
+        from a6700_unlock.desktop import physical_bridge
+        from a6700_unlock.reinstallation import ReinstallationStateError
+        with tempfile.TemporaryDirectory() as folder:
+            controller=DesktopController(None,mode='physical',physical_state_dir=folder)
+            output=io.StringIO()
+            with patch.object(physical_bridge,'DesktopController',return_value=controller),\
+                 patch.object(controller,'reserve',side_effect=ReinstallationStateError('请先完整关闭共享功能包。本次未写入。')),\
+                 patch.object(controller.service,'perform') as camera,\
+                 patch('sys.argv',['test','--state-dir',folder]),\
+                 patch('sys.stdin',io.StringIO('{"command":"unlock"}\n{"command":"shutdown"}\n')),\
+                 patch('sys.stdout',output):physical_bridge.main()
+            errors=[json.loads(s) for s in output.getvalue().splitlines() if json.loads(s)['type']=='error']
+            self.assertEqual(errors[0]['code'],'package-state-recovery-required')
+            self.assertIn('完整关闭',errors[0]['message']);camera.assert_not_called()
+            # A rejected shared-package preflight must stop even the unrelated
+            # ordinary installer; there must be no "half installed" prefix.
+            with patch('a6700_unlock.fl23_package.perform',return_value=dict(
+                        status='error',write_attempted=False,error='共享功能包处于部分安装。')) as package,\
+                    patch('a6700_unlock.operations._execute_session') as ordinary:
+                result=controller.service._perform_combined(None,'unlock',Path(folder),lambda _:None,
+                    ['ftp','fl23','creative_look_names','custom_shutter_sound'])
+            self.assertFalse(result['write_attempted']);self.assertFalse(result['plan']['compatible'])
+            self.assertTrue(package.call_args.kwargs['validate_unlock']);ordinary.assert_not_called()
     def test_package_caught_exception_retains_diagnostic_site_without_raw_error(self):
         from types import SimpleNamespace
         from a6700_unlock import fl23_package

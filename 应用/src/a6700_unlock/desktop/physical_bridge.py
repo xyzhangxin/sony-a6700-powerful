@@ -10,7 +10,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-from queue import Empty, Full, Queue
 import sys
 from threading import Event, Lock, Thread
 import time
@@ -28,6 +27,8 @@ from ..usage import UsageReporter
 from ..failure_feedback import FailureTrace, build_failure_archive, failure_details
 from .. import feedback as failure_feedback
 from ..feedback import build_feedback
+from ..feedback_delivery import FailureDelivery
+from ..reinstallation import ReinstallationStateError
 
 
 def main():
@@ -38,13 +39,14 @@ def main():
                         help='功能状态备份目录；默认 ~/Documents/A6700 Backups')
     args = parser.parse_args()
 
-    usage = UsageReporter(args.state_dir)
-    feedback_state = args.state_dir or default_state_dir()
+    controller = DesktopController(None, mode='physical', physical_state_dir=args.state_dir,
+                                   physical_backup_dir=args.backup_dir)
+    feedback_state = args.state_dir or getattr(controller.service, 'state_dir', None) or default_state_dir()
+    usage = UsageReporter(feedback_state)
     failure_report = None
     failure_archive = None
     failure_export = None
     failure_upload_lock = Lock()
-    automatic_reports = Queue(maxsize=4)
     automatic_thread = None
     failure_preview_id = None
     support_thread = None
@@ -61,13 +63,15 @@ def main():
                 report, description, state_dir=feedback_state,
                 include_artifact=False, email=email, failure_archive=archive)
 
-    def upload_automatic_failures():
-        while True:
-            report, archive = automatic_reports.get()
-            try:
-                send_failure(report, archive, automatic=True)
-            except (OSError, ValueError, TypeError, KeyError):
-                pass
+    def send_saved_failure(job, archive):
+        if job.get('legacy_record'):
+            with failure_upload_lock:
+                if not failure_feedback.auto_failure_enabled(feedback_state): return None
+                return failure_feedback.retry_saved_feedback(job['legacy_record'], delivery.legacy_state(job))
+        return send_failure(job['report'], archive, job['description'], job['email'], automatic=job['automatic'])
+
+    delivery = FailureDelivery(feedback_state, send_saved_failure,
+        changed=lambda: emit('state', state=controller.snapshot()))
 
     def emit(kind, request_id=None, *, failure_outcome=None, host_evidence=None, **values):
         nonlocal failure_report, failure_archive, failure_export, failure_preview_id
@@ -80,6 +84,7 @@ def main():
                 pass
             state['usage'] = usage.snapshot()
             state['automatic_failure_feedback'] = failure_feedback.auto_failure_enabled(feedback_state)
+            state['feedback_delivery'] = delivery.snapshot()
             if state.get('busy') and failure_trace.identity != state.get('operation_id'):
                 failure_trace.begin(state['operation_id'], state)
             outcome = failure_outcome if failure_outcome is not None else controller.last_report
@@ -102,7 +107,7 @@ def main():
                         archive_event.update(step_id='diagnostic_archive_build_failed', status='failed')
                         failure_archive = None
                         failure_export = None
-                    if automatic_thread is not None and state['automatic_failure_feedback']:
+                    if state['automatic_failure_feedback']:
                         scheduled = candidate, failure_archive
             elif state.get('busy'):
                 failure_report = None
@@ -114,12 +119,13 @@ def main():
                   file=protocol_output)
         if scheduled is not None:
             try:
-                automatic_reports.put_nowait(scheduled)
-            except Full:
-                pass
+                delivery.submit(*scheduled, automatic=True)
+            except (OSError, ValueError, TypeError, KeyError):
+                delivery.last = dict(status='error', message='自动日志未能保存，请点击上传本次异常日志，或导出报告交给维护者。')
+            # Show queue persistence/failure immediately, even if networking is
+            # disabled or the previous upload is still in progress.
+            emit('state', state=controller.snapshot())
 
-    controller = DesktopController(None, mode='physical', physical_state_dir=args.state_dir,
-                                   physical_backup_dir=args.backup_dir)
     thread = None
     update_thread = None
     app_update_thread = None
@@ -721,7 +727,7 @@ def main():
             last_diagnostic = dict(status='not_requested', path=None,
                                    operation_id=str(uuid.uuid4()), mode='not_requested', events=[])
         include_artifact = bool(last_diagnostic.get('status') == 'collected' and last_diagnostic.get('path'))
-        result = feedback.upload_feedback(last_diagnostic, description,
+        result = feedback.upload_feedback(last_diagnostic, description, state_dir=feedback_state,
                                           include_artifact=include_artifact, images=images)
         emit('feedback-result', result=result, request_id=request_id)
 
@@ -739,7 +745,7 @@ def main():
                 try:
                     if command == 'start_usage':
                         if automatic_thread is None:
-                            automatic_thread = Thread(target=upload_automatic_failures, daemon=True)
+                            automatic_thread = Thread(target=delivery.run, daemon=True)
                             automatic_thread.start()
                         usage.start_session()
                     else:
@@ -755,12 +761,7 @@ def main():
                     failure_feedback.set_auto_failure_enabled(feedback_state, enabled)
                 except OSError:
                     raise ValueError('自动上传设置未能保存，请稍后重试。') from None
-                if not enabled:
-                    while True:
-                        try:
-                            automatic_reports.get_nowait()
-                        except Empty:
-                            break
+                delivery.wake.set()
                 emit('state', state=controller.snapshot(), request_id=request_id)
                 continue
             if command == 'preview_failure_feedback':
@@ -796,10 +797,12 @@ def main():
                     continue
                 def upload_failure(report=report, archive=archive, description=description, email=email, identity=request_id):
                     try:
-                        value = send_failure(report, archive, description, email)
+                        key = delivery.submit(report, archive, automatic=False, description=description, email=email)
+                        value = delivery.deliver(key)
                     except Exception:
                         value = dict(status='error', error='日志上传未完成，请稍后重试。')
                     emit('failure-feedback-result', result=value, request_id=identity)
+                    emit('state', state=controller.snapshot())
                 support_thread = Thread(target=upload_failure, daemon=True)
                 support_thread.start()
                 continue
@@ -1045,8 +1048,11 @@ def main():
             else:
                 raise ValueError('未知真实设备命令。')
             emit('state', state=state, request_id=request_id)
+        except ReinstallationStateError as exc:
+            emit('error', message=str(exc), code='package-state-recovery-required', request_id=request_id)
         except (ValueError, TypeError, KeyError):
             emit('error', message='当前操作不可用，请先完成前置步骤或等待当前操作结束。', request_id=request_id)
+    delivery.close()
     if support_thread is not None:
         support_thread.join(timeout=6)
     controller.cancel.set()

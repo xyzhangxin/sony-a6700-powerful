@@ -380,6 +380,10 @@ struct OperationFailureView: View {
                 if !physical { Text("也可在右上角“演示设置”切换场景。").font(.system(size: 11)).foregroundColor(UI.muted) }
                 Spacer()
             }
+            if physical, let delivery = model.state?.feedback_delivery, delivery.status != "idle" {
+                Text(delivery.message).font(.system(size: 12)).foregroundColor(UI.muted)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
         }
     }
     private var nextStep: String {

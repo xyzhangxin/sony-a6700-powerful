@@ -198,6 +198,9 @@ class Views:
         automatic.setEnabled(prior_automatic is not None and not self.inflight and not self.state.get('busy'))
         layout.addWidget(automatic)
         layout.addWidget(label('默认开启。失败时发送本次脱敏预检、写入计划、操作结果和最近的请求及回包状态。连接故障还记录 USB 模式与产品型号、驱动类别与系统错误编号。报告不含邮箱，保留 30 天。', 'muted'))
+        delivery = self.state.get('feedback_delivery') or {}
+        if delivery.get('message'):
+            layout.addWidget(label(delivery['message'], 'muted'))
         actions = row(layout)
         actions.addStretch()
         button(actions, '保存', dialog.accept, 'primary')
@@ -640,6 +643,9 @@ class Views:
             if self.physical and r.get('status') not in ('cancelled','connection-released'):
                 button(b,'上传本次异常日志',self.show_failure_feedback,'quiet')
             b.addStretch()
+            delivery = s.get('feedback_delivery') or {}
+            if self.physical and delivery.get('status') != 'idle' and delivery.get('message'):
+                l.addWidget(label(delivery['message'], 'muted'))
 
     def success(self,l,r,after):
         action=self.state.get('action')

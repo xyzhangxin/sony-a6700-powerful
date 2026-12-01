@@ -780,15 +780,17 @@ class RevisionUpdateTests(unittest.TestCase):
 
 
 class CustomSoundPackageOptionsTests(unittest.TestCase):
-    def run_flow(self, *, check_conflicts=False):
+    def run_flow(self, *, check_conflicts=False, partial_mode=None):
         import contextlib
         import a6700_unlock.fl23_package as module
         from a6700_unlock.custom_sound_capability_package import load_custom_sound_menu_ui_assets
         recipe=synthetic();entries=[]
-        for index,device in enumerate((0,1,0,2)):
+        for index,device in enumerate((0,1,0,2,0,0)):
             entry=dict(index=index,device=device,device_offset=512*(index+1),unmanaged_sha256=sha(bytes(512)),
                 edits=[dict(offset=4,disabled='00000000',enabled='01010101')])
             if index<2:entry['boot_entry']=True
+            if index>=4:entry['scope']='native_fl23'
+            if index==3:entry['edits'].append(dict(offset=8,disabled='00000000',enabled='02020202'))
             entries.append(entry)
         recipe['entries']=entries
         spec=dict(key=123,bytes=2,before_sha256=sha(b'\0\0'),after_sha256=sha(b'\1\0'),
@@ -873,6 +875,51 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
             r2=module.perform_options(package,backend,'unlock',Path(tmp),lambda _:None,['custom_shutter_sound'])
             self.assertEqual(r2['status'],'completed');self.assertEqual(state['file_id'],7)
             self.assertEqual(state['menu_calls'],['unlock']);self.assertEqual(state['menu_state'],'enabled')
+            if partial_mode is not None:
+                all_ids=['fl23','creative_look_names','custom_shutter_sound']
+                if partial_mode in ('boot-mixed','startup-off','pending','unknown-menu'):
+                    state['blocks']=[before_blocks[i] if (partial_mode=='startup-off' and e['device']!=2)
+                                     or (e.get('boot_entry') and (partial_mode!='boot-mixed' or i==0)) else b
+                                     for i,(e,b) in enumerate(zip(entries,state['blocks']))]
+                if partial_mode=='cp-original':state['unit']=b'\0\0'
+                if partial_mode in ('native-partial','native-fl23-only'):state['blocks'][4]=before_blocks[4]
+                if partial_mode=='native-fl23-only':
+                    state.update(file_id=1,menu_state='disabled');all_ids=['fl23']
+                if partial_mode=='cp-code-partial':
+                    raw=bytearray(state['blocks'][3]);raw[4:8]=bytes(4);state['blocks'][3]=bytes(raw)
+                if partial_mode=='menu-partial':state['menu_state']='partial'
+                if partial_mode=='unknown-menu':state['menu_state']='unknown'
+                if partial_mode=='pending':state['mask']=3
+                if partial_mode=='unknown-bytes':
+                    raw=bytearray(state['blocks'][0]);raw[500]=99;state['blocks'][0]=bytes(raw)
+                if partial_mode=='no-file':state.update(file_id=0,present=False,mask=0)
+                before_events=list(state['events']);before_wipes=state['wipes']
+                # Read-only close preflight must neither wipe nor normalize.
+                pre=module.perform_options(package,backend,'inspect',Path(tmp),lambda _:None,all_ids,validate_close=True)
+                blocked=partial_mode in ('pending','unknown-menu','unknown-bytes')
+                self.assertEqual(pre['status'],'error' if blocked else 'inspected',pre)
+                self.assertFalse(pre['write_attempted']);self.assertEqual(state['events'],before_events)
+                if blocked:
+                    result=module.perform_options(package,backend,'close',Path(tmp),lambda _:None,all_ids)
+                    self.assertEqual(result['status'],'error');self.assertFalse(result['write_attempted'])
+                    self.assertEqual(state['wipes'],before_wipes)
+                    return
+                self.assertTrue(pre['close_ready']);self.assertTrue(pre['package_observation']['whole_close_ready'])
+                if partial_mode not in ('cp-original','menu-partial','native-fl23-only'):
+                    # Unselected shared options must never be guessed or erased.
+                    for action,opts in (('close',{}),('inspect',{'validate_close':True}),
+                                        ('unlock',{}),('inspect',{'validate_unlock':True})):
+                        refused=module.perform_options(package,backend,action,Path(tmp),lambda _:None,['fl23'],**opts)
+                        self.assertEqual(refused['status'],'error',refused)
+                        self.assertFalse(refused['write_attempted']);self.assertEqual(state['events'],before_events)
+                result=module.perform_options(package,backend,'close',Path(tmp),lambda _:None,all_ids)
+                self.assertEqual(result['status'],'completed',result);self.assertTrue(result['verified'])
+                self.assertTrue(result['service_restore_verified'])
+                self.assertTrue(all(r['state']=='disabled' for r in result['final_features']))
+                self.assertEqual(state['unit'],b'\0\0');self.assertEqual(state['blocks'],before_blocks)
+                self.assertFalse(state['present']);self.assertEqual(state['wipes'],before_wipes+int('custom_shutter_sound' in all_ids))
+                self.assertEqual(state['menu_state'],'disabled')
+                return
             with mock.patch.object(module, '_INCOMPATIBLE_MENU_CARRIERS', blocked_carriers if check_conflicts else {}):
                 if check_conflicts:
                     observed=module.perform_options(package,backend,'inspect',Path(tmp),lambda _:None)
@@ -895,6 +942,14 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
             self.assertEqual(state['wipes'],1)
     def test_unified_custom_sound_lifecycle_preserves_fl23_names_and_wipes_csnd_on_close(self):
         self.run_flow()
+
+    def test_known_partial_states_support_explicit_complete_close_only(self):
+        for mode in ('boot-mixed','startup-off','cp-original','native-partial','native-fl23-only','cp-code-partial','menu-partial','no-file'):
+            with self.subTest(mode=mode):self.run_flow(partial_mode=mode)
+
+    def test_pending_upload_and_unknown_menu_do_not_enter_partial_cleanup(self):
+        for mode in ('pending','unknown-menu','unknown-bytes'):
+            with self.subTest(mode=mode):self.run_flow(partial_mode=mode)
 
     def test_known_incompatible_carriers_block_writes_but_allow_closing_custom_sound(self):
         self.run_flow(check_conflicts=True)

@@ -138,7 +138,8 @@ def host_events(evidence, phase, elapsed):
         for name, state in row.get('records', {}).items():
             if state != 'present':
                 yield event('setting_record_' + name + '_' + state, 'unknown', 'prepare_settings')
-        for name in ('service_restore_verified', 'request_bound', 'native_reply_valid', 'proof_bound'):
+        for name in ('service_restore_verified', 'request_bound', 'native_reply_valid', 'proof_bound',
+                     'setter_entered', 'setter_returned'):
             if name in row:
                 yield event('setting_' + name + ('_yes' if row[name] else '_no'),
                             'passed' if row[name] else 'failed', 'prepare_settings')
@@ -146,6 +147,8 @@ def host_events(evidence, phase, elapsed):
             yield event('setting_native_status_' + str(row['native_status']), 'observed', 'prepare_settings')
         if 'native_reply_reason' in row:
             yield event('setting_reply_' + row['native_reply_reason'], 'observed', 'prepare_settings')
+        if 'receipt_outcome' in row:
+            yield event('setting_outcome_' + row['receipt_outcome'], 'observed', 'prepare_settings')
         for step in row.get('transport_steps', ()):
             if 'operation' in step:
                 label = 'setting_' + step['operation']

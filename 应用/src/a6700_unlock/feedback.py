@@ -22,6 +22,7 @@ import uuid
 import zipfile
 
 from . import __version__
+from .host_io import default_state_dir
 
 API_BASE = 'https://powerful6700-api.susukele.com'
 
@@ -105,7 +106,7 @@ def recover_diagnostic(state_dir=None, download_dir=None):
     Only bounded FL23 ZIP names and existing feedback metadata are read. An
     unfinished camera recorder always takes precedence in the bridge.
     """
-    state = Path(state_dir) if state_dir is not None else Path.home() / 'Library/Application Support/a6700-unlock'
+    state = Path(state_dir) if state_dir is not None else default_state_dir()
     downloads = Path(download_dir) if download_dir is not None else Path.home() / 'Downloads'
     records = []
     for folder in ('feedback-sent', 'feedback-pending'):
@@ -193,7 +194,7 @@ def _request_with_retries(opener, request, attempts=3, timeout=15, *, retry_stor
 
 
 def upload_feedback(result, description='', state_dir=None, api_base=API_BASE, opener=None, include_artifact=False, images=None, connection_factory=None, *, email='', failure_archive=None):
-    state = Path(state_dir) if state_dir is not None else Path.home() / 'Library/Application Support/a6700-unlock'
+    state = Path(state_dir) if state_dir is not None else default_state_dir()
     pending = state / 'feedback-pending'
     sent = state / 'feedback-sent'
     pending.mkdir(parents=True, exist_ok=True)
@@ -286,19 +287,68 @@ def upload_feedback(result, description='', state_dir=None, api_base=API_BASE, o
         return dict(status='error', error='云端返回内容未确认，报告仍保留在本机。',
                         feedback_id=feedback['feedback_id'])
     except urllib.error.HTTPError as exc:
-        code = _error_code(exc.read())
+        with exc:
+            code = _error_code(exc.read())
         status = {'rate_limited': 'rate_limited', 'daily_budget_exceeded': 'rate_limited',
                   'feedback_conflict': 'conflict', 'feedback_unavailable': 'unavailable',
                   'feedback_expired': 'unavailable', 'feedback_paused': 'paused'}.get(code, 'error')
-        return dict(status=status, error_code=code, feedback_id=feedback['feedback_id'],
-                    error='云端暂未接收；已保留同一份待发送报告，不会自动重试。')
+        message = ('今日反馈接收额度已满，报告保留在本机。' if code == 'daily_budget_exceeded' else
+                   '上传过于频繁，请稍后重试，报告保留在本机。' if code == 'rate_limited' else
+                   '云端暂未接收；已保留同一份待发送报告，可使用原报告重试。')
+        retry = (exc.headers or {}).get('Retry-After', '')
+        return dict(status=status, error_code=code, http_status=exc.code, feedback_id=feedback['feedback_id'],
+                    retry_after=min(86400, int(retry)) if str(retry).isdigit() else 0, error=message)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         detail = str(getattr(exc, 'reason', exc) or exc).strip()
         return dict(status='unknown', feedback_id=feedback['feedback_id'],
                     error='无法连接云端：%s；已保留同一份待发送报告。若本机把 susukele.com 解析到内网地址，请在路由器 DNS 中为 API 域名设置公网例外。' % (detail or '连接失败'))
 
+def retry_saved_feedback(record_id, state_dir, *, opener=None, api_base=API_BASE):
+    """Retry an already-consented legacy JSON without inventing a new ID/token.
+    Old apps did not persist failure ZIPs; do not claim those were uploaded.
+    """
+    if not re.fullmatch(r'[a-f0-9-]{36}(?:-[a-f0-9]{16})?', record_id):
+        raise ValueError('待发送反馈编号无效。')
+    state = Path(state_dir)
+    path = state/'feedback-pending'/(record_id+'.json')
+    if not path.exists():
+        path = state/'feedback-sent'/(record_id+'.json')
+        if path.is_file() and not path.is_symlink():
+            return dict(status='received', feedback_id=json.loads(path.read_text())['payload']['feedback_id'],
+                        legacy_summary_only=True)
+        raise ValueError('待发送反馈记录不存在。')
+    if path.is_symlink() or path.stat().st_size > 2*1024*1024:
+        raise ValueError('待发送反馈记录无效。')
+    saved = json.loads(path.read_text(encoding='utf-8'))
+    payload, token = saved['payload'], saved['delete_token']
+    body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()
+    if (hashlib.sha256(body).hexdigest() != saved['body_sha256'] or
+            payload.get('consent_version') != 'feedback-v1' or
+            str(uuid.UUID(payload['feedback_id'])) != payload['feedback_id'] or
+            payload['diagnostic']['operation_id'] != record_id[:36] or
+            not re.fullmatch('[a-f0-9]{64}', token)):
+        raise ValueError('待发送反馈完整性校验失败。')
+    request = urllib.request.Request(api_base.rstrip('/')+'/v1/feedback', data=body, method='POST',
+        headers={'Content-Type':'application/json','X-Delete-Token':token,'User-Agent':_user_agent()})
+    try:
+        status, raw = _request_with_retries(opener or urllib.request.urlopen, request)
+        value = json.loads(raw)
+        if status not in (200,201) or value.get('status') != 'received':
+            return dict(status='unknown', error='旧版待发送反馈仍未获得云端回执。')
+        sent = state/'feedback-sent';sent.mkdir(parents=True, exist_ok=True)
+        path.replace(sent/path.name)
+        return dict(status='received', feedback_id=payload['feedback_id'], legacy_summary_only=True)
+    except urllib.error.HTTPError as exc:
+        with exc:
+            code = _error_code(exc.read())
+        return dict(status='rate_limited' if exc.code == 429 else 'error', error_code=code, http_status=exc.code,
+                    error='旧版待发送反馈暂未接收，仍保留在本机。')
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return dict(status='unknown', error='旧版待发送反馈连接失败，仍保留在本机。')
+
+
 def upload_artifact(result, state_dir=None, api_base=API_BASE, opener=None, *, raw=None, record_id=None):
-    state = Path(state_dir) if state_dir is not None else Path.home() / 'Library/Application Support/a6700-unlock'
+    state = Path(state_dir) if state_dir is not None else default_state_dir()
     operation_id = record_id or result.get('operation_id')
     if not operation_id or (raw is None and not result.get('path')):
         return dict(status='error', error='缺少可上传的 ZIP 附件。')
@@ -360,7 +410,7 @@ def _feedback_record(result, state):
 
 
 def upload_image(result, path, state_dir=None, api_base=API_BASE, connection_factory=None):
-    state = Path(state_dir) if state_dir is not None else Path.home() / 'Library/Application Support/a6700-unlock'
+    state = Path(state_dir) if state_dir is not None else default_state_dir()
     saved = _feedback_record(result, state)
     feedback_id, token = saved['payload']['feedback_id'], saved['delete_token']
     path = Path(path)

@@ -2,9 +2,9 @@
 
 **简体中文** | [English](README.en.md) | [Español](README.es.md)
 
-当前发行版本为 **0.5.4**，Mac 与 Windows 使用同一共用核心及能力包。本版新增原生英文菜单、补齐 FTP 自定义键选项，修复部分连接、声音加载检测和关闭流程问题，并提供官网签名更新清单及更完整的诊断。升级提醒和已知限制见 [变更记录](CHANGELOG.md)、[验证记录](docs/VALIDATION.md) 与 [发行页](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/v0.5.4)。
+当前发行版本为 **0.5.4（同版本修订）**，Mac 与 Windows 使用同一共用核心及能力包。本版新增原生英文菜单、补齐 FTP 自定义键选项，修复部分连接、声音加载检测和关闭流程问题，并提供官网签名更新清单及更完整的诊断。升级提醒和已知限制见 [变更记录](CHANGELOG.md)、[验证记录](docs/VALIDATION.md) 与 [发行页](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/v0.5.4)。
 
-Mac 已由维护者实机验收；Windows 完成 747 项严格原生回归、32 项成品自检及新包实机连接、识别、声音加载检测和正常断开退出。不同机身、实际上传和长期使用范围按独立证据记录，不将全部症状视为已解决。
+初版0.5.4已由维护者完成Mac／Windows实机连接、识别、声音加载检测和正常退出验收；本次同版本修订的离线验收与故障机回测单独记录。不同机身、实际上传和长期使用范围按独立证据记录，不将全部症状视为已解决。
 
 本地开发新增有界 USB 脚本会话：研究工程 `scripts/msc-tool run -- <脚本>` 在一个调试台任务内复用认证，SDK／CLI 调用同一固定事务核心。计划摘要执行、期限排空、未闭合请求门禁与使用示例见 [MSC会话说明](docs/MSC-SESSION.md)。已实机通过连续读取与MSC恢复，真实写入回滚和Windows实机尚未验收，未发布。
 

@@ -206,7 +206,8 @@ class BridgeGuidedTests(unittest.TestCase):
                         dict(command='shutdown')]
             stdin = io.StringIO(''.join(json.dumps(row) + '\n' for row in commands))
             calls = []
-            def fake_upload(result, description, include_artifact=False, images=None):
+            def fake_upload(result, description, include_artifact=False, images=None, state_dir=None):
+                self.assertEqual(Path(state_dir),Path(folder))
                 calls.append(dict(result=result, include_artifact=include_artifact))
                 return dict(status='received', feedback_id='22222222-2222-4222-8222-222222222222')
             with patch('a6700_unlock.feedback.upload_feedback', side_effect=fake_upload), \
@@ -268,7 +269,8 @@ class BridgeGuidedTests(unittest.TestCase):
             ]
             stdin = io.StringIO(''.join(json.dumps(row) + '\n' for row in commands))
             uploaded = {}
-            def fake_upload(result, description, include_artifact=False, images=None):
+            def fake_upload(result, description, include_artifact=False, images=None, state_dir=None):
+                self.assertEqual(Path(state_dir),Path(folder))
                 uploaded.update(result=result, description=description, include_artifact=include_artifact)
                 return dict(status='received', feedback_id='22222222-2222-4222-8222-222222222222')
             recorder = dict(operation_id='operation', nonce='00' * 16, mapping='0x44000000',
@@ -338,7 +340,8 @@ class BridgeGuidedTests(unittest.TestCase):
                      operation_id='operation', mode='guided', service_recovery_required=False),
             ]
             uploaded = {}
-            def fake_upload(result, description, include_artifact=False, images=None):
+            def fake_upload(result, description, include_artifact=False, images=None, state_dir=None):
+                self.assertEqual(Path(state_dir),Path(folder))
                 uploaded.update(result=result, description=description, include_artifact=include_artifact)
                 return dict(status='received', feedback_id='33333333-3333-4333-8333-333333333333')
             with patch('a6700_unlock.guided_diagnostics.stable_msc_observed', return_value=True), \

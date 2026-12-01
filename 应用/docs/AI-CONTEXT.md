@@ -31,7 +31,7 @@ dev36 补充：PyUSB 1.2.1 的底层 `_Device`／`_DevIterator` 不保留 backen
 | 环境缺失、相机模式／接线向导 | `doctor.py`、`preparation.py`、`desktop/macos/PreparationGuide.swift`、`docs/CAMERA-PREPARATION.md` | `test_preparation.py`；不访问设备，路径与示意共用元数据，FTP 无菜单也可确认 |
 | 桌面界面、功能勾选、模拟流程与真实 USB 模式 | `desktop/macos/`（含关窗保护 `OperationWindowGuard.swift`）、`desktop/controller.py`、`desktop/simulation.py`、`desktop/physical.py`，说明见 `DESKTOP-PREVIEW.md` | `test_desktop.py`；SwiftUI 只呈现，Python 管理状态、模拟事务和真实 `operations.execute`；关窗／退出需实际窗口验收 |
 | FL23 诊断导出 | `diagnostics.py`、`diagnostic_records.py`、`data/diagnostics/`、`desktop/macos/DiagnosticsView.swift` | `test_diagnostics.py`；本机记录、脱敏和桥接会话测试；真实相机采集另行验收 |
-| 引导复现与云端反馈 | `guided_diagnostics.py`、`feedback.py`、`diagnostics.py`、`desktop/physical_bridge.py`、`services/cloud/docs/客户端接入.md` | `test_feedback.py`；模拟断开／恢复、后台重新采集、重连期间取消、多字段状态日志、STOP前失败MSC兜底、STOP已发起不重发、无日志文字图片反馈、JSON已接收后同ID附件重试；不真实联网或访问相机 |
+| 引导复现与云端反馈 | `guided_diagnostics.py`、`feedback.py`、`feedback_delivery.py`、`diagnostics.py`、`desktop/physical_bridge.py`、`services/cloud/docs/客户端接入.md` | `test_feedback.py`；模拟断开／恢复、后台重新采集、重连期间取消、多字段状态日志、STOP前失败MSC兜底、STOP已发起不重发、无日志文字图片反馈、JSON已接收后同ID附件重试；不真实联网或访问相机 |
 | 物理 CLI | `cli.py`；调用 preparation 与 operations 服务 | 不在界面复制补丁实现 |
 | 某功能到底改了什么 | `docs/FEATURES.md`、`data/a6700-2.00.json`、`catalog.py` | `test_planner.py` |
 | 原始／已解锁／部分状态识别、功能选择 | `planner.py`、`device_profile.py`、`docs/FEATURE-SELECTION.md` | 合成字段、守卫、历史值与选择集测试 |

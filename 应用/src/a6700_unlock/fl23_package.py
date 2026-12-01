@@ -632,6 +632,43 @@ def inspect(session):
     return row,detail,before,units,file,selected
 
 
+def _whole_package_close(selected, valid_ids, observed, detail, file):
+    """A complete removal needs no inference about an unselected option.
+
+    Called only after fixed-sector/CP/file/menu readers validated every owned
+    byte. This never accepts unknown content or a pending carrier upload.
+    """
+    states = {'enabled', 'disabled', 'partial'}
+    menu = detail.get('menu')
+    supported_flags = sum({'fl23':1, 'creative_look_names':2, 'custom_shutter_sound':4}[i] for i in valid_ids)
+    installed = {row['id'] for row in observed if row.get('state') != 'disabled'}
+    return bool(
+        'fl23' in selected and installed <= set(selected) <= set(valid_ids)
+        and any(row.get('state') == 'partial' for row in observed)
+        and all(row.get('state') in states for row in observed)
+        and detail.get('startup') in states and detail.get('cp') in states
+        and detail.get('native_fl23') in (None, *states)
+        and type(file.get('owned_mask')) is int and not file['owned_mask'] & ~5
+        and (not file['present'] or (type(file.get('flags')) is int and 1 <= file['flags'] <= supported_flags
+                                     and not file['flags'] & ~supported_flags))
+        and ('custom_shutter_sound' not in valid_ids or (isinstance(menu,dict) and menu.get('state') in states)))
+
+
+def _package_observation(row, detail, file, units, package):
+    """Scalar evidence only: never attach sectors, CP bytes or carrier data."""
+    return dict(fl23_state=row.get('state'), startup=detail.get('startup'), cp=detail.get('cp'), native_fl23=detail.get('native_fl23'),
+                names_state=detail.get('names_state'), custom_sound_state=detail.get('custom_sound_state'),
+                carrier_present=bool(file['present']), carrier_flags=file.get('flags', 0),
+                active_flags=detail.get('flags', 0), owned_mask=file.get('owned_mask', 0),
+                carrier_revision=file.get('revision', 0),
+                cp_unit_states=[('original' if sha(value)==spec['before_sha256'] else
+                                 'enabled' if sha(value)==spec['after_sha256'] else 'unknown')
+                                for spec,value in zip(package.recipe['cp_units'], units)],
+                menu_state=(detail.get('menu') or {}).get('state'),
+                menu_parts=[dict(part=p.get('part'),state=p.get('detail',{}).get('state'))
+                            for p in (detail.get('menu') or {}).get('parts',[])])
+
+
 def pause_startup_branches(package,before):
     """Pause only the two existing activation instructions for a file update."""
     after=list(before);branches=[]
@@ -844,6 +881,7 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
             progress('正在读取创意外观与自定义快门声载荷、参数和菜单状态…')
             row,detail,before,units,file,main=inspect(session)
             observed=rows(row,detail)
+            result['package_observation'] = _package_observation(row, detail, file, units, package)
             menu_read_sectors=sum(p['manifest']['sector_count'] for p in package.menu_ui['parts']) if getattr(package,'menu_ui',None) else 0
             total_read_sectors=len(package.profile.entries)+len(package.recipe['guards'])+menu_read_sectors
             result['plan']=dict(compatible=True,features=observed,selected_features=list(selected),
@@ -865,6 +903,8 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
             current=detail['flags']
             target=current
             planned_action = 'unlock' if validate_unlock else 'close' if validate_close else action
+            whole_close = planned_action == 'close' and _whole_package_close(selected, valid_ids, observed, detail, file)
+            result['package_observation']['whole_close_ready'] = whole_close
             if planned_action != 'inspect':
                 for feature in selected:
                     bit=bits[feature]
@@ -873,9 +913,16 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
             refused_digest=_INCOMPATIBLE_MENU_CARRIERS.get(target)
             blocked=(planned_action!='inspect' and candidate is not None and refused_digest
                      and sha(candidate)==refused_digest)
+            if (not blocked and planned_action=='unlock' and any(r['state']=='partial' for r in observed)
+                    and not custom_only_partial):
+                raise DeviceError('共享功能包处于部分安装，未开始解锁任何所选功能。'
+                                  '请先同时选中已安装或部分安装的共享功能完整关闭（关闭自定义快门声会清空声音槽），重新检查后再安装。'
+                                  '若完整关闭仍被拦截，请保留记录并上传异常报告。')
             if not blocked and planned_action=='close':
-                if any(r['state']=='partial' for r in observed) and not legacy_condition and not custom_only_partial and not known_original_units:
-                    raise DeviceError('功能包安装状态不完整，未开始关闭任何所选功能。')
+                if any(r['state']=='partial' for r in observed) and not legacy_condition and not custom_only_partial and not known_original_units and not whole_close:
+                    raise DeviceError('共享功能包处于部分安装，未开始关闭任何所选功能。'
+                                      '请同时选中显示已安装或部分安装的共享功能（FL2／FL3、创意外观中文名称、自定义快门声）完整关闭；'
+                                      '未启用项不用选，关闭自定义快门声会清空声音槽。若仍被拦截，请保留记录并上传异常报告。')
                 if 'fl23' in selected:
                     require_stock_values(session.ap_values())
                 result['close_ready']=True
@@ -946,7 +993,7 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                     custom_sound_recovered=True,markers_cleared=bool(clear_result.get('markers_cleared')))
                 progress('开机锁残留已无损清除（10 槽音频完整保留）；断电重启后请确认声音菜单和实际播放。')
             else:
-                legacy_close=action=='close' and legacy_condition
+                legacy_close=action=='close' and (legacy_condition or whole_close)
                 # Do not infer an unselected option from incomplete state.
                 if any(r['state']=='partial' for r in observed) and not legacy_close and not custom_only_partial and not (action == 'close' and known_original_units):
                     raise DeviceError('功能包安装状态不完整；请先核对记录并完成恢复，未自动覆盖另一选项。')
@@ -1041,6 +1088,8 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
         result.update(status='uncertain' if result['write_attempted'] else 'error',error=str(exc) or type(exc).__name__)
         if isinstance(getattr(exc, 'transaction_failure', None), dict):
             result['transaction_failure'] = exc.transaction_failure
+    if any(step.get('operation')=='restore_service' and step.get('reply')=='accepted' for step in trace.steps):
+        result['service_restore_verified'] = True
     result.update(transaction_phase=trace.phase, request_steps=list(trace.steps))
     save_json(run/'result.json',result)
     return result

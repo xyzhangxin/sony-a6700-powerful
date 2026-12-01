@@ -168,6 +168,10 @@ struct PreviewView: View {
                     .disabled(model.state?.automatic_failure_feedback == nil || model.isBusy)
                 Text("默认开启。失败时发送本次脱敏预检、写入计划、操作结果和最近的请求及回包状态。连接故障还记录 USB 模式与产品型号、驱动类别与系统错误编号。报告不含邮箱，保留 30 天。")
                     .font(.system(size: 12)).foregroundColor(UI.muted)
+                if let delivery = model.state?.feedback_delivery {
+                    Text(delivery.message).font(.system(size: 12)).foregroundColor(UI.muted)
+                        .textSelection(.enabled)
+                }
                 HStack { Spacer(); Button("完成") { usageSheet = false }.buttonStyle(PrimaryStyle()) }
             }.padding(24).frame(width: 460)
         }

@@ -13,6 +13,12 @@ from .setting_diagnostics import observe_setting_transaction
 
 TARGETS={'ftp':'off','sound':'on','shutter':'off','exposure':'pasm'}
 ORDER=('ftp','sound','shutter','exposure')
+# Reviewed kind-76 implementations with the same pre-setter refusal contract.
+# Keep this explicit: an unknown payload must not authorize recovery.
+REFUSAL_PAYLOADS = frozenset((
+    'dce5f2e0102a48012b0c3d71977ea7e9d0fe537984c1cab45261100f878b4a26',
+    'bc11a2db16872a365246f8f36acbe4cb966141a81de5595e595c15e83da51ab7',
+))
 
 
 class SettingRestartRequired(DeviceError):
@@ -71,11 +77,86 @@ def _returned_setting(run):
         r=json.loads((run/'result.json').read_text(encoding='utf-8'))
         cfg=(run/'request.bin').read_bytes()
         intent=json.loads((run/'intent.json').read_text(encoding='utf-8'))
+        if not isinstance(r, dict) or not isinstance(intent, dict):return False
         if (r.get('service_restore_verified') is not True or
                 hashlib.sha256(cfg).hexdigest()!=intent['request_sha256']):return False
         parse_setting_reply((run/'reply.bin').read_bytes(),cfg)
         return True
     except (OSError,KeyError,ValueError,DeviceError,struct.error):return False
+
+
+def _not_applied_setting(run, *, require_restore=True):
+    """Prove a reviewed payload refused BEFORE entering any setting setter.
+
+    This is not successful reset verification and needs no camera access.
+    Missing replies, unknown payloads and entered setters remain blocked.
+    """
+    from .setting_diagnostics import _read
+    try:
+        data = {}
+        for name in ('intent', 'result', 'request', 'reply'):
+            binary = name in ('request', 'reply')
+            state, value = _read(run/(name + ('.bin' if binary else '.json')),
+                                 1068 if binary else 128 * 1024, parse=not binary)
+            if state != 'present': return False
+            data[name] = value if binary else value[0]
+        intent, result, cfg, raw = (data[k] for k in ('intent', 'result', 'request', 'reply'))
+        if (intent.get('payload_sha256') not in REFUSAL_PAYLOADS or
+                (require_restore and result.get('service_restore_verified') is not True) or
+                result.get('write_attempted') is not False or
+                result.get('status') != 'SETTING_RESET_UNCONFIRMED' or
+                len(cfg) != 40 or len(raw) != 1068 or
+                hashlib.sha256(cfg).hexdigest() != intent.get('request_sha256')): return False
+        feature = intent['feature']
+        if (result.get('feature') != feature or intent.get('target') != TARGETS[feature] or
+                result.get('target') != TARGETS[feature]): return False
+        before = intent['before']['features'][feature]
+        if (before['current'] != before['saved'] or
+                setting_request(feature, before['current'], cfg[8:24]) != cfg): return False
+        h = struct.unpack_from('<4sI16sIIQI', raw)
+        if (h[:3] != (b'A67B', 1, cfg[8:24]) or h[3] not in (3, 4, 5, 6, 7, 8) or
+                h[4:] != (76, int.from_bytes(cfg[28:36], 'little'), 1024)): return False
+        return (struct.unpack_from('<Q', raw, 44)[0] == 1 and
+                struct.unpack_from('<2Q', raw, 44+20*8) == (0, 0) and
+                not any(raw[44+22*8:300]))
+    except (OSError, KeyError, ValueError, TypeError, DeviceError, struct.error):
+        return False
+
+
+def _refusal_proof(run):
+    return dict(outcome='not_applied', **_proof(run, dict(service_library_restored=True, exchange_file_stable=True)),
+                reply_sha256=hashlib.sha256((run/'reply.bin').read_bytes()).hexdigest())
+
+
+def _refusal_resolved(run):
+    if not _not_applied_setting(run, require_restore=False): return False
+    if _not_applied_setting(run): return True
+    try:
+        return json.loads((run/'resolution.json').read_text(encoding='utf-8')) == _refusal_proof(run)
+    except (OSError, ValueError): return False
+
+
+def _observe_refused_service(backend, run):
+    """Old releases lost the restore flag on rejected replies. Compare only;
+    never restore service files from an old run or resend a setting command.
+    """
+    from .fl23_package import _command
+    from .setting_diagnostics import _read
+    state, original_library = _read(run/'service-2.before', 1048572)
+    if state != 'present' or not original_library:
+        raise DeviceError('上次设置调用已在修改前拒绝，但缺少服务恢复核对资料。请导出报告，保留原记录。')
+    ensure = getattr(backend, 'ensure_jiritsu_mount', None)
+    if callable(ensure): ensure()
+    elif _command(backend, 0x4002, bytes(3)): raise DeviceError('服务文件只读核对挂载未确认')
+    # Slot 0 is the volatile exchange file, not a library or setting. Reboot
+    # and subsequent reads may legitimately change it; require stability, not
+    # equality to old scratch bytes. Slot 2 must match the original library.
+    for ident in (2, 0):
+        a = _command(backend, 0x4008, bytes((0, ident, 0)))
+        b = _command(backend, 0x4008, bytes((0, ident, 0)))
+        if a != b or len(a) > 1048572 or (ident == 2 and a != original_library):
+            raise DeviceError('上次设置调用未修改机身设置，但服务文件恢复尚未确认。'
+                              '请上传日志或导出报告，不会覆盖服务文件或重复发送设置。')
 
 
 def _ready(feature,row):
@@ -103,9 +184,19 @@ def pending_settings(directory):
     pending=[]
     for root in {Path(directory),default_state_dir()}:
         for intent in (root/'runs').glob('close-setting-*/intent.json'):
+            if _refusal_resolved(intent.parent):
+                # Preserve every original record. The receipt, not this local
+                # annotation, is revalidated on every subsequent scan.
+                from .operations import save_json
+                resolution = intent.with_name('resolution.json')
+                proof = _refusal_proof(intent.parent)
+                if not resolution.exists(): save_json(resolution, proof)
+                observe_setting_transaction(intent.parent, 'not_applied')
+                continue
             final=intent.with_name('result.json')
             try:result=json.loads(final.read_text(encoding='utf-8'))
             except (OSError,ValueError):result={}
+            if not isinstance(result, dict):result={}
             if result.get('status')=='SETTING_RESET_VERIFIED' and result.get('service_restore_verified') is True:continue
             try:
                 proof=json.loads(intent.with_name('verification.json').read_text(encoding='utf-8'))
@@ -113,7 +204,7 @@ def pending_settings(directory):
                 if (_returned_setting(intent.parent) and proof['intent_sha256']==hashlib.sha256(intent.read_bytes()).hexdigest()
                         and proof['result_sha256']==hashlib.sha256(final.read_bytes()).hexdigest()
                         and state['camera_idle'] is True and _ready(feature,state['features'][feature])):continue
-            except (OSError,ValueError,KeyError):pass
+            except (OSError,ValueError,KeyError,TypeError):pass
             pending.append(intent.parent)
     return pending
 
@@ -121,6 +212,7 @@ def pending_settings(directory):
 def guard_pending_settings(directory,*,observe_returned=False,allow_restart=False):
     for run in pending_settings(directory):
         if observe_returned and _returned_setting(run):continue
+        if observe_returned and _not_applied_setting(run, require_restore=False):continue
         if allow_restart and _returned_setting(run):
             try:
                 proof=json.loads((run/'restart.json').read_text(encoding='utf-8'))
@@ -128,7 +220,8 @@ def guard_pending_settings(directory,*,observe_returned=False,allow_restart=Fals
                 if proof==_proof(run,proof['state']) and _restart_ready(result['feature'],proof['state']):continue
             except (OSError,ValueError,KeyError):pass
         observe_setting_transaction(run, 'pending_guard')
-        raise DeviceError('上次机身设置复位尚未独立确认，请保留记录并先核对：'+str(run))
+        raise DeviceError('上次机身设置复位尚未独立确认，暂不能继续连接或写入。'
+                          '请上传本次异常日志或导出报告交给维护者核对，不要删除记录：'+str(run))
 
 
 def verify_pending_settings(backend,directory):
@@ -136,6 +229,11 @@ def verify_pending_settings(backend,directory):
     from .operations import save_json
     for run in pending_settings(directory):
         observe_setting_transaction(run, 'reobserve')
+        if _not_applied_setting(run, require_restore=False):
+            _observe_refused_service(backend, run)
+            save_json(run/'resolution.json', _refusal_proof(run))
+            observe_setting_transaction(run, 'not_applied')
+            continue
         if not _returned_setting(run):raise DeviceError('上次原生调用是否退出未知，不能重新访问相机')
         old=json.loads((run/'result.json').read_text(encoding='utf-8'));feature=old['feature']
         state=read_close_state(backend,ORDER,secrets.token_hex(16))

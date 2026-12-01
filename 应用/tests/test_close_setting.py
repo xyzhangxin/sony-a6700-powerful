@@ -28,6 +28,82 @@ def receipt(cfg):
 
 
 class SettingTests(unittest.TestCase):
+    def refused_fixture(self, root, *, restored=True, legacy=False):
+        import hashlib
+        run=root/'runs'/('close-setting-'+'c'*24);run.mkdir(parents=True)
+        cfg=setting_request('sound','except-shutter',b'a'*16)
+        body=bytearray(1024);struct.pack_into('<Q',body,0,1)
+        reply=struct.pack('<4sI16sIIQI',b'A67B',1,cfg[8:24],5,76,int.from_bytes(cfg[28:36],'little'),1024)+body
+        payload=('dce5f2e0102a48012b0c3d71977ea7e9d0fe537984c1cab45261100f878b4a26' if legacy
+                 else setting_assets()[1]['payload_sha256'])
+        (run/'intent.json').write_text(json.dumps(dict(feature='sound',target='on',before=sample(),
+            payload_sha256=payload,request_sha256=hashlib.sha256(cfg).hexdigest())))
+        (run/'result.json').write_text(json.dumps(dict(feature='sound',target='on',write_attempted=False,
+            status='SETTING_RESET_UNCONFIRMED',service_restore_verified=restored)))
+        (run/'request.bin').write_bytes(cfg);(run/'reply.bin').write_bytes(reply)
+        for ident in (0,2):(run/f'service-{ident}.before').write_bytes(f'original-{ident}'.encode())
+        return run
+
+    def test_pre_setter_refusal_resolves_without_camera_or_deleting_evidence(self):
+        for legacy in (False,True):
+            with self.subTest(legacy=legacy),tempfile.TemporaryDirectory() as tmp,\
+                    patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)):
+                root=Path(tmp);run=self.refused_fixture(root,legacy=legacy)
+                before={p.name:p.read_bytes() for p in run.iterdir()}
+                guard_pending_settings(root)
+                self.assertTrue((run/'resolution.json').exists())
+                self.assertEqual(before,{p.name:p.read_bytes() for p in run.iterdir() if p.name!='resolution.json'})
+                guard_pending_settings(root)
+
+    def test_legacy_lost_restore_flag_requires_only_fixed_file_reads(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp,patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)):
+            root=Path(tmp);run=self.refused_fixture(root,restored=False,legacy=True)
+            with self.assertRaises(DeviceError):guard_pending_settings(root)
+            guard_pending_settings(root,observe_returned=True)
+            backend=Mock()
+            def command(code,data):
+                self.assertEqual(code,0x4008)
+                if data[1] == 0:return b'\0'*4+b'new-scratch-after-reboot'
+                return b'\0'*4+(run/f'service-{data[1]}.before').read_bytes()
+            backend._command.side_effect=command
+            verify_pending_settings(backend,root)
+            self.assertEqual(backend._command.call_count,4)
+            guard_pending_settings(root)
+            # An altered original result invalidates the recovery proof.
+            r=json.loads((run/'result.json').read_text());r['extra']='changed'
+            (run/'result.json').write_text(json.dumps(r))
+            with self.assertRaises(DeviceError):guard_pending_settings(root)
+
+    def test_legacy_service_mismatch_keeps_barrier_and_never_restores_files(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp,patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)):
+            root=Path(tmp);run=self.refused_fixture(root,restored=False,legacy=True)
+            backend=Mock();backend._command.return_value=b'\0'*4+b'different'
+            with self.assertRaises(DeviceError):verify_pending_settings(backend,root)
+            self.assertEqual(backend._command.call_args.args[0],0x4008)
+            self.assertFalse((run/'resolution.json').exists())
+            with self.assertRaises(DeviceError):guard_pending_settings(root)
+
+    def test_refusal_recovery_rejects_unknown_payload_entered_setter_or_malformed_reply(self):
+        for fault in ('payload','nonce','entered','action','truncated','restore'):
+            with self.subTest(fault=fault),tempfile.TemporaryDirectory() as tmp,\
+                    patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)):
+                root=Path(tmp);run=self.refused_fixture(root)
+                raw=bytearray((run/'reply.bin').read_bytes())
+                if fault=='payload':
+                    i=json.loads((run/'intent.json').read_text());i['payload_sha256']='0'*64
+                    (run/'intent.json').write_text(json.dumps(i))
+                elif fault=='nonce':raw[8]^=1
+                elif fault=='entered':struct.pack_into('<Q',raw,44+20*8,1)
+                elif fault=='action':raw[32]^=1
+                elif fault=='truncated':raw.pop()
+                elif fault=='restore':
+                    r=json.loads((run/'result.json').read_text());r['service_restore_verified']=False
+                    (run/'result.json').write_text(json.dumps(r))
+                (run/'reply.bin').write_bytes(raw)
+                with self.assertRaises(DeviceError):guard_pending_settings(root)
+
     def test_source_bound_assets_and_fixed_requests(self):
         binary,m=setting_assets();self.assertTrue(binary);self.assertEqual(m['targets'],TARGETS)
         for f,before in zip(ORDER,('on','except-shutter','on','flexible')):

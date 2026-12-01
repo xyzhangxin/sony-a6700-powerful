@@ -51,12 +51,16 @@ class SettingDiagnosticsTests(unittest.TestCase):
             self.assertEqual(row['native_status'],8)
             self.assertFalse(row['native_reply_valid'])
             self.assertTrue(row['request_bound'])
+            self.assertFalse(row['setter_entered'])
+            self.assertFalse(row['setter_returned'])
+            self.assertEqual(row['receipt_outcome'], 'unknown')  # Unknown payload stays untrusted.
             operation=str(uuid.uuid4());trace=FailureTrace();trace.begin(operation)
             state=dict(action='inspect',operation_id=operation,result=dict(status='error',error='private-path'))
             report=trace.report(state,host_evidence=evidence)
             events={e['step_id'] for e in build_feedback(report)['diagnostic']['events']}
             self.assertTrue({'setting_native_status_8','setting_native_reply_valid_no',
-                             'setting_reset_setting_fetch_reply_invalid'} <= events)
+                             'setting_reset_setting_fetch_reply_invalid','setting_setter_entered_no',
+                             'setting_setter_returned_no','setting_outcome_unknown'} <= events)
             archive=build_failure_archive(report,failure_details(report,{},state))
             with zipfile.ZipFile(io.BytesIO(archive)) as z:
                 exported=z.read('result.json')

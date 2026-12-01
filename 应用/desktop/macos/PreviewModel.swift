@@ -112,12 +112,19 @@ struct ReinstallationPlan: Decodable {
     let clears_audio: Bool
     let install_features: [String]
 }
+struct FeedbackDeliveryState: Decodable {
+    let status: String
+    let message: String
+    let pending_count: Int
+    let feedback_id: String?
+}
 struct Snapshot: Decodable {
     let reinstallation: ReinstallationPlan?
     let reinstallation_updates: [String: ReinstallationPlan?]?
 
     let usage: UsageState?
     let automatic_failure_feedback: Bool?
+    let feedback_delivery: FeedbackDeliveryState?
     let operation_id: String?
     let revision: Int; let phase: String; let scenario: String; let scenarios: [ScenarioRow]
     let environment: EnvironmentState; let checked: Bool; let steps: [PreparationRow]

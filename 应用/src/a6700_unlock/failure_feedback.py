@@ -247,6 +247,12 @@ class FailureTrace:
                         status='unknown', source='core', elapsed_ms=elapsed))
             for _, child in reversed(package_subtransactions(outcome or {})):
                 if child.get('status') in FAILURES and child.get('transaction_phase') in PACKAGE_PHASES:
+                    from .diagnostic_records import package_observation_summary
+                    observation = package_observation_summary(child.get('package_observation')) or {}
+                    for layer in ('startup','cp','native_fl23','names_state','custom_sound_state','menu_state'):
+                        if layer in observation:
+                            result['events'].append(dict(step_id='package_'+layer+'_'+observation[layer],
+                                phase='inspect', status='observed', source='core', elapsed_ms=elapsed))
                     phase = PACKAGE_PHASES[child['transaction_phase']]
                     tail = safe_request_steps(child)
                     last = tail[-1] if tail else None
@@ -413,10 +419,13 @@ def subtransaction_files(outcome):
         checks = compatibility_checks(plan)
         if checks:
             result['compatibility_checks'] = checks
-        from .diagnostic_records import safe_fl23_transaction_failure
+        from .diagnostic_records import safe_fl23_transaction_failure, package_observation_summary
         failure = safe_fl23_transaction_failure(child.get('transaction_failure'))
         if failure is not None:
             result['fl23_transaction_failure'] = failure
+        observation = package_observation_summary(child.get('package_observation'))
+        if observation is not None:
+            result['package_observation'] = observation
         result['observed_features'] = feature_rows(plan.get('features'))
         result['final_features'] = feature_rows(child.get('final_features'))
         files[prefix + '/result.json'] = result

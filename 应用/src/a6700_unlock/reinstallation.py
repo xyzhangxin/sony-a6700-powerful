@@ -8,6 +8,11 @@ RESIDENT = frozenset(('fl23', 'creative_look_names', 'custom_shutter_sound'))
 RELATED = RESIDENT | {'sound'}
 
 
+class ReinstallationStateError(ValueError):
+    """A user-actionable refusal, safe to display without raw exception text."""
+    pass
+
+
 def plan_reinstallation(rows, selected):
     selected = set(selected)
     observed = {row['id']: row for row in rows}
@@ -36,7 +41,11 @@ def plan_reinstallation(rows, selected):
     for identifier in closing:
         row = observed[identifier]
         if row['state'] != 'enabled' and not row.get('reinstallable') and identifier != 'sound':
-            raise ValueError('当前组合含未识别的部分安装，请重新检查。')
+            raise ReinstallationStateError(
+                '共享功能包处于部分安装，不能直接重装。请先同时选中“FL2／FL3、创意外观中文名称、'
+                '自定义快门声”中显示已安装或部分安装的项完整关闭，未启用项不用选。'
+                '关闭自定义快门声会清空声音槽，完成后重新检查，再安装所需功能。'
+                '若完整关闭仍被拦截，请上传异常报告。本次未写入。')
     installing = closing | selected
     if 'custom_shutter_sound' in installing:
         installing.add('sound')

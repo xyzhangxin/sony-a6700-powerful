@@ -12,8 +12,8 @@ import re
 import stat
 import struct
 
-FILES = ('intent', 'result', 'request', 'reply', 'verification', 'restart')
-PHASES = {'reset', 'pending_guard', 'reobserve', 'verified', 'restart_required'}
+FILES = ('intent', 'result', 'request', 'reply', 'verification', 'restart', 'resolution')
+PHASES = {'reset', 'pending_guard', 'reobserve', 'verified', 'restart_required', 'not_applied'}
 STATUSES = {'NOT_SENT', 'SETTING_RESET_UNCONFIRMED', 'SETTING_RESET_VERIFIED',
             'SETTING_RESET_RESTART_REQUIRED'}
 RECORD_STATES = {'present', 'missing', 'unreadable', 'invalid'}
@@ -42,13 +42,15 @@ def safe_setting_transaction(value):
         result['status'] = value['status']
     if isinstance(value.get('native_reply_reason'), str) and value['native_reply_reason'] in REPLY_REASONS:
         result['native_reply_reason'] = value['native_reply_reason']
+    if value.get('receipt_outcome') in ('not_applied', 'returned', 'unknown'):
+        result['receipt_outcome'] = value['receipt_outcome']
     records = value.get('records')
     if isinstance(records, dict):
         result['records'] = {k: records[k] for k in FILES if isinstance(records.get(k), str) and records[k] in RECORD_STATES}
     for key in ('settings_write_attempted', 'verified', 'service_restore_verified',
                 'request_bound', 'native_reply_valid', 'proof_bound', 'camera_idle',
                 'setting_verified', 'transfer_idle', 'connection_idle', 'media_released',
-                'io_idle', 'recall_inactive'):
+                'io_idle', 'recall_inactive', 'setter_entered', 'setter_returned'):
         if type(value.get(key)) is bool:
             result[key] = value[key]
     code = value.get('native_status')
@@ -144,6 +146,12 @@ def setting_transaction_summary(run, phase):
         if (len(reply) == 1068 and len(cfg) == 40 and reply[:8] == b'A67B\x01\0\0\0'
                 and reply[8:24] == cfg[8:24] and struct.unpack_from('<I', reply, 28)[0] == 76):
             summary['native_status'] = struct.unpack_from('<I', reply, 24)[0]
+            entered, returned = struct.unpack_from('<2Q', reply, 44+20*8)
+            if entered in (0, 1): summary['setter_entered'] = entered == 1
+            if returned in (0, 1): summary['setter_returned'] = returned == 1
+        from .close_setting import _not_applied_setting
+        summary['receipt_outcome'] = ('returned' if summary.get('native_reply_valid') else
+            'not_applied' if _not_applied_setting(run, require_restore=False) else 'unknown')
     state = result.get('last_observed')
     proof = data.get('verification')
     if isinstance(proof, dict):
