@@ -272,13 +272,14 @@ class SignedAppUpdateTests(unittest.TestCase):
     def test_site_publisher_requires_both_verified_archives_before_replacing_index(self):
         import json
         import importlib.util
+        from unittest.mock import patch
         script = Path(__file__).resolve().parents[1] / 'scripts/publish_app_update_index.py'
         spec = importlib.util.spec_from_file_location('publish_index_test', script)
         publisher = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(publisher)
         self.now = __import__('time').time()
         self.payload.update(issued_at=int(self.now)-60, expires_at=int(self.now)+86400)
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, patch.object(hashlib, 'file_digest', None, create=True):
             site = Path(directory)
             index = site/'candidate.json'
             index.write_text(json.dumps(self.document()))

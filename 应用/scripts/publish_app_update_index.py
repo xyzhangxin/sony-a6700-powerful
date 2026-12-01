@@ -27,7 +27,10 @@ def publish(index: Path, site: Path):
         name = f"Powerful6700-{payload['version']}-{platform}.zip"
         archive = site / 'releases' / ('v' + payload['version']) / name
         with archive.open('rb') as stream:
-            if archive.stat().st_size != asset['size'] or hashlib.file_digest(stream, 'sha256').hexdigest() != asset['sha256']:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+            if archive.stat().st_size != asset['size'] or digest.hexdigest() != asset['sha256']:
                 raise ValueError('Website archive does not match signed index: ' + name)
     directory = site / 'updates'
     directory.mkdir(parents=True, exist_ok=True)

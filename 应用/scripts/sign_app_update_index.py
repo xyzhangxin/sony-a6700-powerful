@@ -38,7 +38,10 @@ def main():
     for platform in ('macOS-arm64', 'Windows-x64'):
         path = args.artifacts / f'Powerful6700-{args.version}-{platform}.zip'
         with path.open('rb') as stream:
-            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            hasher = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                hasher.update(chunk)
+            digest = hasher.hexdigest()
         asset = dict(size=path.stat().st_size, sha256=digest)
         if platform == 'macOS-arm64':
             signature = path.with_suffix('.zip.ed25519').read_bytes()
