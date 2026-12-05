@@ -1,0 +1,892 @@
+{
+  "schema": "powerful6700/pico-recovery-source-snapshot/1",
+  "snapshot_date": "2026-12-03",
+  "original_sources_unchanged": true,
+  "files": [
+    {
+      "path": "tools/pico_recovery/aligned_benchmark_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/aligned_benchmark_session.py",
+      "bytes": 2699,
+      "sha256": "478349c47e21f3540a31a03027d034e24485176d1a1e6dea2538d18400a7a772"
+    },
+    {
+      "path": "tools/pico_recovery/audit_drift_repair.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_drift_repair.py",
+      "bytes": 4359,
+      "sha256": "5c00084875aded9a97fc7f9c137adaa44fa756a4293d695bd9e58690e6d4b566"
+    },
+    {
+      "path": "tools/pico_recovery/audit_full_combined.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_full_combined.py",
+      "bytes": 8509,
+      "sha256": "ebf1c9ed108b4d5d1f781e39727c3866952dc6ccc9d3b26a5f5dfbdc1d1f1747"
+    },
+    {
+      "path": "tools/pico_recovery/audit_full_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_full_restore.py",
+      "bytes": 8389,
+      "sha256": "7b63796d2500a4cb7a92e2df8c4da3f792bff3d0dd0956e2f79e5ab04abd3932"
+    },
+    {
+      "path": "tools/pico_recovery/audit_oneboot_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_oneboot_restore.py",
+      "bytes": 4619,
+      "sha256": "3b1e6aaf4207b2b69b3369664b0d55a473feef174018b691d4bca01a9718a217"
+    },
+    {
+      "path": "tools/pico_recovery/audit_table_recovery.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_table_recovery.py",
+      "bytes": 5770,
+      "sha256": "5d26a2a1f586bfc13fe74ad4468dd16cdb1c93d7ae16b5bdd96172b7298290e6"
+    },
+    {
+      "path": "tools/pico_recovery/audit_w1_cold.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_w1_cold.py",
+      "bytes": 4121,
+      "sha256": "b6573512443c5de490d145b5e88c48530c03294e92dc25acf099e7470120214e"
+    },
+    {
+      "path": "tools/pico_recovery/audit_w2_cold.py",
+      "original_path": "a6700-lab/tools/pico_recovery/audit_w2_cold.py",
+      "bytes": 9071,
+      "sha256": "72767484c390ef3a69f0e1169818c1439fefa7ba2c69449a0db27fc01648fe69"
+    },
+    {
+      "path": "tools/pico_recovery/build_aligned_benchmark.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_aligned_benchmark.py",
+      "bytes": 4179,
+      "sha256": "5700097663c60e76abed4585d4ad3e78ced8c57305ff9537f0b3a9694f361759"
+    },
+    {
+      "path": "tools/pico_recovery/build_cache_benchmark.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_cache_benchmark.py",
+      "bytes": 2890,
+      "sha256": "7659e9861eed2eaf324cce1df5425814b319443fc7f3a3a66563884c6e2699ea"
+    },
+    {
+      "path": "tools/pico_recovery/build_darwin_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_darwin_read.py",
+      "bytes": 4537,
+      "sha256": "736676087bf509f27364a3a915970a7be2a0ceb354092dfeae491d4bc9357d01"
+    },
+    {
+      "path": "tools/pico_recovery/build_full_fast.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_full_fast.py",
+      "bytes": 5195,
+      "sha256": "73f9fbde336509dad19b345ce878edaf59f9581546b3d3754f120a9f6fadff56"
+    },
+    {
+      "path": "tools/pico_recovery/build_full_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_full_read.py",
+      "bytes": 6355,
+      "sha256": "ccf3b1ffc79bf4a1d23e508bfc10af8af43ee3f2a0df1b7d0b346a17c9adfccf"
+    },
+    {
+      "path": "tools/pico_recovery/build_full_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_full_restore.py",
+      "bytes": 10158,
+      "sha256": "56672d787704cbd56731de4e41a3e9a2ab8816d80c5aac34172bf49bf5b990ae"
+    },
+    {
+      "path": "tools/pico_recovery/build_hash_benchmark.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_hash_benchmark.py",
+      "bytes": 2978,
+      "sha256": "cf0742944710ede5513275833543109acea400635c281b62a00784ac68b43b7c"
+    },
+    {
+      "path": "tools/pico_recovery/build_oneboot_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_oneboot_restore.py",
+      "bytes": 5610,
+      "sha256": "4ac790e8eca1b0f6d8d6986b96a833bf550f59206a9cbe7af390b07fe6e85ab1"
+    },
+    {
+      "path": "tools/pico_recovery/build_probe.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_probe.py",
+      "bytes": 8131,
+      "sha256": "dd1a06d54fec68d2399bd4a2a7bf90125cf51b7563ec4342c5ed0ae8dd643bb7"
+    },
+    {
+      "path": "tools/pico_recovery/build_table_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_table_restore.py",
+      "bytes": 8198,
+      "sha256": "64681a3b4be2af415119f9674e312df1844d0e8d20580b8af7c0d173fb257950"
+    },
+    {
+      "path": "tools/pico_recovery/build_w1.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_w1.py",
+      "bytes": 8660,
+      "sha256": "e783fc2b4d25f9c612e938769fa9166d606ed0514a968115c004ed4e18cdf3c8"
+    },
+    {
+      "path": "tools/pico_recovery/build_w2.py",
+      "original_path": "a6700-lab/tools/pico_recovery/build_w2.py",
+      "bytes": 7943,
+      "sha256": "d8c203299fd09c3905c79b746c5f6a0443a8f8f95fc54baea89971e08a195542"
+    },
+    {
+      "path": "tools/pico_recovery/cache_benchmark_bridge.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/cache_benchmark_bridge.inc",
+      "bytes": 3530,
+      "sha256": "f0a65426b841fcc7b0d9177a24eafab21721cc3737cb8482d7b77f335849382d"
+    },
+    {
+      "path": "tools/pico_recovery/cache_benchmark_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/cache_benchmark_session.py",
+      "bytes": 8353,
+      "sha256": "a1680e3ae59830b9ff195a48868c4eece0a3b10a8d44bbce13f3ab6e2160361a"
+    },
+    {
+      "path": "tools/pico_recovery/cache_runtime.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/cache_runtime.inc",
+      "bytes": 805,
+      "sha256": "9757b31433ece19cd2df08295bf3170e2f19f3a55658d10312c3e08dafd54647"
+    },
+    {
+      "path": "tools/pico_recovery/checkpoint_read_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/checkpoint_read_session.py",
+      "bytes": 7202,
+      "sha256": "f480f13d7487313e7afb23066f3b56016491eb52d6109cf752d184d4a557ca9c"
+    },
+    {
+      "path": "tools/pico_recovery/close_full_recovery.py",
+      "original_path": "a6700-lab/tools/pico_recovery/close_full_recovery.py",
+      "bytes": 3682,
+      "sha256": "387f1edb5e26eb430a0ccca68dab6193428647033dcf510f65b2921441f3a0d3"
+    },
+    {
+      "path": "tools/pico_recovery/close_known_drift_reconnect.py",
+      "original_path": "a6700-lab/tools/pico_recovery/close_known_drift_reconnect.py",
+      "bytes": 5087,
+      "sha256": "f4c46890d691ab642511e98225aa82d67aa682472d40e6372c9b794d6960c743"
+    },
+    {
+      "path": "tools/pico_recovery/close_known_drift_recovery.py",
+      "original_path": "a6700-lab/tools/pico_recovery/close_known_drift_recovery.py",
+      "bytes": 5047,
+      "sha256": "c7eeef66180030f56a0631b973450561fdee3d718a73a7692d362947ec8bfb8b"
+    },
+    {
+      "path": "tools/pico_recovery/close_oneboot_recovery.py",
+      "original_path": "a6700-lab/tools/pico_recovery/close_oneboot_recovery.py",
+      "bytes": 4587,
+      "sha256": "e5a645ca0305f428636a8fc31f8b9c3c4a74a3314fafa9347d90883fbef175f8"
+    },
+    {
+      "path": "tools/pico_recovery/cold_drift_repair.py",
+      "original_path": "a6700-lab/tools/pico_recovery/cold_drift_repair.py",
+      "bytes": 13045,
+      "sha256": "f3fe2a26c29659d788ac3e19ba4efd2d102afcbce67fa29099ed25deac83567c"
+    },
+    {
+      "path": "tools/pico_recovery/compile_sha_payload.py",
+      "original_path": "a6700-lab/tools/pico_recovery/compile_sha_payload.py",
+      "bytes": 2254,
+      "sha256": "b6484681538789336a274c78c40251b0452a452da0377c4760f9f31c10860529"
+    },
+    {
+      "path": "tools/pico_recovery/darwin_attached_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/darwin_attached_session.py",
+      "bytes": 3093,
+      "sha256": "5380f562499ab24009053e85bf1a7d27eff3c06c802843e80eb00a5a5511b375"
+    },
+    {
+      "path": "tools/pico_recovery/darwin_fixed_query.py",
+      "original_path": "a6700-lab/tools/pico_recovery/darwin_fixed_query.py",
+      "bytes": 769,
+      "sha256": "17a6b5da947dd10b829d7e372cbdf901fcd8326a4ccaeb4fbb8652ee554b2a57"
+    },
+    {
+      "path": "tools/pico_recovery/darwin_runtime_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/darwin_runtime_guide.py",
+      "bytes": 6963,
+      "sha256": "584f5cd3e7a4a3005f8edcb4a586ab007a2c2494631826dc5e0e6d2011e8b358"
+    },
+    {
+      "path": "tools/pico_recovery/darwin_runtime_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/darwin_runtime_session.py",
+      "bytes": 8076,
+      "sha256": "a12e9b995390d6f67f59f0750ce3be01319938abe5a5b1d6b086377c47934c03"
+    },
+    {
+      "path": "tools/pico_recovery/dual_cable_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/dual_cable_guide.py",
+      "bytes": 4630,
+      "sha256": "df48d919dc7c19b75fe99e1157b4feb1e3a91050b0d8a4e93c0bd91fe45642cf"
+    },
+    {
+      "path": "tools/pico_recovery/dual_full_verify_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/dual_full_verify_guide.py",
+      "bytes": 9266,
+      "sha256": "569be2c990e90288ea78e0504bb9866b43dc3b7cdd52fd840f91d6ee1d3dd7d0"
+    },
+    {
+      "path": "tools/pico_recovery/dual_table_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/dual_table_restore.py",
+      "bytes": 3583,
+      "sha256": "a123e0c31121a9ddf3d7d5f42ff33b20e9c62bd820c15aeefdeffc859b987408"
+    },
+    {
+      "path": "tools/pico_recovery/fixed_runner_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/fixed_runner_guide.py",
+      "bytes": 4372,
+      "sha256": "8978c350d7bfd46adaed07f83a798b6414a3d2793e66811bd7723795ea7f4e1d"
+    },
+    {
+      "path": "tools/pico_recovery/freeze_w2.py",
+      "original_path": "a6700-lab/tools/pico_recovery/freeze_w2.py",
+      "bytes": 5143,
+      "sha256": "48e9852764604e7b93b2162d8cf18e16fa28d96e36bde693f950c6aa9cc84b85"
+    },
+    {
+      "path": "tools/pico_recovery/full_backup_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_backup_session.py",
+      "bytes": 12421,
+      "sha256": "eba6634706775c405b3dd1687586176e583c7cea85633aac087d02ca1f61af98"
+    },
+    {
+      "path": "tools/pico_recovery/full_cycle_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_cycle_guide.py",
+      "bytes": 9009,
+      "sha256": "cfb33e0c8125e7bd769d692bf399809f43230bb300561e697b37f7f33c6d82b3"
+    },
+    {
+      "path": "tools/pico_recovery/full_cycle_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_cycle_read.py",
+      "bytes": 9773,
+      "sha256": "4e1501b0e2382e0dacb4c480ccc1cec58782b157c11767db2150578430b865d4"
+    },
+    {
+      "path": "tools/pico_recovery/full_fast_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_fast_session.py",
+      "bytes": 14728,
+      "sha256": "90ef945bb8a07c07b79867af9c4138bbc23f6372bb1a03d8e1d398f69f5bf631"
+    },
+    {
+      "path": "tools/pico_recovery/full_live_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_live_guide.py",
+      "bytes": 8864,
+      "sha256": "d66e6cae3157bd70fd75e8df5a5dfb00c2f46cf15ec53c95454a90fa280a8eb8"
+    },
+    {
+      "path": "tools/pico_recovery/full_read_bridge.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/full_read_bridge.inc",
+      "bytes": 1156,
+      "sha256": "6f436df1e9e391ff0c9769bf5fb65d3d68cc5c4eba2ccbc00956b817227a4e0c"
+    },
+    {
+      "path": "tools/pico_recovery/full_restore_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_restore_session.py",
+      "bytes": 19320,
+      "sha256": "622737875637183e4e1bc3c5e3906e5109cbce8416c73b518cec61136689c933"
+    },
+    {
+      "path": "tools/pico_recovery/full_three_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_three_guide.py",
+      "bytes": 9009,
+      "sha256": "a2b5c666f6b1b7dac815db86588bd11c83b000f929e96fb86db6e36f5f72da9c"
+    },
+    {
+      "path": "tools/pico_recovery/full_three_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/full_three_read.py",
+      "bytes": 9924,
+      "sha256": "ecb1787f7a62d76ab93987cf79df45261823ca73c9caa37319424101a6bbd356"
+    },
+    {
+      "path": "tools/pico_recovery/full_write_bridge.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/full_write_bridge.inc",
+      "bytes": 5341,
+      "sha256": "0ab9f43ab0735c7310999a9b101f32421c14abfb50e8676d816863313d0c1bb1"
+    },
+    {
+      "path": "tools/pico_recovery/hash_benchmark_bridge.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/hash_benchmark_bridge.inc",
+      "bytes": 2139,
+      "sha256": "7a9fbd456e847bd3aafb3117e5426b5a33c7cdf13de79d9c413800d8a74e1af7"
+    },
+    {
+      "path": "tools/pico_recovery/hash_benchmark_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/hash_benchmark_session.py",
+      "bytes": 7913,
+      "sha256": "f55b7a7eb245f29abb23cfe4643ef72281fbdb2a3bb49365cc848b4a190268cd"
+    },
+    {
+      "path": "tools/pico_recovery/known_drift_reconnect.py",
+      "original_path": "a6700-lab/tools/pico_recovery/known_drift_reconnect.py",
+      "bytes": 15651,
+      "sha256": "47f1820e6ade405261bbf9f1d45080cb5ab53aa016bd7cb407be75813267fbc2"
+    },
+    {
+      "path": "tools/pico_recovery/known_drift_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/known_drift_restore.py",
+      "bytes": 15565,
+      "sha256": "f671901ae65cbaf68ee5a14f16bf3fd5513d0e65cfef2ebfa1707de5b6a90f40"
+    },
+    {
+      "path": "tools/pico_recovery/live_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/live_guide.py",
+      "bytes": 9761,
+      "sha256": "a203a483fd21002389cb078d9d9a7c068b1a32a7d300d7cadb46d14dc0a89a30"
+    },
+    {
+      "path": "tools/pico_recovery/oneboot_restore_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/oneboot_restore_session.py",
+      "bytes": 11268,
+      "sha256": "ec0e96f0ce717780dece5abb920c22ccbbabbf84a5c98993c60a3eb69fc388c4"
+    },
+    {
+      "path": "tools/pico_recovery/oneboot_verify_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/oneboot_verify_session.py",
+      "bytes": 9092,
+      "sha256": "1ec7cff2b1f3b22556b9f723b97f7edf9f4222dcbcfbc058776050e9749ea96f"
+    },
+    {
+      "path": "tools/pico_recovery/operator_gate_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/operator_gate_guide.py",
+      "bytes": 5943,
+      "sha256": "6237cfda630fa6a782b47a6c73592ba88e2f06ef97596d25f64ee420493aacbc"
+    },
+    {
+      "path": "tools/pico_recovery/operator_power_gate.py",
+      "original_path": "a6700-lab/tools/pico_recovery/operator_power_gate.py",
+      "bytes": 2404,
+      "sha256": "61a5e1c5c9dbc3a9e3ba241e9e5b5d7db680bf3e99a5ca8c1a8d4c8c26779b4a"
+    },
+    {
+      "path": "tools/pico_recovery/post_repair_full_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/post_repair_full_read.py",
+      "bytes": 3640,
+      "sha256": "e4d36e6ec94e86617773c87860fa2bedee8b21f9a03883d93b96c420134c618e"
+    },
+    {
+      "path": "tools/pico_recovery/power_gate_smoke.py",
+      "original_path": "a6700-lab/tools/pico_recovery/power_gate_smoke.py",
+      "bytes": 5844,
+      "sha256": "5a82d89b69c25f168144153f9d1cd66f17ce3d2d1a546bcf5cd27c144f5e399f"
+    },
+    {
+      "path": "tools/pico_recovery/power_gate_workflow.py",
+      "original_path": "a6700-lab/tools/pico_recovery/power_gate_workflow.py",
+      "bytes": 1286,
+      "sha256": "8d529810826d5b1eae31580e53d536a289875cf0fb67a53492c0aa6e03f38738"
+    },
+    {
+      "path": "tools/pico_recovery/prearm_reconnect_proof.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prearm_reconnect_proof.py",
+      "bytes": 1772,
+      "sha256": "cdb78e37c1e89084ec314a2e8ffa9fe60882038f2ac85afff7700eeca1419391"
+    },
+    {
+      "path": "tools/pico_recovery/prebattery_continue.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prebattery_continue.py",
+      "bytes": 5647,
+      "sha256": "8c8378593a8616a494767c2272239fbadd7575bf0ca3b27c79f4e8bfebea1900"
+    },
+    {
+      "path": "tools/pico_recovery/prebattery_full_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prebattery_full_read.py",
+      "bytes": 8861,
+      "sha256": "fdd5f689c16e185aff195e63a770127009c136cad597688fcba4c3c65473f5db"
+    },
+    {
+      "path": "tools/pico_recovery/prebattery_full_read_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prebattery_full_read_guide.py",
+      "bytes": 6675,
+      "sha256": "af31954703b0f9bd1d8c8a2166ed497451f3de6d3d51251809df9220a8a0acb1"
+    },
+    {
+      "path": "tools/pico_recovery/prebattery_gate.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prebattery_gate.py",
+      "bytes": 2212,
+      "sha256": "a8723b85c2b4e3866f869748dfe1fa525567f95cee31d6a6b4004fb98c36bfdd"
+    },
+    {
+      "path": "tools/pico_recovery/prebattery_gate_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prebattery_gate_guide.py",
+      "bytes": 6257,
+      "sha256": "5b960c18985b31437dc6e4e018990318bfa889e7369a7cd2f19d2794ed13a107"
+    },
+    {
+      "path": "tools/pico_recovery/prebattery_gate_smoke.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prebattery_gate_smoke.py",
+      "bytes": 6016,
+      "sha256": "660b36a6648885ffb5c37ec3d575b7ea46d8f38c9bbacef2b335aac03812255f"
+    },
+    {
+      "path": "tools/pico_recovery/prefix259.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prefix259.py",
+      "bytes": 3848,
+      "sha256": "41e9679cd7bcf9946562ab04aacd40b8571f6bd51d6e1684d84fbe09314eb4e9"
+    },
+    {
+      "path": "tools/pico_recovery/prefix99.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prefix99.py",
+      "bytes": 1674,
+      "sha256": "3aa1caf81ae60e06754d86d8beb47c13d80d9544c963a1cb69854c187a595821"
+    },
+    {
+      "path": "tools/pico_recovery/prepare.py",
+      "original_path": "a6700-lab/tools/pico_recovery/prepare.py",
+      "bytes": 15577,
+      "sha256": "969ce05bc0c186acdfa8895c5a9bf33e88351710aa4c97efb5835e4f78570aae"
+    },
+    {
+      "path": "tools/pico_recovery/probe_report.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/probe_report.inc",
+      "bytes": 1158,
+      "sha256": "4b53cffa7344990b238aa6429796d859168af527a5d1f11e1fe100aa74fc3fce"
+    },
+    {
+      "path": "tools/pico_recovery/probe_sdhci.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/probe_sdhci.inc",
+      "bytes": 1096,
+      "sha256": "68ac3723f508961992d97f974f075d24f026f49cb21eae30e745ffb082e6f638"
+    },
+    {
+      "path": "tools/pico_recovery/probe_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/probe_session.py",
+      "bytes": 9869,
+      "sha256": "d7cdfbbc518b267feebef976624198e696e1b612c70056421ee10b02c5e94aa5"
+    },
+    {
+      "path": "tools/pico_recovery/readonly_speed_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/readonly_speed_session.py",
+      "bytes": 3815,
+      "sha256": "b1d3f7cadec838f61c4fc1f9fe44b539a08d98b058adb6847bd595656a6a59c4"
+    },
+    {
+      "path": "tools/pico_recovery/recovery_runtime_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/recovery_runtime_guide.py",
+      "bytes": 6400,
+      "sha256": "23ff99b9f83873dfa8e759886f1e25c93e94ce3af45bab7bad1bcf4622d5cdaa"
+    },
+    {
+      "path": "tools/pico_recovery/restore_policy.c",
+      "original_path": "a6700-lab/tools/pico_recovery/restore_policy.c",
+      "bytes": 3783,
+      "sha256": "21fd81d31d8dd0f0a1bb031b4bcbe41909147d78b41743987ffda8d7f6995429"
+    },
+    {
+      "path": "tools/pico_recovery/sha256_accel.py",
+      "original_path": "a6700-lab/tools/pico_recovery/sha256_accel.py",
+      "bytes": 1097,
+      "sha256": "3740e869c3dd4f25c61cf2fe87e0df37d7036accdc1f51ef8c192e4b2ca34a2f"
+    },
+    {
+      "path": "tools/pico_recovery/sha256_aligned.py",
+      "original_path": "a6700-lab/tools/pico_recovery/sha256_aligned.py",
+      "bytes": 1464,
+      "sha256": "d6796fd243e4fb0eb473350b867570a4618fcc70cbe5ca89fb3097b1240b7418"
+    },
+    {
+      "path": "tools/pico_recovery/sha256_armv8.c",
+      "original_path": "a6700-lab/tools/pico_recovery/sha256_armv8.c",
+      "bytes": 1703,
+      "sha256": "67247dab2cdec3722b82156981dfd44e6d656708500885c94c7b63e5e0804527"
+    },
+    {
+      "path": "tools/pico_recovery/sha256_runtime.c",
+      "original_path": "a6700-lab/tools/pico_recovery/sha256_runtime.c",
+      "bytes": 1311,
+      "sha256": "014b8c9cb329f8f1beb89aa7860548bebb39e1c966555f0f03079f368d670ec1"
+    },
+    {
+      "path": "tools/pico_recovery/table_lifetime_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/table_lifetime_session.py",
+      "bytes": 6393,
+      "sha256": "41fa30fe5a04f350b06000efc9178b5eff1739298f7a558670a9b83776496a91"
+    },
+    {
+      "path": "tools/pico_recovery/table_protocol.py",
+      "original_path": "a6700-lab/tools/pico_recovery/table_protocol.py",
+      "bytes": 3415,
+      "sha256": "63e0fc4a40f8b7583b828a40e4555204ae01a2795c0bc2c32a03b2750c233114"
+    },
+    {
+      "path": "tools/pico_recovery/table_restore_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/table_restore_session.py",
+      "bytes": 12961,
+      "sha256": "238d644a615bc500da9af05495fba3a85ff49787b3e7ecd12761f20c487d8d8d"
+    },
+    {
+      "path": "tools/pico_recovery/test_cache_benchmark.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_cache_benchmark.py",
+      "bytes": 6443,
+      "sha256": "a954e0becbf01ce07fcc70bdf3b780b42569426b3934159f82ad1155d631832a"
+    },
+    {
+      "path": "tools/pico_recovery/test_cache_benchmark_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_cache_benchmark_host.py",
+      "bytes": 3408,
+      "sha256": "24fe859565c298b8c3befb4ff567e171e8b791e0701c6536be635406bb3af055"
+    },
+    {
+      "path": "tools/pico_recovery/test_cold_closeout.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_cold_closeout.py",
+      "bytes": 2522,
+      "sha256": "59ba6635ec42df4fc4137f0082e327175ba5dcbd037d7d976feca5548a9bf4d8"
+    },
+    {
+      "path": "tools/pico_recovery/test_cold_drift_repair.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_cold_drift_repair.py",
+      "bytes": 6439,
+      "sha256": "15da02edad0078ae0e445556cca85ee065ce80a5d7dd0219b94e70de8f337db0"
+    },
+    {
+      "path": "tools/pico_recovery/test_darwin_fixed_query.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_darwin_fixed_query.py",
+      "bytes": 1935,
+      "sha256": "6e561abd8aa9922c172fcee2a20cbeb9fe7a6f6a5bd8deca38e69381bc8dca46"
+    },
+    {
+      "path": "tools/pico_recovery/test_darwin_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_darwin_host.py",
+      "bytes": 1752,
+      "sha256": "37c120d3a15b5c3b84faa659772b36c78aa42564e1c3e3f42356cf2bf9d72c99"
+    },
+    {
+      "path": "tools/pico_recovery/test_darwin_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_darwin_read.py",
+      "bytes": 5427,
+      "sha256": "e596811c23bf7c016f2707d0572dda27211241648d6a6d66ef4fcf000eb7a8a5"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_backup_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_backup_host.py",
+      "bytes": 7745,
+      "sha256": "c1af40156e50161fdc9c6a9686511b20affa96596daf0696493983d5cd9ee37a"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_cycle_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_cycle_host.py",
+      "bytes": 7074,
+      "sha256": "f2a4420be12937e77b0fde22c516c228cfbb5b8a1d0e099c3e99c2733fef8df2"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_fast_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_fast_host.py",
+      "bytes": 9895,
+      "sha256": "dd4f3003c82e55d57b5baddd107f02a818d6bd0b35a88f2e66dd7ead1641e3ed"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_fast_native.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_fast_native.py",
+      "bytes": 3831,
+      "sha256": "4d543f3b45ef7bb31ff718f0d7684d83307cbefe2eaa0725dd005118630b871a"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_read.py",
+      "bytes": 6768,
+      "sha256": "92be40b1455ad7b063cd3c1242fdb67f472a472c2d830bb9ebbb33068564eb5a"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_restore_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_restore_host.py",
+      "bytes": 12099,
+      "sha256": "ad0c072ec725d5eeb751e58d08642f5a38bc0fe1ffc0bd320b18cc7d1ffd4077"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_restore_native.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_restore_native.py",
+      "bytes": 11137,
+      "sha256": "680d5a990a58f561b6ea9f9852cf55e553faed19b725bbcf7b13653c9ebe537c"
+    },
+    {
+      "path": "tools/pico_recovery/test_full_three_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_full_three_host.py",
+      "bytes": 7319,
+      "sha256": "2fd285d880e973accdb2272945fbcd0fc5eb6f556f527cf7365383e86bdfbfec"
+    },
+    {
+      "path": "tools/pico_recovery/test_hash_benchmark.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_hash_benchmark.py",
+      "bytes": 4557,
+      "sha256": "9223269e3981fc4fc99b0e9de877a23ca7c7f41693502a581ab0712fa22ca3af"
+    },
+    {
+      "path": "tools/pico_recovery/test_hash_benchmark_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_hash_benchmark_host.py",
+      "bytes": 3150,
+      "sha256": "1234a9bf6740a7bc2222d5b2b673a75d2e7d1092179d2b207b9de082bcf18651"
+    },
+    {
+      "path": "tools/pico_recovery/test_known_drift_closeout.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_known_drift_closeout.py",
+      "bytes": 3314,
+      "sha256": "f6877162f026b6d3266223f8cbf14e3ce655a6de0f883c3ab06bbb3f22f303b8"
+    },
+    {
+      "path": "tools/pico_recovery/test_known_drift_reconnect.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_known_drift_reconnect.py",
+      "bytes": 4903,
+      "sha256": "6ed327a63394b80fefeeae91e2378641386f742faf619e9ac5cb9fe84d54d619"
+    },
+    {
+      "path": "tools/pico_recovery/test_known_drift_reconnect_closeout.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_known_drift_reconnect_closeout.py",
+      "bytes": 3315,
+      "sha256": "49add565c409ad035e1105a7cb7351fff31214824bd7aa636291b1b7e34002fe"
+    },
+    {
+      "path": "tools/pico_recovery/test_known_drift_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_known_drift_restore.py",
+      "bytes": 4901,
+      "sha256": "bc9a4385bf1a2ac7792c0304f09ad3d51c93b56765a9a3a14095fca6757327bb"
+    },
+    {
+      "path": "tools/pico_recovery/test_mmc_writer.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_mmc_writer.py",
+      "bytes": 5661,
+      "sha256": "a8e820f4bc976f1786d1541de66e13855a618e48529b6bc9c03c2ed921af316f"
+    },
+    {
+      "path": "tools/pico_recovery/test_native.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_native.py",
+      "bytes": 13717,
+      "sha256": "546ad90e5dd7f0595f1a6558b4a5428e77e6a15976c216b916bef8d65c1eef82"
+    },
+    {
+      "path": "tools/pico_recovery/test_oneboot_audit.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_oneboot_audit.py",
+      "bytes": 2199,
+      "sha256": "8a658433a12575adbe554856b170261c3131f89695abec397df220465a8a2ade"
+    },
+    {
+      "path": "tools/pico_recovery/test_oneboot_controls.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_oneboot_controls.py",
+      "bytes": 2652,
+      "sha256": "24089d5dfd409981e0c1331171181cfffc3b23a02d4b6e799c4e600f425612f4"
+    },
+    {
+      "path": "tools/pico_recovery/test_oneboot_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_oneboot_host.py",
+      "bytes": 6052,
+      "sha256": "714f850e32a60e1df596c214744880701dc4291954a9ad757f7bda49a1e2e82c"
+    },
+    {
+      "path": "tools/pico_recovery/test_oneboot_native.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_oneboot_native.py",
+      "bytes": 8853,
+      "sha256": "ec153bc7c2f5c8f1e2334c1ef54cbc8e6c65b3b68f09275d1cdef961eb52fcd2"
+    },
+    {
+      "path": "tools/pico_recovery/test_oneboot_verify.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_oneboot_verify.py",
+      "bytes": 2767,
+      "sha256": "802b518435d0518a43182e11321f0c0bda19d9617c864f63317c689cdf7c403e"
+    },
+    {
+      "path": "tools/pico_recovery/test_operator_gate_integration.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_operator_gate_integration.py",
+      "bytes": 1967,
+      "sha256": "41de8a131b5d9fc301b4f4205084dc9557405f7dc501658fd131ef2ee05fc341"
+    },
+    {
+      "path": "tools/pico_recovery/test_operator_power_gate.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_operator_power_gate.py",
+      "bytes": 2868,
+      "sha256": "56d538ddef2c1dff9152531e3ed141f1a0512cdb31c92af89983eda486b23b30"
+    },
+    {
+      "path": "tools/pico_recovery/test_prearm_reconnect.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_prearm_reconnect.py",
+      "bytes": 1854,
+      "sha256": "44f3a51d1b57350cfca33a159cd26ae305ae13530bdd6b91606304c271f15e93"
+    },
+    {
+      "path": "tools/pico_recovery/test_prebattery_continue.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_prebattery_continue.py",
+      "bytes": 2981,
+      "sha256": "337091bcc7f45315aa2d61a842ea02ee97a13a4866d9cc293cee51792fddcd1b"
+    },
+    {
+      "path": "tools/pico_recovery/test_prebattery_full_read.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_prebattery_full_read.py",
+      "bytes": 4390,
+      "sha256": "8a96ba431606986b0028d0a19c3c5bb8af9b60a3a6c2b31aca81e6672fb97858"
+    },
+    {
+      "path": "tools/pico_recovery/test_prebattery_gate.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_prebattery_gate.py",
+      "bytes": 3446,
+      "sha256": "c5cab7de8f2f1c93fe22d1264dc30c782a5f937a8ff92c1f97fc05ebec1927d5"
+    },
+    {
+      "path": "tools/pico_recovery/test_repair_audit.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_repair_audit.py",
+      "bytes": 2297,
+      "sha256": "b1e3ef6493a81d94e0dd5cde5f8530568e3bcfc8f1a3d1251678c76dca700620"
+    },
+    {
+      "path": "tools/pico_recovery/test_sha256_accel.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_sha256_accel.py",
+      "bytes": 5027,
+      "sha256": "dc8f09a959a4990f216762cf92d98e86c13f00ec3d7c36cfe669beea05ae4f10"
+    },
+    {
+      "path": "tools/pico_recovery/test_sha256_aligned.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_sha256_aligned.py",
+      "bytes": 2652,
+      "sha256": "c38bba91748dbe9776833ae7050497061bd00fa3a789a1eae24f0ee341c35e8b"
+    },
+    {
+      "path": "tools/pico_recovery/test_table_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_table_host.py",
+      "bytes": 3252,
+      "sha256": "cefa6183099b6ae8730c78226a41bcb49784ed6a5eb237b9f95927333e326a2e"
+    },
+    {
+      "path": "tools/pico_recovery/test_table_restore.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_table_restore.py",
+      "bytes": 7893,
+      "sha256": "d5275cdb153f43d051cbb5eed6690a471f662b40b8d9d9a76fa0d3442872bd9e"
+    },
+    {
+      "path": "tools/pico_recovery/test_table_restore_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_table_restore_host.py",
+      "bytes": 9020,
+      "sha256": "00169cc97f734884dade1c659df3e6d19e48aaa0f2e043ad2e11d4c71aa2167c"
+    },
+    {
+      "path": "tools/pico_recovery/test_w1.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_w1.py",
+      "bytes": 6898,
+      "sha256": "33b51da01da126178fd075b85c16c05e393df54136ea6b06eb4881a40e06e2b4"
+    },
+    {
+      "path": "tools/pico_recovery/test_w2.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_w2.py",
+      "bytes": 8406,
+      "sha256": "54cc2a962af1629068904d4cc4fbf94c4fca01d4f95a5c9f9e280c1f0faddecb"
+    },
+    {
+      "path": "tools/pico_recovery/test_w2_host.py",
+      "original_path": "a6700-lab/tools/pico_recovery/test_w2_host.py",
+      "bytes": 18601,
+      "sha256": "01f5d7479c421b474e7236da68a63d5d2c3d6189fe3b1aa7a397e54cf9943b62"
+    },
+    {
+      "path": "tools/pico_recovery/w1_bridge.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/w1_bridge.inc",
+      "bytes": 2476,
+      "sha256": "d1d0b408e610133360b109e2a3f5719059f662e0128475de9af92f671bfb83b4"
+    },
+    {
+      "path": "tools/pico_recovery/w1_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/w1_session.py",
+      "bytes": 11879,
+      "sha256": "b0f8cc62f27cfdee867cbe2439977ec200bdf5fc80887ff9c54f4d618122bb5a"
+    },
+    {
+      "path": "tools/pico_recovery/w2_bridge.inc",
+      "original_path": "a6700-lab/tools/pico_recovery/w2_bridge.inc",
+      "bytes": 2304,
+      "sha256": "959514fddfdd41e7ba3eefeec0f557b557fa4a38e6b5deb09f4817fd1896d5ae"
+    },
+    {
+      "path": "tools/pico_recovery/w2_guide.py",
+      "original_path": "a6700-lab/tools/pico_recovery/w2_guide.py",
+      "bytes": 9853,
+      "sha256": "d7c32116a6bf8a423bd26b6b9fbb0e90b278e801c2ef54802b10b5c72802c65d"
+    },
+    {
+      "path": "tools/pico_recovery/w2_session.py",
+      "original_path": "a6700-lab/tools/pico_recovery/w2_session.py",
+      "bytes": 14651,
+      "sha256": "cd648aa0ed74602feb1c4e2c6ff3214c616bd0822ad356f604c4ec8b4b2c59a5"
+    },
+    {
+      "path": "tools/cp_boot_canary_fat.py",
+      "original_path": "a6700-lab/tools/cp_boot_canary_fat.py",
+      "bytes": 5227,
+      "sha256": "3d6b49e7e0234d025dbf858b8d78c7cc9b7cff7e5ca0ead93065310f326d46a8"
+    }
+  ],
+  "historically_bound_sources": [
+    {
+      "source": "a6700-lab/tools/pico_recovery/oneboot_restore_session.py",
+      "sha256": "ec0e96f0ce717780dece5abb920c22ccbbabbf84a5c98993c60a3eb69fc388c4",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/test_oneboot_host.py",
+      "sha256": "714f850e32a60e1df596c214744880701dc4291954a9ad757f7bda49a1e2e82c",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/build_oneboot_restore.py",
+      "sha256": "4ac790e8eca1b0f6d8d6986b96a833bf550f59206a9cbe7af390b07fe6e85ab1",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/test_oneboot_native.py",
+      "sha256": "ec153bc7c2f5c8f1e2334c1ef54cbc8e6c65b3b68f09275d1cdef961eb52fcd2",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/test_oneboot_controls.py",
+      "sha256": "24089d5dfd409981e0c1331171181cfffc3b23a02d4b6e799c4e600f425612f4",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/darwin_fixed_query.py",
+      "sha256": "17a6b5da947dd10b829d7e372cbdf901fcd8326a4ccaeb4fbb8652ee554b2a57",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/prebattery_gate.py",
+      "sha256": "a8723b85c2b4e3866f869748dfe1fa525567f95cee31d6a6b4004fb98c36bfdd",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/operator_power_gate.py",
+      "sha256": "61a5e1c5c9dbc3a9e3ba241e9e5b5d7db680bf3e99a5ca8c1a8d4c8c26779b4a",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/prebattery_gate_guide.py",
+      "sha256": "5b960c18985b31437dc6e4e018990318bfa889e7369a7cd2f19d2794ed13a107",
+      "historical_freeze": "oneboot-restore-host-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/known_drift_reconnect.py",
+      "sha256": "47f1820e6ade405261bbf9f1d45080cb5ab53aa016bd7cb407be75813267fbc2",
+      "historical_freeze": "known-drift-reconnect-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/prearm_reconnect_proof.py",
+      "sha256": "cdb78e37c1e89084ec314a2e8ffa9fe60882038f2ac85afff7700eeca1419391",
+      "historical_freeze": "known-drift-reconnect-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/test_prearm_reconnect.py",
+      "sha256": "44f3a51d1b57350cfca33a159cd26ae305ae13530bdd6b91606304c271f15e93",
+      "historical_freeze": "known-drift-reconnect-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/test_known_drift_reconnect.py",
+      "sha256": "6ed327a63394b80fefeeae91e2378641386f742faf619e9ac5cb9fe84d54d619",
+      "historical_freeze": "known-drift-reconnect-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/close_known_drift_reconnect.py",
+      "sha256": "f4c46890d691ab642511e98225aa82d67aa682472d40e6372c9b794d6960c743",
+      "historical_freeze": "known-drift-reconnect-freeze.json"
+    },
+    {
+      "source": "a6700-lab/tools/pico_recovery/test_known_drift_reconnect_closeout.py",
+      "sha256": "49add565c409ad035e1105a7cb7351fff31214824bd7aa636291b1b7e34002fe",
+      "historical_freeze": "known-drift-reconnect-freeze.json"
+    }
+  ],
+  "excluded_draft": {
+    "file": "single_recovery_guide.py",
+    "reason": "References a historical single_restore_session module absent from the source set."
+  },
+  "upstream": {
+    "repository": "https://github.com/DavidBuchanan314/ILCE-7M4-RE",
+    "commit": "2328d18ce640e6c8cd9341efcf0043ce9042a135",
+    "source_lock": "../../源码/上游来源锁定.json",
+    "upstream_source_redistributed": false
+  }
+}
