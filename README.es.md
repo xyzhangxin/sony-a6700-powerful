@@ -4,11 +4,9 @@
 
 Proyecto personal de investigación sobre el firmware y el protocolo de mantenimiento USB de la Sony A6700. El proyecto no tiene relación con Sony.
 
-**Versión actual: [0.5.4](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/v0.5.4)** para Mac con Apple Silicon (macOS 13 o posterior) y Windows x64. Solo es compatible con la **ILCE-6700 con firmware 2.00**. Ambas aplicaciones comparten el núcleo y los paquetes de funciones.
+Disponible para Mac con Apple Silicon (macOS 13 o posterior) y Windows x64. Solo es compatible con la **ILCE-6700 con firmware 2.00**. Ambas aplicaciones comparten el núcleo y los paquetes de funciones.
 
 [Descargar la última versión](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest) · [Servidor alternativo de descarga](https://6700.susukele.com) · [Guía completa de la aplicación en español](应用/README.es.md)
-
-Esta versión añade la selección nativa de inglés y las opciones completas de FTP para teclas personalizadas. Mejora la conexión, las comprobaciones de carga de sonidos, las actualizaciones firmadas y los diagnósticos. Consulta el [registro de cambios](应用/CHANGELOG.md) y el [registro de validación](应用/docs/VALIDATION.md) para conocer los límites probados y los problemas pendientes.
 
 Modificar el firmware puede causar pérdida de datos o impedir que la cámara arranque, y puede afectar la garantía. Lee el [Aviso legal y límites de uso](声明与使用边界.es.md) antes de usar la herramienta. Extrae todo el archivo antes de abrir la aplicación. Una reinstalación confirmada de funciones anteriores borra las ranuras de sonidos personalizados y sus ajustes; conserva los archivos de audio originales.
 
