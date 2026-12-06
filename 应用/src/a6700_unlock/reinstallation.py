@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-RESIDENT = frozenset(('fl23', 'creative_look_names', 'custom_shutter_sound'))
+RESIDENT = frozenset(('fl23', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'))
 RELATED = RESIDENT | {'sound'}
 
 
@@ -37,13 +37,13 @@ def plan_reinstallation(rows, selected):
         and row.get('state') != 'disabled'
     }
     if 'sound' in closing and observed.get('custom_shutter_sound', {}).get('state') != 'disabled':
-        closing |= {i for i in RESIDENT if observed.get(i, {}).get('state') != 'disabled'}
+        closing |= {i for i in RESIDENT if i in observed and observed[i].get('state') != 'disabled'}
     for identifier in closing:
         row = observed[identifier]
         if row['state'] != 'enabled' and not row.get('reinstallable') and identifier != 'sound':
             raise ReinstallationStateError(
                 '共享功能包处于部分安装，不能直接重装。请先同时选中“FL2／FL3、创意外观中文名称、'
-                '自定义快门声”中显示已安装或部分安装的项完整关闭，未启用项不用选。'
+                '自定义快门声、Cine EI／Cine EI快速”中显示已安装或部分安装的项完整关闭，未启用项不用选。'
                 '关闭自定义快门声会清空声音槽，完成后重新检查，再安装所需功能。'
                 '若完整关闭仍被拦截，请上传异常报告。本次未写入。')
     installing = closing | selected

@@ -61,6 +61,17 @@ class DeviceAccessTests(unittest.TestCase):
         self.assertEqual(events, ['prepare', 'open'])
         self.assertFalse(backend.closed)
 
+    def test_factory_type_error_after_side_effect_is_not_retried(self):
+        calls = []
+        def factory(progress, capture=True):
+            calls.append(capture)
+            raise TypeError('synthetic failure inside backend factory')
+        access = UsbDeviceAccess(object(), factory)
+        with self.assertRaisesRegex(TypeError, 'inside backend factory'):
+            access.prepare_access(lambda _: None, capture=False)
+        self.assertEqual(calls, [False])
+        self.assertFalse(access.prepared)
+
     def test_real_backend_separates_capture_from_libusb_authentication(self):
         events = []
         target, channel = object(), object()

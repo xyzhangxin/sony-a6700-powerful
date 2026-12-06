@@ -15,7 +15,7 @@ from threading import Event, RLock
 import time
 
 from . import feedback
-from .host_io import sync_directory
+from .host_io import mkdir_private, sync_directory
 
 MAX_REPORTS = 100
 MAX_BYTES = 100 * 1024 * 1024
@@ -48,7 +48,7 @@ class FailureDelivery:
 
     def _directory(self):
         if self.root.is_symlink(): raise ValueError('反馈缓存目录无效。')
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        mkdir_private(self.root, parents=True, exist_ok=True)
 
     def _load(self, path):
         if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_JSON:
@@ -197,16 +197,18 @@ class FailureDelivery:
                     message = '反馈摘要已上传。此次未生成诊断附件，可导出报告补充。反馈编号：'+str(result.get('feedback_id') or '')
             else:
                 job['attempts'] += 1
-                code = result.get('error_code') or (result.get('artifact') or {}).get('error_code')
+                failure = result.get('artifact') if result.get('status') == 'partial' else result
+                if not isinstance(failure, dict): failure = result
+                code = failure.get('error_code')
                 jitter = int(key[:4], 16) % 60 + 1
                 if code == 'daily_budget_exceeded':
                     job['next_at'] = (int(self.clock())//86400+1)*86400+jitter
                 elif (result.get('status') in ('expired', 'local_error', 'invalid', 'conflict') or
-                      result.get('http_status') in (400, 401, 403, 404, 409, 410, 413, 415, 422)):
+                      failure.get('http_status') in (400, 401, 403, 404, 409, 410, 413, 415, 422)):
                     job['next_at'] = None
                 else:
                     delay = min(21600, 60*2**min(job['attempts']-1, 9))
-                    job['next_at'] = self.clock()+max(delay, result.get('retry_after', 0))+jitter
+                    job['next_at'] = self.clock()+max(delay, failure.get('retry_after', 0))+jitter
                 job['last_status'] = result.get('status', 'error')
                 if code in ('daily_budget_exceeded', 'rate_limited') or result.get('status') == 'rate_limited':
                     job['pause_all_until'] = job['next_at']

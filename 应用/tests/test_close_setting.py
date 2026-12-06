@@ -19,7 +19,8 @@ def sample():
         ftp=dict(current='on',saved='on',verified=True,transfer_idle=False,connection_idle=False,media_released=False),
         sound=dict(current='except-shutter',saved='except-shutter',verified=True),
         shutter=dict(current='on',saved='on',verified=True),
-        exposure=dict(current='flexible',saved='flexible',verified=True,recall_inactive=True)))
+        exposure=dict(current='flexible',saved='flexible',verified=True,recall_inactive=True),
+        cine_ei=dict(current='cine-ei',saved='cine-ei',verified=True,recall_inactive=True)))
 
 
 def receipt(cfg):
@@ -106,9 +107,11 @@ class SettingTests(unittest.TestCase):
 
     def test_source_bound_assets_and_fixed_requests(self):
         binary,m=setting_assets();self.assertTrue(binary);self.assertEqual(m['targets'],TARGETS)
-        for f,before in zip(ORDER,('on','except-shutter','on','flexible')):
+        for f,before in zip(ORDER,('on','except-shutter','on','flexible','cine-ei')):
             cfg=setting_request(f,before,b'a'*16);parse_setting_reply(receipt(cfg),cfg)
-        for f,v in (('sound','off'),('sound','on'),('ftp','off'),('shutter','off'),('exposure','pasm')):
+        parse_setting_reply(receipt(setting_request('cine_ei','cine-ei-quick',b'a'*16)),
+                            setting_request('cine_ei','cine-ei-quick',b'a'*16))
+        for f,v in (('sound','off'),('sound','on'),('ftp','off'),('shutter','off'),('exposure','pasm'),('cine_ei','off'),('cine_ei','flexible-iso')):
             with self.assertRaises(DeviceError):setting_request(f,v,b'a'*16)
     def test_stale_truncated_error_and_nonreturn_receipts_reject(self):
         cfg=setting_request('sound','except-shutter',b'a'*16);raw=receipt(cfg)

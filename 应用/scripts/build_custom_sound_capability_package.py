@@ -33,11 +33,12 @@ def main() -> None:
     fl23_manifest_bytes = (DATA / "fl23/manifest.json").read_bytes()
     fl23_manifest = json.loads(fl23_manifest_bytes.decode("utf-8"))
     variants = fl23_manifest.get("variants", {})
-    if not {"4", "5", "6", "7"} <= set(variants):
-        raise ValueError("Unified /setting/fl23 manifest is missing custom_shutter_sound variants 4..7")
+    sound_flags = ("4", "5", "6", "7", "12", "13", "14", "15")
+    if not set(sound_flags) <= set(variants):
+        raise ValueError("Unified /setting/fl23 manifest is missing custom_shutter_sound variants 4..7/12..15")
 
     variant_assets = {}
-    for flag in ("4", "5", "6", "7"):
+    for flag in sound_flags:
         row = variants[flag]
         carrier_bytes = (DATA / f"fl23/variants/{flag}/carrier.bin").read_bytes()
         runtime_bytes = (DATA / f"fl23/variants/{flag}/runtime/manifest.json").read_bytes()
@@ -63,7 +64,7 @@ def main() -> None:
     probe_bytes = (DATA / "native/custom-sound-binding/probe.elf").read_bytes()
     if (binding_manifest.get("host_sha256") != HOST_ELF_SHA256
             or sha(probe_bytes) != binding_manifest["files"]["probe.elf"]
-            or set(binding_manifest.get("receipts", {})) != {"4", "5", "6", "7"}):
+            or set(binding_manifest.get("receipts", {})) != set(sound_flags)):
         raise ValueError("Custom-sound binding observer manifest is incomplete")
 
     writer_manifest_path = DATA / "custom-sound/manifest.json"
@@ -126,7 +127,7 @@ def main() -> None:
             "deployment": "fl23-unified-carrier",
             "fl23_manifest_sha256": sha(fl23_manifest_bytes),
             "carrier_revision": fl23_manifest["carrier_revision"],
-            "flags": [4, 5, 6, 7],
+            "flags": [4, 5, 6, 7, 12, 13, 14, 15],
             "stage_profile_path": "data/fl23/variants/4/runtime/custom-stage/custom-sound-stage-profile.h",
             "stage_profile_sha256": sha(stage_profile_bytes),
             "host_elf_sha256": HOST_ELF_SHA256,

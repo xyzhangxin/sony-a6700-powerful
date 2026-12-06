@@ -91,6 +91,7 @@ extension FeatureRow {
         case "fl23": return "新增独立 FL2／FL3、图标及完整说明；可与其他功能一起选择，保留简称"
         case "creative_look_names": return "主列表和编号 1～6 显示完整名称，可独立启用"
         case "custom_shutter_sound": return "十槽固定编号自定义快门声（含“默认”与槽位 1～10）；解锁自动启用「电子快门声音」，可单独关闭"
+        case "cine_ei": return "解锁视频 Cine EI／Cine EI快速、Base ISO 800/2500 双档满锁与「Base ISO切换」自定义键，开机自动挂载"
         default: return "按当前适配管理此功能"
         }
     }
@@ -105,6 +106,7 @@ extension FeatureRow {
         case "fl23": return "camera.filters"
         case "creative_look_names": return "character.bubble"
         case "custom_shutter_sound": return "waveform.path.ecg"
+        case "cine_ei": return "film"
         default: return "square.3.layers.3d"
         }
     }

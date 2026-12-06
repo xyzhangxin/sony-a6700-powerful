@@ -84,6 +84,7 @@ FEATURES={
  'fl23':('FL2／FL3 创意外观','新增独立 FL2／FL3、图标及完整说明；可与其他功能一起选择，保留简称','layers'),
  'creative_look_names':('创意外观中文名称','主列表和编号 1～6 显示完整名称，可独立启用','layers'),
  'custom_shutter_sound':('自定义快门声','十槽固定编号自定义快门声（含“默认”与槽位 1～10）；解锁自动启用「电子快门声音」，可单独关闭','waveform'),
+ 'cine_ei':('Cine EI／Cine EI快速','解锁视频 Cine EI／Cine EI快速、Base ISO 800/2500 双档满锁与「Base ISO切换」自定义键，开机自动挂载','sliders'),
  'pixel_shift':('位移多帧合成','开发与验证尚未完成，暂不开放','layers'),
  'dynamic_active':('动态增强防抖','开发与验证尚未完成，暂不开放','viewfinder'),
 }

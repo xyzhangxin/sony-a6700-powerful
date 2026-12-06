@@ -1,6 +1,6 @@
 # 功能与具体修改点
 
-由 `scripts/render_features.py` 根据安装包内同一份 JSON 清单生成。本清单对应 0.5.4 开发源码，新增原生英文菜单与完整 FTP 自定义键矩阵尚待联合实机验收。位移多帧合成和动态增强防抖保留历史字段供识别和审计，解锁／关闭／恢复均禁用。FL2／FL3、创意外观名称及自定义快门声由独立能力包定义，不计入下面的固定字段合计。
+由 `scripts/render_features.py` 根据随包 JSON 清单生成。本清单对应 0.5.5 源码，功能的实机验收范围见 [验证记录](VALIDATION.md)。位移多帧合成和动态增强防抖保留历史字段供识别和审计，解锁／关闭／恢复均禁用。FL2／FL3、创意外观名称、自定义快门声及 Cine EI／Cine EI快速由独立能力包定义，不计入下面的固定字段合计。
 
 ## 范围
 
@@ -8,19 +8,21 @@
 |---|---:|---:|---:|---|
 | 原生 FTP 菜单、开关及设置解锁（可测试） | 162 | 213 | 0 | RAW+JPEG 上传及回家联网传输有正向实测；跨关机队列未全面验证；回放未传输筛选不在本期范围 |
 | 关机快门帘及静音联动解锁（可测试） | 9 | 21 | 0 | 正常关机闭帘、开机释放、设置保存和静音联动有用户实测；长期可靠性及取电池保持未验证 |
-| 灵活曝光（可测试） | 17 | 39 | 0 | 2026-10-19 实机写入 App 17＋WBI 39 字节，原生执行与独立回读一致；菜单已出现且可选；三项独立控制、实际曝光与关机保存已有用户正向反馈；与快门声音组合、长期稳定性及跨机身一致性未完全验证 |
+| 灵活曝光（可测试） | 56 | 69 | 0 | 2026-10-19 实机写入 App 17＋WBI 39 字节，原生执行与独立回读一致；菜单已出现且可选；三项独立控制、实际曝光与关机保存已有用户正向反馈；与快门声音组合、长期稳定性及跨机身一致性未完全验证；0.5.5候选新增视频自定义键69字节；MF下C1绑定Av/Tv/ISO及短按双向切换已通过，通用应用整包安装/关闭与正常关机保持待联合验收 |
 | 电子快门声音（可测试） | 2 | 4 | 1 | 声音增量与灵活曝光字段不重叠；sound-after-exposure 是验证基线，不是运行时依赖；单独选择声音只改声音字段；2026-10-20 实机：菜单 4 项正常，电子快门有“克哒”声，“除快门以外”与“关”静音，重启保持由用户确认；CP 触发字节位于 /dev/nflasha8 扇区 11932（扇区内 181，tbb[1] 1f→0e 仅电子快门分支跳入发声；扇区内 256 固定 00 保持机械/电子前帘静音并自动修复旧 03），回退由同一扇区写回 1f/00，不影响菜单 |
 | 位移多帧合成（Pixel Shift）（暂禁用） | 3 | 9 | 0 | 2026-10-20 实机写入 App 3＋WBI 9 字节，8 个扇区；菜单与合成流程、实际成像和关机保存尚待完整验收；仅支持当前 sound-after-exposure 基线 |
 | 动态增强防抖（Dynamic Active）（暂禁用） | 2 | 4 | 0 | 历史实机写入及独立回读通过，菜单显示和可选择已由用户确认；实际功能仍未完成；普通录像适用；高帧率、S&Q、镜头开关等原有限制保留；关闭前请在相机中切回增强或标准；本工具不修改当前防抖设置值；当前整合版尚未实机安装／关闭验收；录像效果、重启保持的详细对照记录未补齐 |
 | 原生英文菜单（可测试） | 4 | 0 | 0 | 仅开放English选项，不修改地区身份；关闭前须先切回简体中文；本地集成候选，英文选择、保存、冷启动与关闭的实机验收尚未完成 |
 
-共 493 个字段定义；全部功能相对原始内容改变 App 199 字节、WBI 290 字节、CP 分区 1 字节。这是本清单全部定义的合计，包含禁用的历史研究字段；实际操作仅包含用户所选且已开放的功能。字段可能为多字节计数，字段数与变化字节数不同。
+共 562 个字段定义；全部功能相对原始内容改变 App 238 字节、WBI 320 字节、CP 分区 1 字节。这是本清单全部定义的合计，包含禁用的历史研究字段；实际操作仅包含用户所选且已开放的功能。字段可能为多字节计数，字段数与变化字节数不同。
 
 FTP 参数包括开关 `0x5a5`，连接方式 `0x5a6`、服务器 `0x5a8`、自动传输 `0x5aa`，以及 `0x5ac～0x5b0` 的照片格式／尺寸、视频目标和节能设置。RAW+JPEG 双传使用原生选项，不新增传输程序。FTP 修订 3 在原有 241 字节基础上加入 134 字节自定义键矩阵（10 App UI、62 App 选项、62 WBI 选项）；旧修订 2 仅补齐这 134 字节。关闭前须解除 FTP 按键绑定。
 
 快门功能包括主项 `0x6b2` 与静音联动 `0x4bb` 的原生菜单、机型支持和 WBI 对应状态；不强制设置为开启，不修改 CP、机械驱动或关机动作代码。
 
 灵活曝光包括 `0x497`、`0x50c`、`0x50d`、`0x50e` 的机型支持、菜单权限和 WBI 状态；它已作为可选功能纳入统一清单，不再作为独立试用包。
+
+灵活曝光修订 2 保留 App 17＋WBI 39 字节的基础功能，追加 App 39＋WBI 30 字节，开放 10 个视频键的光圈、快门速度和 ISO 自动／手动切换选项。新装 125 字节，已启用完整旧版时只补新增选项。关闭前先在相机上解除相关按键绑定，应用独立核对运行值和保存值后撤回。
 
 电子快门声音使用 `sound-after-exposure` 历史验证基线，与灵活曝光无运行时依赖；菜单只保留 4 项（`0xabe` 的 gate 固定为 00，因为相机不保存第 5 项），并包含 `0xabf/0xac0` 菜单权限、声音门控、WBI 状态和 `/dev/nflasha8` 扇区 11932 的 CP 电子快门分支触发字节（扇区内 181 `tbb[1]` `1f→0e`；扇区内 256 固定 `00` 以保持机械/电子前帘静音并自动修复旧 `03`）。
 
@@ -481,6 +483,45 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 
 | 字段 ID | 视图 | 文件偏移 | 未解锁值 | 解锁值 | 已知值 | 修改用途 |
 |---|---|---|---|---|---|---|
+| `exposure-keys-app-3773420` | `app` | `0x3773420` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773421` | `app` | `0x3773421` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773425` | `app` | `0x3773425` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773540` | `app` | `0x3773540` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773541` | `app` | `0x3773541` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773545` | `app` | `0x3773545` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773660` | `app` | `0x3773660` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773661` | `app` | `0x3773661` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3773665` | `app` | `0x3773665` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f06f84` | `app` | `0x3f06f84` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f06f94` | `app` | `0x3f06f94` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f06fa4` | `app` | `0x3f06fa4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0771c` | `app` | `0x3f0771c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0772c` | `app` | `0x3f0772c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0773c` | `app` | `0x3f0773c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f07eb4` | `app` | `0x3f07eb4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f07ec4` | `app` | `0x3f07ec4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f07ed4` | `app` | `0x3f07ed4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0b3dc` | `app` | `0x3f0b3dc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0b3ec` | `app` | `0x3f0b3ec` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0b3fc` | `app` | `0x3f0b3fc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0bb74` | `app` | `0x3f0bb74` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0bb84` | `app` | `0x3f0bb84` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0bb94` | `app` | `0x3f0bb94` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0c30c` | `app` | `0x3f0c30c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0c31c` | `app` | `0x3f0c31c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0c32c` | `app` | `0x3f0c32c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0caa4` | `app` | `0x3f0caa4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0cab4` | `app` | `0x3f0cab4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0cac4` | `app` | `0x3f0cac4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0d9d4` | `app` | `0x3f0d9d4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0d9e4` | `app` | `0x3f0d9e4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0d9f4` | `app` | `0x3f0d9f4` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0e16c` | `app` | `0x3f0e16c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0e17c` | `app` | `0x3f0e17c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0e18c` | `app` | `0x3f0e18c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0f09c` | `app` | `0x3f0f09c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0f0ac` | `app` | `0x3f0f0ac` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-app-3f0f0bc` | `app` | `0x3f0f0bc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
 | `app-3f172bc` | `app` | `0x3f172bc` | `00` | `01` | `00, 01` | 0x497 model support |
 | `app-3f173f4` | `app` | `0x3f173f4` | `00` | `01` | `00, 01` | 0x50c model support |
 | `app-3f173fc` | `app` | `0x3f173fc` | `00` | `01` | `00, 01` | 0x50d model support |
@@ -498,6 +539,21 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `app-4c39ada` | `app` | `0x4c39ada` | `00` | `01` | `00, 01` | current product column menu permission |
 | `app-4c4910a` | `app` | `0x4c4910a` | `00` | `01` | `00, 01` | current product column menu permission |
 | `app-4c51dda` | `app` | `0x4c51dda` | `00` | `01` | `00, 01` | current product column menu permission |
+| `exposure-keys-wbi-6d666c` | `wbi` | `0x6d666c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6d66ac` | `wbi` | `0x6d66ac` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6d670c` | `wbi` | `0x6d670c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6db42c` | `wbi` | `0x6db42c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6db46c` | `wbi` | `0x6db46c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6db4cc` | `wbi` | `0x6db4cc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6ecaec` | `wbi` | `0x6ecaec` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6ecb2c` | `wbi` | `0x6ecb2c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6ecb8c` | `wbi` | `0x6ecb8c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6ef1cc` | `wbi` | `0x6ef1cc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6ef20c` | `wbi` | `0x6ef20c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6ef26c` | `wbi` | `0x6ef26c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6f3f8c` | `wbi` | `0x6f3f8c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6f3fcc` | `wbi` | `0x6f3fcc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-6f402c` | `wbi` | `0x6f402c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
 | `wbi-86b99c` | `wbi` | `0x86b99c` | `00` | `01` | `00, 01` | 0x497 runtime support |
 | `wbi-cb26b8` | `wbi` | `0xcb26b8` | `02` | `01` | `02, 01` | remove one model-unavailable contribution |
 | `wbi-10c42dd` | `wbi` | `0x10c42dd` | `01` | `00` | `01, 00` | native output after count update |
@@ -519,6 +575,12 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `wbi-25c4cda` | `wbi` | `0x25c4cda` | `00` | `01` | `00, 01` | current product column menu permission saved static copy |
 | `wbi-25f8fda` | `wbi` | `0x25f8fda` | `00` | `01` | `00, 01` | current product column menu permission saved static copy |
 | `wbi-260030a` | `wbi` | `0x260030a` | `00` | `01` | `00, 01` | current product column menu permission saved static copy |
+| `exposure-keys-wbi-3ce962c` | `wbi` | `0x3ce962c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-3ce966c` | `wbi` | `0x3ce966c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-3ce96cc` | `wbi` | `0x3ce96cc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-3cebd0c` | `wbi` | `0x3cebd0c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-3cebd4c` | `wbi` | `0x3cebd4c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-3cebdac` | `wbi` | `0x3cebdac` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
 | `wbi-73fbb24` | `wbi` | `0x73fbb24` | `01` | `00` | `01, 00` | remove one model-unavailable contribution |
 | `wbi-73fbb28` | `wbi` | `0x73fbb28` | `01` | `00` | `01, 00` | remove one model-unavailable contribution |
 | `wbi-73fbb2c` | `wbi` | `0x73fbb2c` | `01` | `00` | `01, 00` | remove one model-unavailable contribution |
@@ -534,9 +596,18 @@ WBI 引用计数仅移除已知样本中一份机型不支持贡献，保留其�
 | `wbi-74944c8` | `wbi` | `0x74944c8` | `03` | `02` | `03, 02` | remove one model-unavailable contribution |
 | `wbi-74944d8` | `wbi` | `0x74944d8` | `03` | `02` | `03, 02` | remove one model-unavailable contribution |
 | `wbi-74944f0` | `wbi` | `0x74944f0` | `03` | `02` | `03, 02` | remove one model-unavailable contribution |
+| `exposure-keys-wbi-e391d2c` | `wbi` | `0xe391d2c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e391d6c` | `wbi` | `0xe391d6c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e391dcc` | `wbi` | `0xe391dcc` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e39440c` | `wbi` | `0xe39440c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e39444c` | `wbi` | `0xe39444c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e3944ac` | `wbi` | `0xe3944ac` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
 | `wbi-e4a696c` | `wbi` | `0xe4a696c` | `00` | `01` | `00, 01` | 0x50c runtime support |
 | `wbi-e4a698c` | `wbi` | `0xe4a698c` | `00` | `01` | `00, 01` | 0x50d runtime support |
 | `wbi-e4a69ac` | `wbi` | `0xe4a69ac` | `00` | `01` | `00, 01` | 0x50e runtime support |
+| `exposure-keys-wbi-e5b9f4c` | `wbi` | `0xe5b9f4c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e5b9f8c` | `wbi` | `0xe5b9f8c` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
+| `exposure-keys-wbi-e5b9fec` | `wbi` | `0xe5b9fec` | `00` | `01` | `00, 01` | Video button Av/Tv/ISO eligibility; user assignments are not modified |
 
 ## 电子快门声音
 

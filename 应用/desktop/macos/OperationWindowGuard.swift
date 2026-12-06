@@ -24,7 +24,14 @@ struct OperationWindowGuard: NSViewRepresentable {
 
         func windowShouldClose(_ sender: NSWindow) -> Bool {
             guard model?.allowWindowExit() != false else { return false }
-            return previous?.windowShouldClose?(sender) ?? true
+            guard previous?.windowShouldClose?(sender) != false else { return false }
+            if let model, model.serviceRunning {
+                model.shutdown { [weak sender] success in
+                    if success { DispatchQueue.main.async { sender?.performClose(nil) } }
+                }
+                return false
+            }
+            return true
         }
 
         override func responds(to selector: Selector!) -> Bool {

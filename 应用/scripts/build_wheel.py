@@ -57,11 +57,14 @@ def main():
                              "data/fl23/manifest.json", "data/fl23/recipe.json", "data/fl23/carrier.bin",
                              "data/fl23/combined/boot-abi.h", "data/fl23/combined/stage.ld",
                              "data/fl23/combined/startup-observer.h", "data/fl23/combined/wrapper.c",
+                             "data/fl23/cine-ei/cine_ei_boot_core.c", "data/fl23/cine-ei/cine-ei-boot-spec.h",
+                             "data/fl23/cine-ei/stage.c", "data/fl23/cine-ei/joint-wrapper.c",
+                             "data/fl23/cine-ei/combined-wrapper.c",
                              "data/fl23/reader.elf", "data/fl23/writer.elf", "data/fl23/files.elf",
                              "data/fl23/runtime/manifest.json", "data/fl23/variants/2/carrier.bin",
                              "data/fl23/variants/2/runtime/manifest.json", "data/fl23/variants/3/carrier.bin",
                              "data/fl23/variants/3/runtime/manifest.json",
-                             *(item for flag in range(4, 8) for item in (
+                             *(item for flag in range(4, 16) for item in (
                                  f"data/fl23/variants/{flag}/carrier.bin",
                                  f"data/fl23/variants/{flag}/runtime/manifest.json")),
                              "data/diagnostics/manifest.json", "data/diagnostics/boot_log.elf",
@@ -79,7 +82,7 @@ def main():
                 raise RuntimeError("Distribution GPL license missing")
             if any(Path(n).suffix in (".bin", ".raw", ".so", ".plain", ".ext2")
                    and n not in {"a6700_unlock/data/fl23/carrier.bin",
-                                 *(f"a6700_unlock/data/fl23/variants/{flag}/carrier.bin" for flag in range(2, 8))} for n in names):
+                                 *(f"a6700_unlock/data/fl23/variants/{flag}/carrier.bin" for flag in range(2, 16))} for n in names):
                 raise RuntimeError("Unexpected firmware/backup binary in the wheel")
         args.output_dir.mkdir(parents=True, exist_ok=True)
         destination = args.output_dir / wheel.name

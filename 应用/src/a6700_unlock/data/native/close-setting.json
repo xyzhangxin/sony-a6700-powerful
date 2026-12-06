@@ -7,18 +7,19 @@
     "ftp": "off",
     "sound": "on",
     "shutter": "off",
-    "exposure": "pasm"
+    "exposure": "pasm",
+    "cine_ei": "off"
   },
   "native_sources": {
-    "close_state.c": "cc96fddc7a86630160bf166336c97479bab78665298e99568c1711732a9f58dc",
-    "close_setting.c": "4fad8ec721c5bdbe2388fbc2feeed418044ea2bc4949054410ce959fb8a40c2b"
+    "close_state.c": "d8a48577ea80ff70157b6ad51648fcefd9fe1c8ffb58dd8427264cca426af7f8",
+    "close_setting.c": "c9581bca9e2e6ef4910acd3983388ec7509638e1777bce15c3d9e88729e638a4"
   },
   "sources": {
-    "close-setting-source.c": "3f7ee5fcedb3290b45b250418a67d5d93a7d4f477da29df85c19a0c270f36497",
+    "close-setting-source.c": "d923b83f8020707ef8784f77e4855b8ade968bb7bc6202aa07a0c25bb308edbf",
     "close-state-sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
-    "close-state-profile.h": "c329697f997c824134ed02bf3722961ca9b7849a6bbad13338c1f3a9041bbbe4",
-    "close-setting.c": "4fad8ec721c5bdbe2388fbc2feeed418044ea2bc4949054410ce959fb8a40c2b",
-    "close-setting-profile.h": "2ec295df081f01ac4139b182c68fb8b94329f49f9810b675b95e38dd7dd8350f"
+    "close-state-profile.h": "834518a493c3e1c585bd55f193b3853153a3d79514c46a5cbf2cbfd9026f60f5",
+    "close-setting.c": "c9581bca9e2e6ef4910acd3983388ec7509638e1777bce15c3d9e88729e638a4",
+    "close-setting-profile.h": "d7bd47a8a823380029ffa33221092000d49240e8d5e821574c13899fa0d9c236"
   },
-  "payload_sha256": "bc11a2db16872a365246f8f36acbe4cb966141a81de5595e595c15e83da51ab7"
+  "payload_sha256": "7f756300094568c554efe8f5227128bb23e667179ada42eed70507c30e1131f3"
 }

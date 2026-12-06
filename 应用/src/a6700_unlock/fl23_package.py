@@ -6,7 +6,6 @@ four existing features. Host/source mismatches fail before payload upload.
 """
 from __future__ import annotations
 
-from collections import deque
 import contextlib
 import hashlib
 from importlib.resources import files
@@ -17,7 +16,7 @@ import struct
 import uuid
 
 from .device_protocol import DeviceError,request,response
-from .diagnostic_records import PACKAGE_REQUEST_LIMIT
+from .diagnostic_records import RequestTrace as PackageTrace
 from .operations import save_json,make_directory,record_warning
 from . import host_io
 from .host_diagnostics import observe_exception
@@ -92,7 +91,7 @@ class Package:
                 checks.append((rt_base.joinpath(name),digest,'FL23 运行库源码与构建不一致'))
         self.carriers={1:self.carrier}
         variants=self.manifest.get('variants',{})
-        if variants and set(variants) not in ({'2','3'},{'2','3','4','5','6','7'}):
+        if variants and set(variants) not in ({'2','3'},{'2','3','4','5','6','7'},{str(i) for i in range(2,16)}):
             raise DeviceError('创意外观／快门声组合清单不完整')
         for flags,row in variants.items():
             folder=self.root.joinpath('variants/'+flags)
@@ -157,7 +156,9 @@ def availability():
         return _AVAILABILITY_CACHE[:2]
     try:
         pkg=Package()
-        flags=(True,{1,2,3}<=set(pkg.carriers),{1,2,3,4,5,6,7}<=set(pkg.carriers) and pkg.menu_ui is not None)
+        flags=(True,{1,2,3}<=set(pkg.carriers),
+               {1,2,3,4,5,6,7}<=set(pkg.carriers) and pkg.menu_ui is not None,
+               set(range(1,16))<=set(pkg.carriers))
     except (OSError,ValueError,KeyError,DeviceError):
         return (False,False)
     _AVAILABILITY_CACHE=flags
@@ -175,6 +176,11 @@ def names_available():
 def custom_sound_availability():
     availability()
     return bool(_AVAILABILITY_CACHE and _AVAILABILITY_CACHE[2])
+
+
+def cine_ei_availability():
+    availability()
+    return bool(_AVAILABILITY_CACHE and _AVAILABILITY_CACHE[3])
 
 
 def _entry_scope(row):
@@ -243,21 +249,6 @@ def _command(backend,code,data):
     body=backend._command(code,data)
     if len(body)<4 or body[:4]!=bytes(4):raise DeviceError('FL23 服务命令失败；不自动重发')
     return body[4:]
-
-
-class PackageTrace:
-    """Keep only status evidence from the in-flight package transaction."""
-    def __init__(self):
-        self.phase = 'preflight'
-        self.steps = deque(maxlen=PACKAGE_REQUEST_LIMIT)
-        self.sequence = 0
-
-    def start(self, operation, **fields):
-        self.sequence += 1
-        step = dict(sequence=self.sequence, phase=self.phase, operation=operation,
-                    request='not_attempted', reply='not_observed', **fields)
-        self.steps.append(step)
-        return step
 
 
 @contextlib.contextmanager
@@ -347,10 +338,11 @@ def transaction_reply(raw, nonce, expected_count, recipe):
         row = rows[index]
         if kind in (1,2) and expected.hex() != row['sha256' if kind == 1 else 'unmanaged_sha256']:
             raise DeviceError('FL23 失败诊断期望摘要不匹配')
+        normalized = kind == 2 or (kind == 1 and bool(row.get('ignored_offsets')))
         diagnostic = dict(phase='preflight' if phase == 1 else 'write-recheck',
                           comparison='guard' if kind == 1 else 'target-content' if kind == 2 else 'preimage',
                           expected_sha256=expected.hex(), actual_sha256=actual.hex(), actual_raw_sha256=actual_raw.hex(),
-                          hash_scope='normalized' if kind in (1,2) else 'raw',
+                          hash_scope='normalized' if normalized else 'raw',
                           guard_index=index if kind == 1 else None, entry_index=index if kind != 1 else None,
                           device=recipe['devices'][row['device']], device_offset=row['device_offset'])
     else:
@@ -545,9 +537,21 @@ class Session:
         return body
     def units(self):
         result=[]
-        for row in self.package.recipe['cp_units']:
+        for index,row in enumerate(self.package.recipe['cp_units']):
             a,b=self.cp_unit(row),self.cp_unit(row)
-            if a!=b or sha(a) not in (row['before_sha256'],row['after_sha256']):raise DeviceError('FL23 CP 参数不是已验证前态')
+            first,second=sha(a),sha(b)
+            if a!=b or first not in (row['before_sha256'],row['after_sha256']):
+                consistent=a==b
+                detail=dict(unit_index=index,unit_bytes=row['bytes'],read_consistent=consistent,
+                    reason='unsupported-content' if consistent else 'unstable-read',
+                    actual_sha256=first,second_sha256=second,
+                    expected_original_sha256=row['before_sha256'],expected_enabled_sha256=row['after_sha256'])
+                message=('FL23 CP 参数内容不属于已验证版本；USB 读取已完成，请保留记录并上传异常报告，'
+                         '不要反复连接、解锁或手动修改守卫。' if consistent else
+                         'FL23 CP 参数连续两次读取不一致；请保留本次记录并上传异常报告，暂不能继续修改。')
+                exc=DeviceError(message+'（参数组 '+str(index)+'，'+str(row['bytes'])+' 字节）')
+                exc.cp_unit_failure=detail
+                raise exc
             result.append(a)
         return result
     def selection(self):
@@ -580,6 +584,39 @@ class Session:
             if code or len(value)!=width:raise DeviceError('FL23 原有外观／MR 设置读取未确认')
             values[hex(key)]=value.hex()
         return values
+    def cine_ei_values(self):
+        # Fixed Backup keys verified on A6700 2.00:
+        # - 0x02cf1018 (1B): PRM 0x467 setting_log_shooting (0=Off, 1=Flexible ISO, 2=Cine EI Quick, 3=Cine EI)
+        # - 0x02cf0427..0x02cf0437 (4B LE): 10 movie custom keys (0x03ea = Base ISO Switch / model 0x046b)
+        log_reads=[]
+        for attempt in range(2):
+            step = self.trace.start('read_cine_log_setting', parameter_index=attempt)
+            step['request'] = 'attempted'
+            try:code,value=self.backend.channel.send(0x40,struct.pack('<HHI',0x603,1,0x02cf1018))
+            except BaseException:
+                self.backend._fl23_transport_uncertain=True;raise
+            step.update(reply='rejected' if code else 'invalid' if len(value)!=1 else 'accepted',
+                        native_status=code)
+            if code or len(value)!=1:raise DeviceError('Cine EI Log拍摄保存值读取未确认')
+            log_reads.append(value[0])
+        if log_reads[0]!=log_reads[1]:
+            raise DeviceError('Cine EI Log拍摄保存值在读取期间发生变化，请等待保存后重试。')
+        movie_key_backup_ids=(
+            0x02cf0427,0x02cf0428,0x02cf0429,0x02cf0430,0x02cf0431,
+            0x02cf0432,0x02cf0433,0x02cf0435,0x02cf0436,0x02cf0437,
+        )
+        key_values={}
+        for ordinal,key in enumerate(movie_key_backup_ids):
+            step = self.trace.start('read_cine_key_setting', parameter_index=ordinal)
+            step['request'] = 'attempted'
+            try:code,value=self.backend.channel.send(0x40,struct.pack('<HHI',0x603,1,key))
+            except BaseException:
+                self.backend._fl23_transport_uncertain=True;raise
+            step.update(reply='rejected' if code else 'invalid' if len(value)!=4 else 'accepted',
+                        native_status=code)
+            if code or len(value)!=4:raise DeviceError('视频自定义键保存值读取未确认')
+            key_values[hex(key)]=int.from_bytes(value,'little')
+        return dict(log_shooting=log_reads[0],movie_keys=key_values)
 
 
 def inspect(session):
@@ -616,6 +653,9 @@ def inspect(session):
             else:
                 detail['custom_sound_state']='partial'
             detail['menu']=menu
+        if 8 in session.package.carriers:
+            detail['cine_ei_state']=(('enabled' if flags&8 else 'disabled') if detail['startup']=='enabled' and file['present'] else
+                ('disabled' if detail['startup']=='disabled' and not file['owned_mask'] else 'partial'))
     state='enabled' if enabled else 'disabled' if disabled else 'partial'
     row=dict(id='fl23',name='FL2／FL3 创意外观',state=state,available=True)
     if file['present'] and file.get('revision') and flags:
@@ -640,7 +680,7 @@ def _whole_package_close(selected, valid_ids, observed, detail, file):
     """
     states = {'enabled', 'disabled', 'partial'}
     menu = detail.get('menu')
-    supported_flags = sum({'fl23':1, 'creative_look_names':2, 'custom_shutter_sound':4}[i] for i in valid_ids)
+    supported_flags = sum({'fl23':1, 'creative_look_names':2, 'custom_shutter_sound':4, 'cine_ei':8}[i] for i in valid_ids)
     installed = {row['id'] for row in observed if row.get('state') != 'disabled'}
     return bool(
         'fl23' in selected and installed <= set(selected) <= set(valid_ids)
@@ -658,6 +698,7 @@ def _package_observation(row, detail, file, units, package):
     """Scalar evidence only: never attach sectors, CP bytes or carrier data."""
     return dict(fl23_state=row.get('state'), startup=detail.get('startup'), cp=detail.get('cp'), native_fl23=detail.get('native_fl23'),
                 names_state=detail.get('names_state'), custom_sound_state=detail.get('custom_sound_state'),
+                cine_ei_state=detail.get('cine_ei_state'),
                 carrier_present=bool(file['present']), carrier_flags=file.get('flags', 0),
                 active_flags=detail.get('flags', 0), owned_mask=file.get('owned_mask', 0),
                 carrier_revision=file.get('revision', 0),
@@ -688,6 +729,15 @@ def require_stock_values(values):
         raw=bytes.fromhex(value)
         if len(raw)==1 and raw[0]>(15 if key==hex(0x02cf036f) else 9):
             raise DeviceError('请先将当前外观及使用FL2／FL3的自定义槽切回原有外观，再完整卸载。')
+
+
+def require_stock_cine_ei_values(values):
+    log_mode=values.get('log_shooting')
+    if type(log_mode) is not int or log_mode not in (0,1):
+        raise DeviceError('请先在相机「菜单 → 拍摄 → 影像质量/记录 → Log拍摄设置」中将 Log拍摄 切回「关」或「灵活ISO」，正常关机保存后再关闭 Cine EI。')
+    movie_keys=values.get('movie_keys',{})
+    if any(value==0x03ea for value in movie_keys.values()):
+        raise DeviceError('请先在相机「设置 → 操作自定义 → [视频]自定义键/转盘设置」中取消所有「Base ISO切换」按键绑定，再关闭 Cine EI。')
 
 
 def update_units(session,units,action,*,trace=None):
@@ -727,7 +777,7 @@ def update_units(session,units,action,*,trace=None):
     if ap_after!=ap_before:raise DeviceError('FL23 CP 保存改变了原有外观／MR 设置')
 
 
-def perform(backend,action,directory,progress=lambda _:None,features=None,*,validate_close=False,validate_unlock=False):
+def perform(backend,action,directory,progress=lambda _:None,features=None,*,validate_close=False,validate_unlock=False,defer_cine_ei_setting_reset=False):
     """Caller holds device lock; install is journaled, never auto-replayed."""
     if (action not in ('inspect','unlock','close','recover-custom-sound')
             or ((validate_close or validate_unlock) and action!='inspect')
@@ -736,7 +786,8 @@ def perform(backend,action,directory,progress=lambda _:None,features=None,*,vali
     package=Package()
     if len(getattr(package,'carriers',{}))>1:
         return perform_options(package,backend,action,directory,progress,features,
-                               validate_close=validate_close,validate_unlock=validate_unlock)
+                               validate_close=validate_close,validate_unlock=validate_unlock,
+                               defer_cine_ei_setting_reset=defer_cine_ei_setting_reset)
     if action=='recover-custom-sound':raise DeviceError('当前功能包不支持自定义快门声无损恢复')
     if features is not None and set(features)!={'fl23'}:raise DeviceError('中文名称安装组件尚未准备完成')
     run=Path(directory)/'runs'/('fl23-'+uuid.uuid4().hex)
@@ -822,26 +873,34 @@ def perform(backend,action,directory,progress=lambda _:None,features=None,*,vali
         result.update(status='uncertain' if result['write_attempted'] else 'error',error=str(exc) or type(exc).__name__)
         if isinstance(getattr(exc, 'transaction_failure', None), dict):
             result['transaction_failure'] = exc.transaction_failure
+        if isinstance(getattr(exc, 'cp_unit_failure', None), dict):
+            result['cp_unit_failure'] = exc.cp_unit_failure
     result.update(transaction_phase=trace.phase, request_steps=list(trace.steps))
     save_json(run/'result.json',result)
     return result
 
 
 def _upload_and_verify_carrier(session,file,carrier,target,repair_update,progress):
-    if file.get('owned_mask',0)&2:raise DeviceError('存在未完成的 /setting/fl23 暂存事务，未重复上传')
-    progress('正在更新 /setting/fl23 修复包…' if repair_update else '正在安装所选 /setting/fl23 功能组合…');session.file(1,flags=target)
+    if file.get('owned_mask',0)&2:raise DeviceError('存在未完成的共享常驻载体暂存事务，未重复上传')
+    progress('正在更新共享常驻功能载体…' if repair_update else '正在安装所选共享常驻功能组合…');session.file(1,flags=target)
     for at in range(0,len(carrier),65536):session.file(2,at,carrier[at:at+65536],flags=target)
     session.file(3,flags=target)
     data=b''.join(session.file(0,at,length=min(65536,len(carrier)-at),flags=target)['data'] for at in range(0,len(carrier),65536))
-    if data!=carrier:raise DeviceError('/setting/fl23 组合载荷独立回读失败')
+    if data!=carrier:raise DeviceError('共享常驻功能载体独立回读失败')
 
 
-def perform_options(package,backend,action,directory,progress,features=None,*,validate_close=False,validate_unlock=False):
-    """One shared loader, independent flags 1..7, CP for FL23, 23-sector menu-ui + /setting/csnd wipe for custom sound."""
+def perform_options(package,backend,action,directory,progress,features=None,*,validate_close=False,validate_unlock=False,defer_cine_ei_setting_reset=False):
+    """One shared loader, independent flags 1..15, CP for FL23, 23-sector menu-ui + /setting/csnd wipe for custom sound, boot-mounted RAM for Cine EI."""
     from .creative_looks import FEATURES,FEATURE_IDS
     has_custom=4 in getattr(package,'carriers',{})
-    valid_ids=FEATURE_IDS if has_custom else ('fl23','creative_look_names')
-    bits={'fl23':1,'creative_look_names':2,'custom_shutter_sound':4}
+    has_cine_ei=8 in getattr(package,'carriers',{})
+    valid_ids=tuple(
+        fid for fid in FEATURE_IDS
+        if fid in ('fl23','creative_look_names')
+        or (fid=='custom_shutter_sound' and has_custom)
+        or (fid=='cine_ei' and has_cine_ei)
+    )
+    bits={'fl23':1,'creative_look_names':2,'custom_shutter_sound':4,'cine_ei':8}
     default_features=('custom_shutter_sound',) if action=='recover-custom-sound' else ('fl23',)
     selected=tuple(features or default_features)
     if (action not in ('inspect','unlock','close','recover-custom-sound')
@@ -859,6 +918,8 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
         if has_custom:
             items.append(dict(id='custom_shutter_sound',name=FEATURES[2]['name'],requires=['sound'],
                               state=detail['custom_sound_state'],available=True))
+        if has_cine_ei:
+            items.append(dict(id='cine_ei',name=FEATURES[3]['name'],state=detail['cine_ei_state'],available=True))
         revision = detail.get('observed_carrier_revision')
         if revision:
             for item in items:
@@ -878,7 +939,7 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
         with service_files(backend,run,trace=trace) as invoke:
             session=Session(package,backend,invoke,run)
             session.trace = trace
-            progress('正在读取创意外观与自定义快门声载荷、参数和菜单状态…')
+            progress('正在读取共享常驻功能载体、参数与菜单状态…')
             row,detail,before,units,file,main=inspect(session)
             observed=rows(row,detail)
             result['package_observation'] = _package_observation(row, detail, file, units, package)
@@ -909,6 +970,18 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                 for feature in selected:
                     bit=bits[feature]
                     target=(target|bit) if planned_action=='unlock' else (target&~bit)
+            # A missing startup/carrier can hide an installed sound menu. Never
+            # infer consent to repair that menu or erase its slots from selecting
+            # another shared option, including the legacy FL23 cleanup path.
+            menu_needs_work=has_custom and (
+                (bool(target&4) and detail.get('custom_sound_state')!='enabled') or
+                (not (target&4) and (bool(current&4) or detail.get('custom_sound_state')!='disabled'))
+            )
+            if (planned_action in ('unlock','close') and menu_needs_work
+                    and 'custom_shutter_sound' not in selected):
+                raise DeviceError('自定义快门声菜单处于待处理状态，本次未选择该功能，未开始修改。'
+                                  '请同时选中相关已安装或部分安装的共享功能完整关闭后再安装；'
+                                  '关闭自定义快门声会清空十槽音频和设置，请先保留原始音频。')
             candidate=package.carriers.get(target)
             refused_digest=_INCOMPATIBLE_MENU_CARRIERS.get(target)
             blocked=(planned_action!='inspect' and candidate is not None and refused_digest
@@ -921,10 +994,12 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
             if not blocked and planned_action=='close':
                 if any(r['state']=='partial' for r in observed) and not legacy_condition and not custom_only_partial and not known_original_units and not whole_close:
                     raise DeviceError('共享功能包处于部分安装，未开始关闭任何所选功能。'
-                                      '请同时选中显示已安装或部分安装的共享功能（FL2／FL3、创意外观中文名称、自定义快门声）完整关闭；'
+                                      '请同时选中显示已安装或部分安装的共享功能（FL2／FL3、创意外观中文名称、自定义快门声、Cine EI／Cine EI快速）完整关闭；'
                                       '未启用项不用选，关闭自定义快门声会清空声音槽。若仍被拦截，请保留记录并上传异常报告。')
                 if 'fl23' in selected:
                     require_stock_values(session.ap_values())
+                if 'cine_ei' in selected and not (validate_close and defer_cine_ei_setting_reset):
+                    require_stock_cine_ei_values(session.cine_ei_values())
                 result['close_ready']=True
             if blocked:
                 result['plan']['compatible']=False
@@ -1003,20 +1078,26 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                     (bool(target&1) and row.get('update_available',False)) or
                     (bool(target) and file['present'] and installed_rev<target_rev and any(bits[f]&current for f in selected))
                 )
-                menu_needs_work=has_custom and (
-                    (bool(target&4) and detail.get('custom_sound_state')!='enabled') or
-                    (not (target&4) and (bool(current&4) or detail.get('custom_sound_state')!='disabled'))
-                )
                 if target==current and not legacy_close and not repair_update and not menu_needs_work:
                     result.update(status='no-op',verified=True,final_features=observed)
                 else:
                     if (current&1 or legacy_close) and not target&1:
                         require_stock_values(session.ap_values())
+                    if has_cine_ei and (current&8 or (legacy_close and 'cine_ei' in selected)) and not target&8:
+                        require_stock_cine_ei_values(session.cine_ei_values())
                     has_native_fl23=any(_entry_scope(e)=='native_fl23' for e in package.profile.entries)
                     _,on=plan_blocks(package,before,'unlock');_,off=plan_blocks(package,before,'close')
                     after=[(on if (target&1 if _entry_scope(entry) in ('cp_fl23','native_fl23') else target) else off)[i]
                            for i,entry in enumerate(package.profile.entries)]
-                    inert=(pause_startup_branches(package,before) if repair_update and target==current and not menu_needs_work else
+                    has_boot_entries=sum(1 for e in package.profile.entries if e.get('boot_entry'))==2
+                    startup_only_pause=(
+                        not menu_needs_work and not legacy_close and detail['startup']=='enabled'
+                        and ((repair_update and target==current)
+                             or (has_boot_entries and bool(current) and bool(target)
+                                 and bool(current&1)==bool(target&1)
+                                 and not detail.get('cp_update_pending')))
+                    )
+                    inert=(pause_startup_branches(package,before) if startup_only_pause else
                         [off[i] if entry['device']!=2 else raw for i,(entry,raw) in enumerate(zip(package.profile.entries,before))])
                     save_json(run/'preimages.json',dict(sectors=[s.hex() for s in before],cp_units=[u.hex() for u in units],full_backup=False))
                     changed=sum(sum(a!=b for a,b in zip(x,y)) for x,y in zip(before,after))
@@ -1031,7 +1112,7 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                         progress('正在暂停开机常驻加载入口…');session.blocks(before,inert)
                         if session.blocks()!=inert:raise DeviceError('开机加载入口暂停回读失败')
                         before=inert
-                    if has_native_fl23 and (target&1):
+                    if has_native_fl23 and (target&1) and (not (current&1) or repair_update or installed_rev<target_rev):
                         trace.phase = 'gen_ensure'
                         progress('正在校验原生启动代际日志 /setting/fl23gen…')
                         session.file(7)
@@ -1042,7 +1123,7 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                             _upload_and_verify_carrier(session,file,carrier,target,repair_update,progress)
                         else:
                             data=b''.join(session.file(0,at,length=min(65536,len(carrier)-at),flags=target)['data'] for at in range(0,len(carrier),65536))
-                            if data!=carrier:raise DeviceError('/setting/fl23 组合载荷独立回读失败')
+                            if data!=carrier:raise DeviceError('共享常驻功能载体独立回读失败')
                     menu_changed=0
                     trace.phase = 'sound_menu'
                     if has_custom and getattr(package,'menu_ui',None) is not None:
@@ -1061,7 +1142,8 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                         update_units(session,units,'unlock' if target&1 else 'close',trace=trace)
                     if before!=after:
                         trace.phase = 'startup_commit'
-                        progress('正在提交代码变更与开机加载入口…');session.blocks(before,after)
+                        progress('正在恢复开机常驻加载入口…' if (startup_only_pause and changed==0) else '正在提交代码变更与开机加载入口…')
+                        session.blocks(before,after)
                         if session.blocks()!=after:raise DeviceError('代码变更独立回读失败')
                     if has_native_fl23 and not (target&1) and ((current&1) or legacy_close):
                         trace.phase = 'gen_clear'
@@ -1088,6 +1170,8 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
         result.update(status='uncertain' if result['write_attempted'] else 'error',error=str(exc) or type(exc).__name__)
         if isinstance(getattr(exc, 'transaction_failure', None), dict):
             result['transaction_failure'] = exc.transaction_failure
+        if isinstance(getattr(exc, 'cp_unit_failure', None), dict):
+            result['cp_unit_failure'] = exc.cp_unit_failure
     if any(step.get('operation')=='restore_service' and step.get('reply')=='accepted' for step in trace.steps):
         result['service_restore_verified'] = True
     result.update(transaction_phase=trace.phase, request_steps=list(trace.steps))

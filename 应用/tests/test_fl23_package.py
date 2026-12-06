@@ -177,6 +177,23 @@ class ServiceTests(unittest.TestCase):
             with service_files(wire,Path(tmp)) as invoke:self.assertEqual(invoke(b'new native',b'config'),b'new report')
         self.assertEqual(mounts,['ok'])
         self.assertEqual(sum(code==0x4002 for code,_ in wire.calls),0)
+    def test_cp_unit_rejection_reports_hashes_and_stops_at_first_bad_unit(self):
+        original,enabled,other=b'original',b'enabled!',b'unknown!'
+        spec=dict(bytes=8,before_sha256=sha(original),after_sha256=sha(enabled))
+        session=Session(SimpleNamespace(recipe={'cp_units':[spec,spec]}),None,None,Path('.'))
+        for first,second,reason in ((other,other,'unsupported-content'),(original,enabled,'unstable-read')):
+            with self.subTest(reason=reason):
+                session.cp_unit=mock.Mock(side_effect=[first,second])
+                with self.assertRaises(DeviceError) as raised:session.units()
+                self.assertEqual(session.cp_unit.call_count,2)
+                detail=raised.exception.cp_unit_failure
+                self.assertEqual(detail,dict(unit_index=0,unit_bytes=8,read_consistent=first==second,
+                    reason=reason,actual_sha256=sha(first),second_sha256=sha(second),
+                    expected_original_sha256=sha(original),expected_enabled_sha256=sha(enabled)))
+                self.assertNotIn('unknown!',str(raised.exception))
+        session.cp_unit=mock.Mock(side_effect=[original,original,enabled,enabled])
+        self.assertEqual(session.units(),[original,enabled])
+
     def test_preservation_reads_exact_38_native_keys_and_rejects_short_reply(self):
         calls=[]
         def send(category,packet):
@@ -647,11 +664,12 @@ class FileRevisionNativeTests(unittest.TestCase):
             result=Session(p,backend,invoke,Path(directory)).file()
         self.assertEqual((result['flags'],result['file_id'],result['revision']),(3,515,2))
     def test_real_bundled_package_loads_all_seven_variants_and_menu_ui(self):
-        from a6700_unlock.fl23_package import availability, custom_sound_availability
+        from a6700_unlock.fl23_package import availability, custom_sound_availability, cine_ei_availability
         self.assertEqual(availability(),(True,True))
         self.assertTrue(custom_sound_availability())
+        self.assertTrue(cine_ei_availability())
         p=Package()
-        self.assertEqual(set(p.carriers),{1,2,3,4,5,6,7})
+        self.assertEqual(set(p.carriers),set(range(1,16)))
         self.assertEqual(p.manifest['carrier_revision'],12)
         self.assertEqual(len(p.recipe['entries']),68)
         self.assertIsNotNone(p.menu_ui)
@@ -749,7 +767,7 @@ class RevisionUpdateTests(unittest.TestCase):
             self.assertEqual(result['final_features'][1]['state'],'enabled' if ident==7 else 'disabled')
     def test_cancel_after_startup_pause_finishes_commit_and_readback(self):
         def cancel_on_upload(message):
-            if '/setting/fl23' in message:
+            if '正在更新共享常驻功能载体' in message or '正在安装所选共享常驻' in message:
                 raise KeyboardInterrupt()
         result, state, before = self.run_update(7, progress=cancel_on_upload)
         self.assertEqual(result['status'], 'completed', result)
@@ -877,8 +895,8 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
             self.assertEqual(state['menu_calls'],['unlock']);self.assertEqual(state['menu_state'],'enabled')
             if partial_mode is not None:
                 all_ids=['fl23','creative_look_names','custom_shutter_sound']
-                if partial_mode in ('boot-mixed','startup-off','pending','unknown-menu'):
-                    state['blocks']=[before_blocks[i] if (partial_mode=='startup-off' and e['device']!=2)
+                if partial_mode in ('boot-mixed','startup-off','pending','unknown-menu','legacy-sound-present'):
+                    state['blocks']=[before_blocks[i] if (partial_mode in ('startup-off','legacy-sound-present') and e['device']!=2)
                                      or (e.get('boot_entry') and (partial_mode!='boot-mixed' or i==0)) else b
                                      for i,(e,b) in enumerate(zip(entries,state['blocks']))]
                 if partial_mode=='cp-original':state['unit']=b'\0\0'
@@ -892,7 +910,7 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
                 if partial_mode=='pending':state['mask']=3
                 if partial_mode=='unknown-bytes':
                     raw=bytearray(state['blocks'][0]);raw[500]=99;state['blocks'][0]=bytes(raw)
-                if partial_mode=='no-file':state.update(file_id=0,present=False,mask=0)
+                if partial_mode in ('no-file','legacy-sound-present'):state.update(file_id=0,present=False,mask=0)
                 before_events=list(state['events']);before_wipes=state['wipes']
                 # Read-only close preflight must neither wipe nor normalize.
                 pre=module.perform_options(package,backend,'inspect',Path(tmp),lambda _:None,all_ids,validate_close=True)
@@ -944,7 +962,7 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
         self.run_flow()
 
     def test_known_partial_states_support_explicit_complete_close_only(self):
-        for mode in ('boot-mixed','startup-off','cp-original','native-partial','native-fl23-only','cp-code-partial','menu-partial','no-file'):
+        for mode in ('boot-mixed','startup-off','cp-original','native-partial','native-fl23-only','cp-code-partial','menu-partial','no-file','legacy-sound-present'):
             with self.subTest(mode=mode):self.run_flow(partial_mode=mode)
 
     def test_pending_upload_and_unknown_menu_do_not_enter_partial_cleanup(self):
@@ -1358,6 +1376,7 @@ class GuardDiagnosticNativeTests(unittest.TestCase):
             self.assertEqual(detail['device_offset'],243794432)
             self.assertEqual(detail['expected_sha256'],sha(bytes(512)))
             self.assertEqual(detail['actual_sha256'],sha(changed))
+            self.assertEqual(detail['hash_scope'],'normalized')
             self.assertEqual(len(raw),44+(0 if writing else 512)+112)
             with self.assertRaises(DeviceError):
                 from a6700_unlock.fl23_package import transaction_reply
@@ -1383,7 +1402,37 @@ class GuardDiagnosticNativeTests(unittest.TestCase):
         self.assertEqual(result['status'],1);self.assertEqual(vm.write_count,0)
         self.assertEqual(detail['entry_index'],0)
         self.assertEqual(detail['comparison'],'preimage')
+        self.assertEqual(detail['hash_scope'],'raw')
         self.assertEqual(detail['actual_sha256'],sha(changed))
+
+    def test_bundled_superblock_guard_reports_raw_hash_before_any_write(self):
+        from a6700_unlock.fl23_package import transaction_reply, transaction_failure_context
+
+        package = Package()
+        recipe = package.recipe
+        guard = recipe['guards'][0]
+        self.assertEqual((guard['device'], guard['device_offset'], guard['ignored_offsets']), (0, 1024, []))
+        sector = bytearray(512)
+        sector[56:58] = b'\x53\xef'
+        sector[44:54] = bytes.fromhex('64010000640100000400')
+        machine_profile = SimpleNamespace(entries=[guard], data={'devices': recipe['devices']})
+        nonce = b'n' * 16
+        targets = [bytes(512)] * len(package.profile.entries)
+        for name in ('reader', 'writer'):
+            with self.subTest(payload=name):
+                writing = name == 'writer'
+                config = request(package.profile, nonce, targets, targets) if writing else request(package.profile, nonce)
+                vm = native.Machine(machine_profile, package.payloads[name], config, [sector])
+                result = transaction_reply(vm.run(), nonce, 0 if writing else len(targets), recipe)
+                diagnostic = transaction_failure_context(recipe, result, writing)
+                self.assertEqual(result['status'], 1)
+                self.assertEqual(result['touched'], 0)
+                self.assertEqual(vm.write_count, 0)
+                self.assertEqual(diagnostic['guard_index'], 0)
+                self.assertEqual(diagnostic['hash_scope'], 'raw')
+                self.assertEqual(diagnostic['expected_sha256'], guard['sha256'])
+                self.assertEqual(diagnostic['actual_sha256'], sha(sector))
+                self.assertEqual(diagnostic['actual_raw_sha256'], sha(sector))
 
     def test_duplicate_guard_alias_is_rejected_and_legacy_index_is_decoded(self):
         from copy import deepcopy

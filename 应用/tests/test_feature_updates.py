@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from test_operations import sparse_fixture, Backend
 from a6700_unlock.catalog import Catalog, CatalogError
@@ -14,14 +15,18 @@ from a6700_unlock.planner import analyze
 from a6700_unlock.operations import _execute_session
 
 
-def update_fixture():
+def update_fixture(feature_id='a'):
     original, sectors = sparse_fixture(schema=2)
     data = deepcopy(original.catalog.data)
     data['features'][0].update(revision=2, updates=[dict(id='a-improvement', revision=2,
         edit_ids=['update-app', 'update-wbi'])])
+    data['features'][0]['id'] = feature_id
+    for edit in data['edits']:
+        if edit['feature'] == 'a':
+            edit['feature'] = feature_id
     for image, value in [('app', '03'), ('wbi', '04')]:
         data['edits'].append(dict(id='update-'+image, image=image, offset=42, disabled='00',
-            enabled=value, known_values=['00', value], feature='a', purpose='synthetic improvement'))
+            enabled=value, known_values=['00', value], feature=feature_id, purpose='synthetic improvement'))
     catalog = Catalog.from_dict(data)
     profile = deepcopy(original.data);profile['catalog_sha256'] = catalog.digest
     for row in profile['entries']:
@@ -39,6 +44,48 @@ def replace_edits(profile, sectors, values):
         for at, byte in zip(range(edit.offset, edit.end), value):
             result[index[edit.image, at//512*512]][at%512] = byte
     return list(map(bytes, result))
+
+
+class ExposureUpdateServiceTests(unittest.TestCase):
+    def test_physical_service_uses_the_fresh_incremental_plan_and_closes_session(self):
+        from a6700_unlock.desktop.aftercare import build_aftercare
+        from a6700_unlock.desktop.physical import PhysicalService
+
+        profile, original = update_fixture('exposure')
+        _, old = inspect_sectors(profile, original, 'unlock', features=['exposure', 'b'])
+        old = replace_edits(profile, old, {'update-app': b'\0', 'update-wbi': b'\0'})
+        for sectors, status, writes in ((old, 'completed', 1), (original, 'blocked', 0)):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                backend = Backend(sectors, directory)
+                with patch('a6700_unlock.desktop.physical.load_catalog', return_value=profile.catalog), \
+                     patch('a6700_unlock.desktop.physical.load_device_profile', return_value=profile), \
+                     patch('a6700_unlock.operations.host_lock_path', return_value=directory/'host/.assistant.lock'):
+                    service = PhysicalService(directory, backend_factory=lambda progress: backend,
+                                              backup_dir=directory/'backups')
+                    try:
+                        # Closed, mixed and other-feature updates must never be
+                        # turned into a generic unlock of the selected rows.
+                        for invalid in (None, ['exposure', 'b'], ['b']):
+                            with self.assertRaises(ValueError):
+                                service.perform('update', features=invalid)
+                        self.assertEqual(backend.reads, 0)
+                        report = service.perform('update', features=['exposure'])
+                    finally:
+                        service.close_session()
+                self.assertEqual(report['status'], status)
+                self.assertEqual(backend.writes, writes)
+                self.assertTrue(backend.closed)
+                self.assertFalse(service.connected)
+                if writes:
+                    self.assertEqual(backend.reads, 2)
+                    self.assertEqual(backend.sectors, replace_edits(profile, old,
+                                      {'update-app': b'\x03', 'update-wbi': b'\x04'}))
+                    guide = build_aftercare('update_exposure', report, ['exposure'], simulation=True)
+                    self.assertIn('自定义键', guide['features'][0]['path'])
+                    self.assertEqual(guide['evidence']['acceptance'][0]['status'], 'pending')
+                else:
+                    self.assertEqual(backend.sectors, original)
 
 
 class FeatureUpdateTests(unittest.TestCase):

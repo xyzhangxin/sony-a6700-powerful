@@ -63,11 +63,11 @@ class ClosePreparationTests(unittest.TestCase):
         original_write = self.device.write
         def write(*args):
             self.assertEqual(self.device.close_setting_writes,
-                             [('ftp', 'off'), ('sound', 'on'), ('shutter', 'off'), ('exposure', 'pasm')])
+                             [('ftp', 'off'), ('sound', 'on'), ('shutter', 'off'), ('exposure', 'pasm'), ('cine_ei', 'off')])
             run = next((self.root/'runs').iterdir())
             self.assertTrue((run/'plan-after-close-preparation.json').exists())
             self.assertTrue((run/'close-preparation-recheck.json').exists())
-            for index in range(4):
+            for index in range(len(ORDER)):
                 self.assertTrue((run/('close-setting-%02d-intent.json' % index)).exists())
                 self.assertTrue((run/('close-setting-%02d-verified.json' % index)).exists())
             return original_write(*args)
@@ -91,6 +91,89 @@ class ClosePreparationTests(unittest.TestCase):
         report=prepare_close(self.device,['ftp'],self.root)
         self.assertFalse(report['ready'])
         self.assertEqual(report['checks'][0]['reason_code'],'ftp_keys_unknown')
+
+    def test_bound_exposure_key_blocks_all_selected_writes_even_in_pasm(self):
+        self.device.close_settings['exposure'].update(current='pasm',saved='pasm',custom_keys_released=False)
+        result=self.close(['ftp','sound','exposure'])
+        self.assertEqual(result['status'],'close-preparation-required')
+        self.assertFalse(result['settings_write_attempted'])
+        self.assertFalse(result['write_attempted'])
+        self.assertEqual(self.device.close_setting_writes,[])
+        self.assertEqual(self.device.writes,0)
+        row=next(r for r in result['close_preparation']['checks'] if r['id']=='exposure')
+        self.assertEqual((row['status'],row['reason_code']),('blocked','exposure_keys_bound'))
+
+    def test_unknown_exposure_keys_fail_closed_for_missing_and_nonboolean_values(self):
+        for value in ('missing',None,1,0,'released'):
+            with self.subTest(value=value),tempfile.TemporaryDirectory() as folder:
+                state=self.device.close_settings['exposure']
+                if value=='missing':state.pop('custom_keys_released',None)
+                else:state['custom_keys_released']=value
+                report=prepare_close(self.device,['sound','exposure'],Path(folder))
+                self.assertFalse(report['ready'])
+                self.assertFalse(report['settings_write_attempted'])
+                self.assertEqual(self.device.close_setting_writes,[])
+                row=next(r for r in report['checks'] if r['id']=='exposure')
+                self.assertEqual((row['status'],row['reason_code']),('unknown','exposure_keys_unknown'))
+
+    def test_unbinding_exposure_key_requires_fresh_check_then_only_resets_mode(self):
+        self.device.close_settings['exposure']['custom_keys_released']=False
+        blocked=self.close(['exposure'])
+        self.assertFalse(blocked['write_attempted'])
+        self.assertEqual(self.device.close_setting_writes,[])
+        observations=self.device.observations
+        self.device.close_settings['exposure']['custom_keys_released']=True
+        result=self.close(['exposure'])
+        self.assertTrue(result['verified'],result)
+        self.assertGreater(self.device.observations,observations)
+        self.assertEqual(self.device.close_setting_writes,[('exposure','pasm')])
+        self.assertTrue(self.device.close_settings['exposure']['custom_keys_released'])
+
+    def test_exposure_key_rebound_during_mode_reset_blocks_firmware(self):
+        self.device.close_settings['exposure']['custom_keys_released']=True
+        reset=self.device.reset_close_setting
+        def rebound(feature,target):
+            reset(feature,target)
+            self.device.close_settings['exposure']['custom_keys_released']=False
+        self.device.reset_close_setting=rebound
+        result=self.close(['exposure'])
+        self.assertEqual(result['status'],'close-preparation-uncertain')
+        self.assertEqual(self.device.close_setting_writes,[('exposure','pasm')])
+        self.assertFalse(result['write_attempted'])
+        self.assertEqual(self.device.writes,0)
+
+    def test_exposure_key_rebound_during_firmware_reread_blocks_final_writer(self):
+        self.device.close_settings['exposure']['custom_keys_released']=True
+        read=self.device.read
+        def rebound(nonce):
+            if self.device.close_setting_writes:
+                self.device.close_settings['exposure']['custom_keys_released']=False
+            return read(nonce)
+        self.device.read=rebound
+        result=self.close(['exposure'])
+        self.assertEqual(result['status'],'close-preparation-required')
+        self.assertEqual(self.device.close_setting_writes,[('exposure','pasm')])
+        self.assertFalse(result['write_attempted'])
+        self.assertEqual(self.device.writes,0)
+
+    def test_released_exposure_keys_do_not_bypass_recording_recall_or_save_guards(self):
+        for condition,reason in (('recording','camera_not_idle'),('recall','recall_active'),('saved','saved_mismatch')):
+            with self.subTest(condition=condition),tempfile.TemporaryDirectory() as folder:
+                self.device.close_settings['exposure'].update(current='flexible',saved='flexible',
+                                                             recall_inactive=True,custom_keys_released=True)
+                if condition=='recall':self.device.close_settings['exposure']['recall_inactive']=False
+                if condition=='saved':self.device.close_settings['exposure']['saved']='pasm'
+                read=self.device.read_close_state
+                def observe(ids,nonce):
+                    state=read(ids,nonce)
+                    if condition=='recording':state['camera_idle']=False
+                    return state
+                with patch.object(self.device,'read_close_state',side_effect=observe):
+                    report=prepare_close(self.device,['exposure'],Path(folder))
+                self.assertFalse(report['ready'])
+                self.assertFalse(report['settings_write_attempted'])
+                self.assertEqual(report['checks'][0]['reason_code'],reason)
+                self.assertEqual(self.device.close_setting_writes,[])
 
     def test_english_close_requires_manual_chinese_and_never_calls_setter(self):
         self.device.close_settings['native_english'].update(current='english',saved='english')

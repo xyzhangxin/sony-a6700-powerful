@@ -24,12 +24,13 @@ static int close_reset_scalar(long fd,u64 bias,u32 id,u32 wanted){
 }
 static u32 close_reset_apply(u64 bias){
  u32 action=get32(request+28),before=get32(request+32);
- static const u32 ids[]={0x5a5,0x69a,0x6b2,0x497};
- static const u32 targets[]={1,0,1,0};
- static const u64 entries[]={0x2e41c50,0x2d39a38,0x2d44690,0x2db2e44};
- /* Only active -> safe. Existing stock sound On/Off are never rewritten. */
+ static const u32 ids[]={0x5a5,0x69a,0x6b2,0x497,0x467};
+ static const u32 targets[]={1,0,1,0,0};
+ static const u64 entries[]={0x2e41c50,0x2d39a38,0x2d44690,0x2db2e44,0x2e0e768};
+ /* Only active -> safe. Existing stock sound On/Off and Log Off/Flexible ISO are never rewritten. */
  if((action==1&&before!=0)||(action==2&&before!=1&&before!=2)||
-    (action==3&&before!=0)||(action==4&&before!=1))return 8;
+    (action==3&&before!=0)||(action==4&&before!=1)||
+    (action==5&&before!=2&&before!=3))return 8;
  u64 lock[4]={0},object[4]={0};u32 status=8;
  void (*lock_enter)(void*)=(void*)(bias+0x3137990);
  void (*lock_leave)(void*)=(void*)(bias+0x313759c);

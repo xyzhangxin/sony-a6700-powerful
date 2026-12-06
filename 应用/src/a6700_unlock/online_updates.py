@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from http.client import HTTPException
 import urllib.error
 import urllib.request
 
@@ -65,8 +66,13 @@ class UrllibTransport:
                     raise UpdateError("更新响应超过大小上限")
                 return HttpResponse(response.status, dict(response.headers.items()), body)
         except urllib.error.HTTPError as exc:
-            return HttpResponse(exc.code, dict(exc.headers.items()), exc.read(4096))
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            with exc:
+                try:
+                    body = exc.read(4096)
+                except (HTTPException, urllib.error.URLError, TimeoutError, OSError) as cause:
+                    raise UpdateNetworkError("更新连接失败") from cause
+            return HttpResponse(exc.code, dict((exc.headers or {}).items()), body)
+        except (urllib.error.URLError, TimeoutError, OSError, HTTPException) as exc:
             raise UpdateNetworkError("更新连接失败") from exc
 
 
@@ -79,12 +85,18 @@ class UpdateClient:
         self.transport = transport or UrllibTransport(api_base)
         self.api_base = api_base.rstrip("/")
 
-    def _headers(self, channel):
+    def _headers(self, channel, now):
         headers = {"User-Agent": "Powerful6700/" + __version__,
                    "Accept": "application/json"}
         etag = self.cache.cached_etag(channel)
         if etag:
-            headers["If-None-Match"] = etag
+            # A matching index alone cannot prove its attachments still exist.
+            # Omit the validator when cleanup/quarantine removed an artifact so
+            # a full signed response can restore the exact missing bytes.
+            cached = self._cached(channel, now)
+            if (cached["cache_status"] != "unavailable"
+                    and cached["audio_cache_status"] != "unavailable"):
+                headers["If-None-Match"] = etag
         return headers
 
     def _cached(self, channel, now):
@@ -112,16 +124,21 @@ class UpdateClient:
             raise ValueError("未知更新通道")
         url = self.api_base + "/v1/updates/" + channel + "/index.json"
         try:
-            response = self.transport.get(url, headers=self._headers(channel),
+            headers = self._headers(channel, now)
+            response = self.transport.get(url, headers=headers,
                                           max_bytes=MAX_ENVELOPE, timeout=15)
         except UpdateNetworkError:
             return self._status("offline", channel, now)
         except UpdateError as exc:
             return self._status("rejected", channel, now, error=str(exc))
         if response.status == 304:
-            if not self.cache.cached_etag(channel):
+            if not headers.get("If-None-Match"):
                 return self._status("rejected", channel, now, error="304_without_matching_cache")
-            return self._status("not-modified", channel, now)
+            cached = self._cached(channel, now)
+            if (cached["cache_status"] == "unavailable"
+                    or cached["audio_cache_status"] == "unavailable"):
+                return dict(status="rejected", **cached, error="304_without_usable_cache")
+            return dict(status="not-modified", **cached)
         if response.status in (404, 503):
             return self._status("unavailable", channel, now)
         if response.status != 200:

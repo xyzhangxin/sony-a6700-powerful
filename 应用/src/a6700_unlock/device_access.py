@@ -6,6 +6,7 @@ backend pathname or arbitrary command from the desktop protocol.
 """
 from __future__ import annotations
 
+import inspect
 import sys
 
 
@@ -19,10 +20,19 @@ class UsbDeviceAccess:
 
     def _create_backend(self, progress, capture):
         if self.backend_factory is not None:
+            # Decide the legacy call shape before invoking a factory. A TypeError
+            # raised inside it is an operation failure, not permission to call it
+            # again (factories may already have prepared platform access).
             try:
+                signature = inspect.signature(self.backend_factory)
+            except (TypeError, ValueError):
                 return self.backend_factory(progress, capture=capture)
+            try:
+                signature.bind(progress, capture=capture)
             except TypeError:
+                signature.bind(progress)
                 return self.backend_factory(progress)
+            return self.backend_factory(progress, capture=capture)
         from .usb.backend import UsbBackend
         return UsbBackend(self.profile, progress, capture=capture)
 

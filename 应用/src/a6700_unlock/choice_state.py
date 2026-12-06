@@ -1,4 +1,5 @@
-"""Fixed language and FTP-key observations; no setting writes or generic reads."""
+"""Fixed language and custom-key observations; no setting writes or generic reads."""
+from contextlib import nullcontext
 import hashlib
 from importlib.resources import files
 import json
@@ -9,6 +10,11 @@ from .device_protocol import DeviceError
 SIZE=1280
 KIND=77
 FTP_CHOICES=(0x4a8,0x4c7)
+# Only the ten video keys whose availability is extended by exposure revision 2.
+# Other keys may legally retain these stock choices after exposure is removed.
+EXPOSURE_KEY_IDS=(0x614,0x615,0x616,0x61d,0x61e,0x61f,0x620,0x622,0x623,0x625)
+EXPOSURE_CHOICES=(0x171,0x172,0x173)
+CINE_EI_CHOICES=(0x46b,)
 MANIFEST_SHA256='7a734f47e93e380389fd05c6554b662c1fb21ce5e726f992eb19150845d9beb3'
 
 
@@ -75,51 +81,84 @@ def parse_observer(raw,nonce,manifest):
     return dict(camera_idle=rows[0x17]==rows[0x18]==0,values=rows)
 
 
-def observe(backend,invoke,run,features,nonce,assets):
+def observe(backend,invoke,run,features,nonce,assets,*,trace=None):
     """Caller holds the existing device lock and service-file transaction."""
     from .fl23_package import save_bytes
     from .close_state import CloseStateError
     from .operations import save_json
     binary,manifest=assets
     config=observer_request(nonce);save_bytes(run/'choice-request.bin',config)
-    raw=invoke(binary,config);save_bytes(run/'choice-reply.bin',raw)
-    state=parse_observer(raw,nonce,manifest);values=state.pop('values')
+    def attempt(operation, **fields):
+        return trace.attempt(operation, **fields) if trace is not None else nullcontext({})
+
+    def read_choices(operation, filename):
+        with attempt(operation) as step:
+            raw=invoke(binary,config)
+            step['reply'] = 'received'
+            save_bytes(run/filename,raw)
+            try:
+                state = parse_observer(raw,nonce,manifest)
+            except DeviceError as exc:
+                step['reply'] = ('rejected' if getattr(exc, 'close_observation', {}).get('reason') == 'native_rejected'
+                                 else 'invalid')
+                raise
+            step['reply'] = 'accepted'
+            return state
+
+    state=read_choices('observe_choices', 'choice-reply.bin');values=state.pop('values')
     fields=[r for r in manifest['fields'] if
-            ('native_english' in features and r['id']==0x5ea) or ('ftp' in features and r['id']>0x5ea)]
-    saved={};observations=[];mismatched=False
+            ('native_english' in features and r['id']==0x5ea) or
+            ('ftp' in features and r['id']>0x5ea) or
+            (('exposure' in features or 'cine_ei' in features) and r['id'] in EXPOSURE_KEY_IDS)]
+    saved={};observations=[];mismatched=None
     enum_values=manifest['enum_conversion']['backup_by_model']
     model_by_backup={value:index for index,value in enumerate(enum_values)}
     for field in fields:
+        parameter_index = manifest['fields'].index(field)
         reads=[]
         for _ in range(2):
-            try:code,raw=backend.channel.send(0x40,struct.pack('<HHI',0x603,1,field['backup_key']))
-            except BaseException:
-                backend._fl23_transport_uncertain=True
-                raise
-            if code or len(raw)!=field['backup_width']:raise CloseStateError('选择设置保存值读取未确认','saved_read_invalid')
+            with attempt('read_saved_choice', parameter_index=parameter_index) as step:
+                try:code,raw=backend.channel.send(0x40,struct.pack('<HHI',0x603,1,field['backup_key']))
+                except BaseException:
+                    backend._fl23_transport_uncertain=True
+                    raise
+                step.update(reply='rejected' if code else 'accepted', native_status=code)
+                if code or len(raw)!=field['backup_width']:
+                    if not code:
+                        step['reply'] = 'invalid'
+                    raise CloseStateError('选择设置保存值读取未确认','saved_read_invalid',code,
+                                          parameter_index=parameter_index)
             reads.append(int.from_bytes(raw,'little'))
         normalized=([model_by_backup.get(value) for value in reads] if field['id']>0x5ea else reads)
         observations.append(dict(parameter_id=field['id'],current=values[field['id']],saved_reads=reads,
                                  normalized_saved_reads=normalized))
         save_json(run/('choice-saved-%04x.json'%field['id']),observations[-1])
         if reads[0]!=reads[1]:
-            raise CloseStateError('选择设置保存值在读取期间发生变化','model_saved_mismatch')
+            raise CloseStateError('选择设置保存值在读取期间发生变化','saved_read_changed',parameter_index=parameter_index)
         if any(value is None for value in normalized):
-            raise CloseStateError('选择设置保存值不在原厂枚举转换表中','saved_read_invalid')
-        mismatched=mismatched or normalized[0]!=values[field['id']]
+            raise CloseStateError('选择设置保存值不在原厂枚举转换表中','saved_read_invalid',parameter_index=parameter_index)
+        if mismatched is None and normalized[0]!=values[field['id']]:
+            mismatched = parameter_index
         saved[field['id']]=normalized[0]
     save_json(run/'choice-saved-observation.json',dict(fields=observations,complete=True))
-    confirm_raw=invoke(binary,config);save_bytes(run/'choice-confirmation.bin',confirm_raw)
-    confirmed=parse_observer(confirm_raw,nonce,manifest)
+    confirmed=read_choices('confirm_choices', 'choice-confirmation.bin')
     if confirmed['values']!=values or confirmed['camera_idle']!=state['camera_idle']:
         raise CloseStateError('读取保存值期间机身选择已变化，请重新检查','choice_changed')
-    if mismatched:
-        raise CloseStateError('选择设置的运行值和保存值不一致，请等待保存后重新检查','model_saved_mismatch')
+    if mismatched is not None:
+        raise CloseStateError('选择设置的运行值和保存值不一致，请等待保存后重新检查','model_saved_mismatch',
+                              parameter_index=mismatched)
     state['features']={}
     if 'native_english' in features:
         value=saved[0x5ea]
         label='chinese' if value==25 else 'english' if value==0 else 'other'
         state['features']['native_english']=dict(current=label,saved=label,verified=True)
     if 'ftp' in features:
-        state['custom_keys_released']=all(v not in FTP_CHOICES for i,v in saved.items() if i>0x5ea)
+        state['features']['ftp']=dict(custom_keys_released=all(
+            v not in FTP_CHOICES for i,v in saved.items() if i>0x5ea))
+    if 'exposure' in features:
+        state['features']['exposure']=dict(custom_keys_released=all(
+            saved[identifier] not in EXPOSURE_CHOICES for identifier in EXPOSURE_KEY_IDS))
+    if 'cine_ei' in features:
+        state['features']['cine_ei']=dict(custom_keys_released=all(
+            saved[identifier] not in CINE_EI_CHOICES for identifier in EXPOSURE_KEY_IDS))
     return state

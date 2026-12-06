@@ -11,12 +11,12 @@ from .package_installation import PackageBinding
 def assets():
     root = files('a6700_unlock').joinpath('data/native/custom-sound-binding')
     raw_manifest = root.joinpath('manifest.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '6ffd600decb04baa00e8d261f1ce6c16f92d7bb3d0796744a72baa55dee6bc49':
+    if hashlib.sha256(raw_manifest).hexdigest() != '6709caa850e2bf9504121c482b2af0b7301f240c76d7c99eb30c1271e0b04e2d':
         raise DeviceError('声音加载器观察清单不匹配')
     manifest = json.loads(raw_manifest)
     if (manifest.get('schema') != 'a6700.custom-sound-binding/1'
             or manifest.get('host_sha256') != '799c133ff8fdf5ff0f095fcdec92f6c0ea03c68e0112a8288836ac244d7a2d0a'
-            or manifest.get('files', {}).get('probe.elf') != 'e09145ee2cc67fe22c82a8e8a2b5afbf83a4b39a64f2c1df87debb0b2622a499'):
+            or manifest.get('files', {}).get('probe.elf') != 'b1147b17ee9c4469598768c06fcc299150c09baf7c02fdc7cfa251c1bd667f4f'):
         raise DeviceError('不支持的声音加载器观察版本')
     for name, digest in manifest['files'].items():
         if '/' in name or name.startswith('.') or hashlib.sha256(root.joinpath(name).read_bytes()).hexdigest() != digest:

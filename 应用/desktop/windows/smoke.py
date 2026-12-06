@@ -83,6 +83,17 @@ def run(window, report):
         window.feedback_dialog.description.setPlainText('测试反馈')
         window.feedback_dialog.refresh()
         assert window.feedback_dialog.upload_button.isEnabled()
+        with patch.object(window, 'command', return_value=True) as send_feedback:
+            feedback = window.feedback_dialog
+            feedback.submit_feedback(); request = feedback.upload_request
+            feedback.submit_feedback()
+            assert send_feedback.call_count == 1 and not feedback.upload_button.isEnabled()
+            feedback.handle_event(dict(type='feedback-result', request_id='stale', result={'status':'received'}))
+            assert feedback.upload_pending
+            feedback.handle_event(dict(type='error', request_id=request, message='synthetic rejection'))
+            assert not feedback.upload_pending and feedback.upload_result['status'] == 'error'
+            feedback.submit_feedback(); feedback.service_exited()
+            assert not feedback.upload_pending and '未确认' in feedback.upload_result['error']
         window.feedback_dialog.hide()
         checks.append('feedback-entry-and-disabled-state')
         with patch.object(QDialog,'exec',return_value=0):
@@ -119,8 +130,8 @@ def run(window, report):
         assert not any('免责声明与开源许可' in item.text() for item in window.scroll.widget().findChildren(QLabel))
         checks.append('merged-preparation-first-screen')
         prepare()
-        assert sum(row.get('available',True) for row in window.state['features'])==8
-        assert {row['id'] for row in window.state['features'] if row.get('available',True)}=={'ftp','shutter','exposure','sound','native_english','fl23','creative_look_names','custom_shutter_sound'}
+        assert sum(row.get('available',True) for row in window.state['features'])==9
+        assert {row['id'] for row in window.state['features'] if row.get('available',True)}=={'ftp','shutter','exposure','sound','native_english','fl23','creative_look_names','custom_shutter_sound','cine_ei'}
         checks.append('preparation-and-inspect-eight-available')
         capture('features')
         left=window.scroll.widget().findChild(QWidget,'featureList')
@@ -240,7 +251,7 @@ def run(window, report):
             assert not result['device_access'] and not result['write_attempted']
             assert not window.state['compatible'] and not window.state['ready']
             assert [s['id'] for s in result['aftercare']['steps']]==['off','usb-out','battery-out','wait','battery-in','on']
-            assert len(result['aftercare']['features'])==8
+            assert len(result['aftercare']['features'])==9
             notices=window.scroll.widget().findChildren(QLabel,'fl23StartupNotice')
             assert bool(notices)==(action=='unlock')
             if action=='unlock':
@@ -397,7 +408,7 @@ def run(window, report):
         until(lambda:window.state.get('phase')=='result' and not window.inflight)
         result=window.state['result'];assert result['success'],result
         preparation=result['close_preparation']
-        assert set(preparation['completed'])=={'ftp','sound','shutter','exposure'},preparation
+        assert set(preparation['completed'])=={'ftp','sound','shutter','exposure','cine_ei'},preparation
         assert preparation['settings_write_attempted']
         assert not result['write_attempted'] and not result['device_access']
         from PySide6.QtWidgets import QLabel
@@ -436,6 +447,26 @@ def run(window, report):
         assert not window.state['result']['write_attempted']
         assert window.mode.isEnabled()
         checks.append('reservation-double-click-close-guard-and-cancel')
+        # The old exposure revision uses its own additive update command.
+        # It must not open the FL23 close/reinstall confirmation or broaden the
+        # selection when other features are currently installed.
+        window.command('reset', scenario='exposure-legacy')
+        until(lambda: window.state.get('scenario')=='exposure-legacy' and window.state.get('phase')=='notice')
+        prepare()
+        exposure = next(row for row in window.state['features'] if row['id']=='exposure')
+        assert exposure['installed_revision']==1 and exposure['update_available']
+        update = window.scroll.widget().findChild(QPushButton, 'exposureUpdateButton')
+        assert update is not None and update.isEnabled()
+        with patch.object(window, 'confirm_write') as confirmation, patch.object(window.client, 'send', wraps=window.client.send) as send:
+            update.click(); update.click()
+            send.assert_called_once_with('update_exposure', request_id=ANY)
+            confirmation.assert_not_called()
+        until(lambda: window.state.get('phase')=='result' and not window.inflight)
+        assert window.state['action']=='update_exposure'
+        assert window.state['result']['status']=='completed'
+        assert not window.state['compatible'] and not window.state['ready']
+        assert {row['id'] for row in window.state['features'] if row.get('selected')}=={'exposure'}
+        checks.append('exposure-independent-update-no-reinstall-and-fresh-inspection-required')
         # Unknown firmware blocks both write buttons and offers reconnection.
         window.command('reset', scenario='incompatible')
         until(lambda: window.state.get('scenario')=='incompatible' and window.state.get('phase')=='notice')
@@ -496,26 +527,27 @@ def run(window, report):
         with patch('feedback.QSettings') as settings, patch.object(window.client, 'send') as send:
             settings.return_value.value.return_value = ''
             window.show_failure_feedback()
-            send.assert_called_once_with('preview_failure_feedback')
+            send.assert_called_once_with('preview_failure_feedback', request_id=ANY)
             dialog = window.failure_dialog
             assert dialog is not None and dialog.isVisible()
             assert not dialog.upload_button.isEnabled()
             assert dialog.email.text() == ''
             generation = window.client.generation
-            window.on_event(generation, dict(type='failure-feedback-preview', result={
+            assert not dialog.handle_event(dict(type='error', request_id='unrelated', message='stale'))
+            window.on_event(generation, dict(type='failure-feedback-preview', request_id=dialog.preview_request, result={
                 'operation_id': 'synthetic-op', 'payload': {'description': 'sanitized fixture'}}))
             assert dialog.upload_button.isEnabled()
             dialog.email.setText('synthetic@example.com')
             dialog.upload_button.click()
             send.assert_called_with('upload_failure_feedback', operation_id='synthetic-op',
-                                    description='', email='synthetic@example.com', confirmed=True)
-            window.on_event(generation, dict(type='failure-feedback-result',
+                                    description='', email='synthetic@example.com', confirmed=True, request_id=ANY)
+            window.on_event(generation, dict(type='failure-feedback-result', request_id=dialog.upload_request,
                                              result={'status':'error','error':'synthetic network error'}))
             assert dialog.isVisible() and dialog.upload_button.isEnabled()
             assert dialog.status.text() == 'synthetic network error'
             page = window.scroll.widget()
             dialog.upload_button.click()
-            window.on_event(generation, dict(type='failure-feedback-result',
+            window.on_event(generation, dict(type='failure-feedback-result', request_id=dialog.upload_request,
                                              result={'status':'received','feedback_id':'synthetic-receipt'}))
             assert not dialog.isVisible() and window.failure_dialog is None
             assert window.scroll.widget() is page
@@ -523,6 +555,36 @@ def run(window, report):
             assert any('synthetic-receipt' in label.text() for label in window.feedback_toast.findChildren(QLabel))
             until(lambda: window.feedback_toast is None, timeout=7)
         checks.append('failure-feedback-retry-then-dismiss-and-toast-no-network')
+        # Slot reads are real device operations; only their correlated result
+        # or rejection may release the local close guard.
+        generation = window.client.generation
+        with patch.object(window.client, 'send') as send, patch.object(QMessageBox, 'information'):
+            window.refresh_audio_slots()
+            request = window.audio_slots_request
+            assert request and window.camera_operation_active()
+            assert not window.mode.isEnabled() and not window.mode_segments.isEnabled()
+            send.reset_mock()
+            window.viewing_market = True
+            window.open_camera_workspace()
+            assert window.viewing_market
+            window.confirm_write('unlock')
+            for command in ('inspect', 'unlock', 'close', 'update_fl23', 'disconnect_camera'):
+                window.command(command)
+            send.assert_not_called()
+            window.viewing_market = False
+            closing = Mock(); window.closeEvent(closing)
+            closing.ignore.assert_called_once()
+            window.on_event(generation, dict(type='audio-slots-result', request_id='stale', result={'status':'observed','slots':[]}))
+            assert window.audio_slots_busy
+            window.on_event(generation, dict(type='error', request_id='stale', message='synthetic'))
+            assert window.audio_slots_busy
+            window.on_event(generation, dict(type='error', request_id=request, message='slot read rejected'))
+            assert not window.audio_slots_busy and window.audio_slots_request is None
+            assert not window.camera_operation_active()
+            window.refresh_audio_slots(); request = window.audio_slots_request
+            window.on_event(generation, dict(type='audio-slots-result', request_id=request, result={'status':'observed','slots':[]}))
+            assert not window.audio_slots_busy and window.audio_slots_request is None
+        checks.append('slot-read-operation-close-guards-and-correlated-completion')
         # Disconnect has no intermediate busy=True event. Only its own reply
         # releases the local reservation; an old idle state/update cannot do so.
         saved = window.state

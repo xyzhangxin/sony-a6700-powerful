@@ -206,10 +206,10 @@ def build_audio_package(sounds, *, package_id, version, title, description,
         if filename in used_filenames:
             raise AudioPackageError("音频包导出文件名重复")
         used_filenames.add(filename)
-        description = sound.get("description") or "Local shutter sound."
+        sound_description = sound.get("description") or "Local shutter sound."
         inspected = inspect_pcm_wav(data, filename,
                                     title=sound.get("title"),
-                                    description=description,
+                                    description=sound_description,
                                     tags=sound.get("tags", ()))
         sound_id = sound.get("sound_id") or _default_sound_id(filename)
         if sound_id in used_ids:
@@ -350,10 +350,7 @@ def _parse_pcm_wav(data):
     elif bits == 16:
         values = (value[0] for value in struct.iter_unpack("<h", payload))
     elif bits == 24:
-        values = (((payload[index] << 16) | (payload[index + 1] << 8)
-                   | payload[index + 2]) - (1 << 24)
-                  if payload[index] & 0x80 else
-                  (payload[index] << 16) | (payload[index + 1] << 8) | payload[index + 2]
+        values = (int.from_bytes(payload[index:index + 3], "little", signed=True)
                   for index in range(0, len(payload), 3))
     else:
         values = (value[0] for value in struct.iter_unpack("<i", payload))

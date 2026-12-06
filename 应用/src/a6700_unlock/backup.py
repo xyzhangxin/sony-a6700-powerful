@@ -17,7 +17,7 @@ import io
 import json
 import os
 from pathlib import Path
-from .host_io import open_exclusive, sync_directory
+from .host_io import mkdir_private, open_exclusive, sync_directory
 import uuid
 import zipfile
 
@@ -52,7 +52,7 @@ def _ensure_directory(path: Path):
         cursor = cursor.parent
     for directory in reversed(missing):
         try:
-            directory.mkdir(mode=0o700)
+            mkdir_private(directory)
         except FileExistsError:
             if not directory.is_dir():
                 raise

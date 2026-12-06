@@ -128,6 +128,7 @@ class Views:
         self.mode_status.setText(('相机已检查' if s.get('compatible') else '相机模式') if self.physical else '演示模式 · 不连接相机')
         if hasattr(self, 'camera_tab'):
             self.camera_tab.setChecked(not self.viewing_market)
+            self.camera_tab.setEnabled(not self.camera_operation_active())
             self.market_tab.setChecked(self.viewing_market)
             self.market_tab.setEnabled(not self.camera_operation_active())
         if hasattr(self, 'market_widget'):
@@ -241,13 +242,14 @@ class Views:
         self.transitioning=False;self.inflight=None;self.operation_request=None;self.operation_started=False;self.mode.setEnabled(True);self.state={};self.page_key=None;self.scroll.setEnabled(True)
         self.reset_audio_import_flow()
         self.audio_slots_busy = False
+        self.audio_slots_request = None
         self.refresh_chrome('stopped');l=self.page('本地设备服务已停止','重新插拔 USB 不会重启已停止的本地服务。')
         _,card=panel(l);icon_text(card,'warning',text,'heading',AMBER)
         card.addWidget(label('下方按钮只重启本机服务和检查环境，不会自动连接相机或重放上次操作。','muted'))
         b=row(l);button(b,'重新启动本地服务',self.start,'primary');b.addStretch();l.addStretch();self.clear(self.footer_layout)
 
     def render(self):
-        s=self.state;busy=bool(s.get('busy'));self.mode.setEnabled(not busy and not self.inflight and not getattr(self, 'audio_import_flow_active', False))
+        s=self.state;busy=bool(s.get('busy'));self.mode.setEnabled(not self.camera_operation_active())
         phase='progress' if busy else s.get('phase','notice');key=(phase,s.get('action'))
         if self.return_to_market_after_connect and phase == 'home' and s.get('connected') and s.get('compatible'):
             self.return_to_market_after_connect = False
@@ -380,12 +382,13 @@ class Views:
             feature['state'] != 'enabled' or feature.get('update_available')
             if self.action == 'unlock' else feature['state'] != 'disabled'))
 
-    def dependency_issue(self,features,affected):
+    def dependency_issue(self,features,affected,migration=None):
         selected={f['id'] for f in features if f.get('selected')};by_id={f['id']:f for f in features}
+        planned=set((migration or {}).get('install_features') or ())
         if self.action=='unlock':
             for f in affected:
                 for ident in f.get('requires',[]):
-                    if by_id.get(ident,{}).get('state')!='enabled' and ident not in selected:
+                    if by_id.get(ident,{}).get('state')!='enabled' and ident not in selected and ident not in planned:
                         fn = FEATURES.get(f['id'], (f['name'],))[0]
                         dn = FEATURES.get(ident, (by_id.get(ident, {}).get('name', ident),))[0]
                         return f'{fn}需要{dn}，请同时选中。'
@@ -519,15 +522,15 @@ class Views:
             if f.get('available',True) and f.get('update_available'):state_text+=' · 可更新'
             action_buttons = []
             if self.action == 'unlock' and f.get('update_available'):
-                is_ftp = f['id'] == 'ftp'
+                direct_command = {'ftp': 'update_ftp', 'exposure': 'update_exposure'}.get(f['id'])
                 update = QPushButton('更新 ' + f['name'])
-                update.setObjectName('ftpUpdateButton' if is_ftp else 'fl23UpdateButton')
+                update.setObjectName({'ftp': 'ftpUpdateButton', 'exposure': 'exposureUpdateButton'}.get(f['id'], 'fl23UpdateButton'))
                 update.setProperty('role', 'compactSecondary')
                 update.setStyleSheet('background:#f0f2f1;border:1px solid #dde3e0;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:500;')
                 update.setCursor(Qt.CursorShape.PointingHandCursor)
-                update.setEnabled(not self.inflight and not s.get('busy'))
-                update.setToolTip('仅更新 FTP' if is_ftp else '确认关闭并重装相关组合，先核对弹窗中的影响范围')
-                update.clicked.connect(lambda _=False, is_ftp=is_ftp, fid=f['id']: self.command('update_ftp') if is_ftp else self.confirm_write('unlock', fl23_update=True, feature_id=fid))
+                update.setEnabled(not self.camera_operation_active())
+                update.setToolTip('仅更新 FTP' if f['id'] == 'ftp' else '仅更新灵活曝光自定义键能力，保留现有按键设置' if f['id'] == 'exposure' else '确认关闭并重装相关组合，先核对弹窗中的影响范围')
+                update.clicked.connect(lambda _=False, command=direct_command, fid=f['id']: self.command(command) if command else self.confirm_write('unlock', fl23_update=True, feature_id=fid))
                 action_buttons.append(update)
             if f['id'] == 'custom_shutter_sound':
                 if self.physical and display_state == 'error' and custom_status.get('installable') and custom_status.get('recoverable') is True:
@@ -569,8 +572,13 @@ class Views:
         if not selection_text:
             selection_text = ('当前功能均已是最新版' if self.action == 'unlock' else '当前没有可关闭的功能') if not eligible else '请在左侧勾选功能'
         box.addWidget(label(selection_text, 'muted'))
-        issue=self.dependency_issue(features,affected)
+        issue=self.dependency_issue(features,affected,migration)
         if issue:box.addWidget(label(issue,'amber'))
+        reinstall_error = s.get('reinstallation_error') if self.action == 'unlock' else None
+        if reinstall_error:
+            err_lbl = label(reinstall_error, 'amber')
+            err_lbl.setObjectName('reinstallationErrorLabel')
+            box.addWidget(err_lbl)
         if self.action=='unlock':
             from a6700_unlock.desktop.aftercare import CUSTOM_SOUND_STARTUP_NOTICE
             custom_row=next((f for f in features if f['id']=='custom_shutter_sound'),None)
@@ -587,7 +595,7 @@ class Views:
             for text in notices:
                 notice=label(text,'amber');notice.setObjectName('fl23StartupNotice');box.addWidget(notice)
         if self.action=='close':box.addWidget(label('一次完成：先恢复相关机身默认设置，再关闭固件功能并独立回读。','muted'))
-        execute=button(box,('' if self.physical else '演示：')+('重装 ' if migration else '解锁或更新 ' if has_updates else '解锁 ' if self.action=='unlock' else '恢复设置并关闭 ')+str(len(affected))+' 项',lambda:self.confirm_write(self.action),'primary' if self.action=='unlock' else 'destructive',bool(affected) and not issue and s.get('compatible',False))
+        execute=button(box,('' if self.physical else '演示：')+('重装 ' if migration else '解锁或更新 ' if has_updates else '解锁 ' if self.action=='unlock' else '恢复设置并关闭 ')+str(len(affected))+' 项',lambda:self.confirm_write(self.action),'primary' if self.action=='unlock' else 'destructive',bool(affected) and not issue and not reinstall_error and s.get('compatible',False))
         execute.setAccessibleName('解锁所选功能' if self.action=='unlock' else '关闭所选功能')
         box.addWidget(label((('确认后先关闭上述组合，再安装最新版。'+('自定义声音槽将清空。' if migration.get('clears_audio') else '')) if migration else '只修改所选功能，每次执行前会重新检查。') if self.physical else '演示不会连接或修改真实相机。','small'))
 
@@ -595,7 +603,7 @@ class Views:
         self.cancel_requested=True;self.command('cancel');self.render()
 
     def operation_progress(self,l):
-        action=self.state.get('action');titles={'inspect':'正在连接并检查','close':'正在恢复设置并关闭','unlock':'正在解锁或更新所选功能'}
+        action=self.state.get('action');titles={'inspect':'正在连接并检查','close':'正在恢复设置并关闭','unlock':'正在解锁或更新所选功能','update_exposure':'正在更新灵活曝光'}
         title(l,titles.get(action,'正在处理'),'MSC 提示可能在维护模式下消失，请保持相机开机与 USB 连接，等待应用确认结果。' if self.physical else '正在运行演示流程，不会访问真实相机。')
         _,box=panel(l);r=row(box,18);self.spinner=ActivityIndicator();r.addWidget(self.spinner)
         text=column(r,8,1);self.progress_label=label('正在请求结束，请稍候…' if self.cancel_requested else self.progress[-1] if self.progress else '正在准备连接相机…' if self.physical else '正在准备演示数据…','heading');text.addWidget(self.progress_label)
@@ -649,7 +657,7 @@ class Views:
 
     def success(self,l,r,after):
         action=self.state.get('action')
-        text='已经是目标状态' if r.get('status')=='no-op' else ('固件已关闭，设置已恢复' if r.get('status')=='settings-prepared' else '无损恢复完成' if action=='recover_custom_sound' else '关闭完成' if action=='close' else '解锁或更新完成')
+        text='已经是目标状态' if r.get('status')=='no-op' else ('固件已关闭，设置已恢复' if r.get('status')=='settings-prepared' else '无损恢复完成' if action=='recover_custom_sound' else '灵活曝光更新完成' if action=='update_exposure' else '关闭完成' if action=='close' else '解锁或更新完成')
         if not self.physical and r.get('status')!='no-op':text='模拟'+text
         head=row(l,13);head.addWidget(Symbol('success',30),0,Qt.AlignmentFlag.AlignTop);titles=column(head,7,1)
         subtitle=('所选功能已符合目标，未重复写入。请在相机上确认实际表现。' if r.get('status')=='no-op' else '已无损清除开机保护锁标记（原有 10 槽音频完整保留），并通过独立回读。请完全断电重启，待「电子快门声」显示槽位后检查。' if action=='recover_custom_sound' else '写入与独立回读通过，实际功能还需在相机上确认。') if self.physical else '合成数据演示已完成；真实相机没有被访问或修改。'

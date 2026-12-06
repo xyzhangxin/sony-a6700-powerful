@@ -20,6 +20,7 @@ from ..creative_looks import FEATURES
 SCENARIOS = {
     'enabled': '已完整解锁',
     'close-active': '关闭前：相关功能正在使用',
+    'exposure-legacy': '灵活曝光旧版，待更新自定义键',
     'original': '尚未解锁',
     'partial': '已有 FTP，待补快门功能',
     'disconnected': '设备未连接',
@@ -35,7 +36,10 @@ def fixture():
     """Small public test data, sufficient for both managed feature states."""
     digest = hashlib.sha256(bytes(512)).hexdigest()
     features = [dict(id='ftp', name='原生 FTP'), dict(id='shutter', name='关机快门帘与静音联动'),
-                dict(id='exposure', name='灵活曝光'), dict(id='sound', name='电子快门声音'),
+                dict(id='exposure', name='灵活曝光', revision=2,
+                     updates=[dict(id='demo-exposure-custom-keys', revision=2,
+                                   edit_ids=['demo-exposure-wbi', 'demo-exposure-custom-key-wbi'])]),
+                dict(id='sound', name='电子快门声音'),
                 dict(id='native_english', name='原生英文菜单'),
                 dict(id='pixel_shift', name='位移多帧合成'), dict(id='dynamic_active', name='动态增强防抖'),
                 *[dict(row) for row in FEATURES]]
@@ -49,7 +53,11 @@ def fixture():
              for image in ('app', 'wbi') for feature, offset in [
                  ('ftp', 10), ('shutter', 20), ('exposure', 30), ('sound', 40),
                  ('pixel_shift', 50), ('dynamic_active', 60), ('fl23', 70),
-                 ('creative_look_names', 80), ('custom_shutter_sound', 90), ('native_english', 100)]]
+                 ('creative_look_names', 80), ('custom_shutter_sound', 90), ('native_english', 100),
+                 ('cine_ei', 110)]]
+    edits.append(dict(id='demo-exposure-custom-key-wbi', image='wbi', offset=31,
+                      disabled='00', enabled='01', known_values=['00', '01'], feature='exposure',
+                      purpose='synthetic additive revision field'))
     catalog = Catalog.from_dict(dict(schema_version=1, catalog_id='synthetic-desktop-preview',
         bundle_version='preview', model='Synthetic A6700', firmware='preview', sector_size=512,
         scope='offline-known-snapshot-only', device_write_supported=False,
@@ -81,7 +89,8 @@ class MemoryDevice:
         self.close_settings = {identifier: dict(current=rule.safe[0], saved=rule.safe[0], verified=True)
                                for identifier, rule in RULES.items()}
         self.close_settings['ftp'].update(transfer_idle=True, connection_idle=True, media_released=True, custom_keys_released=True)
-        self.close_settings['exposure']['recall_inactive'] = True
+        self.close_settings['exposure'].update(recall_inactive=True, custom_keys_released=True)
+        self.close_settings['cine_ei'].update(recall_inactive=True, custom_keys_released=True)
         self.close_setting_writes = []
         if scenario == 'close-active':
             for identifier, rule in RULES.items():
@@ -141,8 +150,10 @@ class SimulationService:
         if scenario not in SCENARIOS:
             raise ValueError('Unknown simulation scenario')
         self.profile, sectors = fixture()
-        if scenario in ('enabled', 'close-active'):
+        if scenario in ('enabled', 'close-active', 'exposure-legacy'):
             _, sectors = inspect_sectors(self.profile, sectors, 'unlock')
+            if scenario == 'exposure-legacy':
+                block = bytearray(sectors[1]); block[30:32] = b'\0\0'; sectors[1] = bytes(block)
         elif scenario == 'partial':
             for index in (0, 1):
                 block = bytearray(sectors[index]); block[10] = 1; sectors[index] = bytes(block)
@@ -158,14 +169,18 @@ class SimulationService:
     def list_backups(self):
         return list_backups(self.backup_dir)
 
-    def perform(self, action, progress=lambda _: None, backup_id=None, features=None):
-        if action not in ('inspect', 'unlock', 'close', 'backup', 'restore'):
+    def perform(self, action, progress=lambda _: None, backup_id=None, features=None, *, reinstall_confirmation=None):
+        if action not in ('inspect', 'unlock', 'close', 'backup', 'restore', 'update'):
             raise ValueError('Unsupported preview operation')
+        if action == 'update' and (features != ['exposure'] or reinstall_confirmation is not None):
+            raise ValueError('Preview additive update only supports exposure')
         capability_resolution = None
         effective_features = features
         if features is not None:
             from ..capability_packages import resolve_capability_selection
-            capability_resolution = resolve_capability_selection(self.adapter_set, features, action)
+            capability_resolution = resolve_capability_selection(self.adapter_set, features, 'unlock' if action == 'update' else action)
+            if action == 'update' and capability_resolution['resolved_features'] != ['exposure']:
+                raise ValueError('Preview exposure update cannot expand its feature scope')
             if action == 'unlock':
                 effective_features = capability_resolution['resolved_features']
         # This service is never shared by two operations: the desktop controller
@@ -177,6 +192,23 @@ class SimulationService:
             source = load_backup(find_backup(self.backup_dir, backup_id), self.profile)
             result = _restore_session(self.profile, self.backend, source,
                                       self.directory, progress, features=effective_features)
+        elif action == 'unlock' and reinstall_confirmation is not None:
+            close_result = _execute_session(self.profile, self.backend, 'close',
+                                            self.directory, progress, features=effective_features)
+            plan = dict(confirmation=reinstall_confirmation,
+                        close_features=list(effective_features or []),
+                        install_features=list(effective_features or []),
+                        clears_audio=False)
+            if not close_result.get('verified') or close_result.get('status') not in ('completed', 'no-op', 'settings-prepared'):
+                result = dict(close_result, action='unlock', reinstallation=plan,
+                              components=[dict(action='close', result=close_result)])
+            else:
+                install_result = _execute_session(self.profile, self.backend, 'unlock',
+                                                  self.directory, progress, features=effective_features)
+                result = dict(install_result, reinstallation=plan,
+                              components=[dict(action='close', result=close_result),
+                                          dict(action='unlock', result=install_result)],
+                              write_attempted=bool(close_result.get('write_attempted') or install_result.get('write_attempted')))
         else:
             result = _execute_session(self.profile, self.backend, action,
                                       self.directory, progress, features=effective_features)

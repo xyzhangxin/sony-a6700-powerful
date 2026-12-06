@@ -155,8 +155,30 @@ class TakeoverTests(unittest.TestCase):
         registration.write_text(json.dumps(dict(pid=child.pid, url='http://192.0.2.1:8767', token='test-only')), encoding='utf-8')
         registration.chmod(0o600)
         with patch('a6700_unlock.connection_takeover.urllib.request.build_opener') as opener:
-            self.assertFalse(known_active_task(self.lock, dict(pid=child.pid)))
+            self.assertTrue(known_active_task(self.lock, dict(pid=child.pid)))
         opener.assert_not_called()
+
+    def test_registered_bench_unavailable_or_malformed_never_becomes_killable(self):
+        child = self.holder()
+        registration = self.root / 'bench.json'
+        registration.write_text(json.dumps(dict(pid=child.pid, url='http://127.0.0.1:8767', token='test-only')), encoding='utf-8')
+        registration.chmod(0o600)
+        for reply in (None, {'ok':False}, {'ok':True,'result':{}},
+                      {'ok':True,'result':{'busy':'false','jobs_queued':0}},
+                      {'ok':True,'result':{'busy':False,'jobs_queued':1}}):
+            with self.subTest(reply=reply), patch('a6700_unlock.connection_takeover.urllib.request.build_opener') as opener, \
+                 patch('a6700_unlock.connection_takeover.os.kill') as kill:
+                if reply is None:
+                    opener.return_value.open.side_effect = TimeoutError('synthetic bench timeout')
+                else:
+                    opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(reply).encode()
+                self.assertTrue(known_active_task(self.lock, dict(pid=child.pid)))
+                self.assertFalse(self.manager.prepare(self.lock)['available'])
+                kill.assert_not_called()
+        with patch('a6700_unlock.connection_takeover.urllib.request.build_opener') as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(
+                {'ok':True,'result':{'busy':False,'jobs_queued':0}}).encode()
+            self.assertFalse(known_active_task(self.lock, dict(pid=child.pid)))
 
     def test_physical_bridge_reports_busy_without_claiming_camera_access(self):
         from a6700_unlock.desktop import physical_bridge

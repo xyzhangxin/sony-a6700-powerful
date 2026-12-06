@@ -13,6 +13,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 import uuid
 
 from . import operations
@@ -191,10 +192,34 @@ def _journal_directory():
     return operations.host_lock_path().parent / "package-installations"
 
 
+def _fallback_journal_directory():
+    if sys.platform != "win32":
+        return None
+    primary = _journal_directory()
+    fallback = operations.host_io.default_user_cache_root() / "package-installations"
+    return None if fallback == primary else fallback
+
+
+def _journal_directories():
+    primary = _journal_directory()
+    fallback = _fallback_journal_directory()
+    return (primary, fallback) if fallback is not None else (primary,)
+
+
+def _writable_journal_directory():
+    primary = _journal_directory()
+    if sys.platform == "win32" and not operations.host_io.is_directory_writable(primary):
+        fallback = _fallback_journal_directory()
+        if fallback is not None:
+            return fallback
+    return primary
+
+
 def guard_pending_package_installation():
-    pending = pending_package_installation(_journal_directory())
-    if pending is not None:
-        raise InstallationPlanError(f"存在未闭合的能力包事务：{pending}")
+    for directory in _journal_directories():
+        pending = pending_package_installation(directory)
+        if pending is not None:
+            raise InstallationPlanError(f"存在未闭合的能力包事务：{pending}")
 
 
 def create_installation_journal(plan_record, plan_sha256, preimages):
@@ -208,7 +233,7 @@ def create_installation_journal(plan_record, plan_sha256, preimages):
             or any(type(data) is not bytes for data in preimages.values())):
         raise InstallationPlanError('安装事务记录无效')
     guard_pending_package_installation()
-    run = _journal_directory() / uuid.uuid4().hex
+    run = _writable_journal_directory() / uuid.uuid4().hex
     operations.make_directory(run)
     operations.save_json(run / 'preimages.json', {
         part_id: base64.b64encode(data).decode('ascii')

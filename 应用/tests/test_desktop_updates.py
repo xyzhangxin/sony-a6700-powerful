@@ -149,6 +149,20 @@ class DesktopUpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service.plan_audio_import('local',path=str(path),target_slot=0)
 
+    def test_audio_plan_save_does_not_delete_another_writer_temporary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            service=DesktopUpdateService(folder,trusted_keys={})
+            candidate=inspect_pcm_wav(normalize_camera_clip(pcm_wav()),'selected.wav')
+            plan=build_audio_import_plan(candidate,dict(type='local'))
+            service.audio_import_plans.mkdir()
+            other_temporary=service.audio_import_plans/(plan['digest']+'.json.tmp')
+            other_temporary.write_bytes(b'another writer is still writing')
+            service._save_audio_import_plan(plan)
+            saved=service.audio_import_plans/(plan['digest']+'.json')
+            self.assertEqual(json.loads(saved.read_text(encoding='utf-8')), plan)
+            self.assertEqual(other_temporary.read_bytes(),b'another writer is still writing')
+            self.assertEqual(set(service.audio_import_plans.iterdir()),{saved,other_temporary})
+
     def test_export_audio_package_creates_reusable_local_bundle(self):
         with tempfile.TemporaryDirectory() as folder:
             wav = Path(folder) / 'camera-shutter.wav'
@@ -292,6 +306,19 @@ class DesktopUpdateTests(unittest.TestCase):
             self.assertEqual(len(batch_gate['results']), batch['slot_count'])
             self.assertEqual(batch_gate['camera_access'], 'not-run')
             self.assertFalse(batch_gate['write_attempted'])
+            ready_service = DesktopUpdateService(folder, trusted_keys=keys, audio_import_ready=True)
+            ready_batch = ready_service.plan_audio_import_batch('community-shutters', now=now)
+            self.assertEqual(ready_batch['status'], 'ready')
+            self.assertTrue(ready_batch['can_execute'])
+            self.assertTrue(all(plan['capability']['implementation_ready']
+                                for plan in ready_batch['plans']))
+            ready_confirmation = ready_service.confirm_audio_import_batch(ready_batch['digest'], True)
+            self.assertEqual(ready_confirmation['camera_access'], 'not-run')
+            self.assertFalse(ready_confirmation['write_attempted'])
+            for plan in ready_batch['plans']:
+                loaded, candidate = ready_service.prepare_audio_import_execution(plan['digest'])
+                self.assertEqual(loaded, plan)
+                self.assertEqual(hashlib.sha256(candidate).hexdigest(), plan['candidate']['sha256'])
             local_path = Path(folder) / 'local-shutter.wav'
             local_path.write_bytes(pcm_wav())
             local_plan = service.plan_audio_import('local', path=str(local_path), now=now)

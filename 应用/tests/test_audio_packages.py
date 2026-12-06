@@ -1,6 +1,8 @@
 import unittest
 import hashlib
 import io
+import math
+import struct
 import zipfile
 
 from a6700_unlock.audio_packages import (
@@ -203,12 +205,27 @@ class AudioPackageTests(unittest.TestCase):
         self.assertEqual(package["schema"], AUDIO_PACKAGE_SCHEMA)
         self.assertEqual(package["sounds"][0]["sound_id"], "camera-shutter")
         self.assertEqual(package["sounds"][0]["bytes"], len(pcm_wav()))
+        self.assertEqual(package["description"], "Local only.")
+        self.assertEqual(package["sounds"][0]["description"], "Local export")
 
         bundle = build_audio_bundle(
             package, [dict(filename="camera-shutter.wav", data=pcm_wav())])
         result = validate_audio_bundle(bundle)
         self.assertEqual(result["manifest"], package)
         self.assertEqual(result["entries"]["camera-shutter.wav"]["bytes"], len(pcm_wav()))
+
+    def test_pcm24_amplitudes_use_little_endian_signed_samples(self):
+        for samples in ((0x400000, -0x400000), (1, -1), (0x123456, -0x123456), (0x7fffff, -0x800000)):
+            with self.subTest(samples=samples):
+                payload=b''.join(value.to_bytes(3,'little',signed=True) for value in samples)
+                data=(b'RIFF'+struct.pack('<I',36+len(payload))+b'WAVEfmt '
+                    +struct.pack('<IHHIIHH',16,1,1,24000,72000,3,24)
+                    +b'data'+struct.pack('<I',len(payload))+payload)
+                metadata=inspect_pcm_wav(data,'pcm24.wav')
+                expected_peak=min(1.0,max(abs(value) for value in samples)/0x7fffff)
+                expected_rms=min(1.0,math.sqrt(sum(value*value for value in samples)/len(samples))/0x7fffff)
+                self.assertEqual(metadata['peak_amplitude'],round(expected_peak,6))
+                self.assertEqual(metadata['rms_amplitude'],round(expected_rms,6))
 
     def test_build_package_default_id_and_deterministic_bundle(self):
         data = pcm_wav()

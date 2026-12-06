@@ -85,6 +85,32 @@ def observe_msc_driver(present, registered):
         _sample('msc_driver', dict(present=kinds(present), registered=kinds(registered)))
 
 
+_DRIVER_PHASES = {'elevation', 'msc-discovery', 'msc-bind', 'service-bind', 'service-stage',
+                  'service-wait', 'helper-wait'}
+_DRIVER_REASONS = {'not-elevated', 'missing-device', 'installer-exit', 'installer-timeout',
+                   'binding-unconfirmed', 'worker-error', 'helper-exited', 'helper-timeout',
+                   'permission-denied', 'os-error'}
+
+
+def safe_driver_failure(value):
+    if (not isinstance(value, dict) or not isinstance(value.get('phase'), str)
+            or not isinstance(value.get('reason'), str)
+            or value['phase'] not in _DRIVER_PHASES or value['reason'] not in _DRIVER_REASONS):
+        return None
+    clean = {name: value[name] for name in ('phase', 'reason')}
+    for name in ('exit_code', 'errno', 'winerror'):
+        number = value.get(name)
+        if type(number) is int and -(2**31) <= number <= 0xffffffff:
+            clean[name] = number
+    return clean
+
+
+def observe_driver_failure(value):
+    clean = safe_driver_failure(value)
+    if clean is not None:
+        _sample('driver_preparation', clean)
+
+
 def observe_exception(exc):
     active = _active.get()
     if active is None:
@@ -173,6 +199,12 @@ def host_events(evidence, phase, elapsed):
     for kind in driver.get('registered', ()):
         if kind not in driver['present']:
             yield event('host_msc_registered_' + kind, 'observed', 'connect', driver['elapsed_ms'])
+    preparation = safe_driver_failure(evidence.get('driver_preparation', {}).get('last'))
+    if preparation:
+        yield event('host_driver_' + preparation['phase'] + '_' + preparation['reason'], 'failed', 'connect')
+        for key in ('exit_code', 'errno', 'winerror'):
+            if key in preparation:
+                yield event('host_driver_' + key + '_' + str(preparation[key]), 'failed', 'connect')
     chain = evidence.get('exception_chain') or []
     if chain:
         yield event('host_exception_' + chain[-1]['type'].lower().lstrip('_'), 'failed')

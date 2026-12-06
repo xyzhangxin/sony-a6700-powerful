@@ -19,7 +19,7 @@ import uuid
 
 from .device_protocol import DeviceError
 from .usb import msc_connection_hint
-from .host_diagnostics import observe_msc_driver, observe_usb_ids
+from .host_diagnostics import observe_msc_driver, observe_usb_ids, observe_driver_failure, safe_driver_failure
 
 SONY_VENDOR = 0x054C
 MSC_PIDS = (0x047D, 0x0E76)
@@ -174,6 +174,23 @@ def driver_arguments(pid, destination):
             '--type', '0', '--name', NAMES[pid], '--dest', str(destination), '--log', '0']
 
 
+def _driver_error(message, reason, **codes):
+    error = DeviceError(message)
+    error.driver_failure = dict(reason=reason, **codes)
+    return error
+
+
+def _failure_details(exc, phase):
+    reason = 'permission-denied' if isinstance(exc, PermissionError) else 'os-error' if isinstance(exc, OSError) else 'worker-error'
+    row = dict(phase=phase, reason=reason)
+    row.update(getattr(exc, 'driver_failure', {}))
+    for name in ('errno', 'winerror'):
+        value = getattr(exc, name, None)
+        if type(value) is int:
+            row[name] = value
+    return safe_driver_failure(row)
+
+
 def bind(pid, destination, progress=lambda _: None):
     """Run the verified installer once, then independently inspect the binding."""
     if pid not in SUPPORTED_PIDS:
@@ -187,15 +204,15 @@ def bind(pid, destination, progress=lambda _: None):
         if driver_state(pid)['winusb']:
             progress(f'0x{pid:04X} 的安装超过预期，但已确认 WinUSB 就绪。')
             return
-        raise DeviceError(f'0x{pid:04X} 的驱动准备超过 300 秒；请检查安装进程和 Windows 驱动状态，不要连续重启。')
+        raise _driver_error(f'0x{pid:04X} 的驱动准备超过 300 秒；请检查安装进程和 Windows 驱动状态，不要连续重启。', 'installer-timeout')
     if result.returncode:
-        raise DeviceError(f'WinUSB 准备程序返回 {result.returncode}；请确认只连接目标相机后重试。')
+        raise _driver_error(f'WinUSB 准备程序返回 {result.returncode}；请确认只连接目标相机后重试。', 'installer-exit', exit_code=result.returncode)
     for _ in range(40):
         if driver_state(pid)['winusb']:
             progress(f'0x{pid:04X} 的 WinUSB 已就绪。')
             return
         time.sleep(.25)
-    raise DeviceError(f'0x{pid:04X} 的 WinUSB 绑定未获确认，请拔插相机数据线后重试。')
+    raise _driver_error(f'0x{pid:04X} 的 WinUSB 绑定未获确认，请拔插相机数据线后重试。', 'binding-unconfirmed')
 
 
 
@@ -251,17 +268,21 @@ def run_worker(request_path):
     status = Path(request['status_path'])
     stop = Path(request['stop_path'])
     destination = Path(request['destination'])
+    phase = 'elevation'
     try:
         if not is_admin():
-            raise DeviceError('驱动助手需要管理员授权；主应用仍保持普通权限。')
+            raise _driver_error('驱动助手需要管理员授权；主应用仍保持普通权限。', 'not-elevated')
+        phase = 'msc-discovery'
         current = _current_msc()
         if current is None:
-            raise DeviceError('未找到 MSC 相机，请确认 USB 模式并重新连接。')
+            raise _driver_error('未找到 MSC 相机，请确认 USB 模式并重新连接。', 'missing-device')
         initial = current['pid']
         if not current['winusb']:
+            phase = 'msc-bind'
             bind(initial, destination)
         # Pre-stage the service binding while MSC is still present. Otherwise a
         # short-lived 0336 enumeration can return to MSC before WDI finishes.
+        phase = 'service-bind'
         service = driver_state(SERVICE_PID)
         if not service['winusb']:
             try:
@@ -271,6 +292,7 @@ def run_worker(request_path):
                 # Pre-register that exact package so the short 0336 window does
                 # not race an interactive install. Keep on-demand as fallback.
                 try:
+                    phase = 'service-stage'
                     stage_service(destination)
                 except DeviceError:
                     pass
@@ -278,6 +300,7 @@ def run_worker(request_path):
         if driver_state(SERVICE_PID)['winusb'] or service_staged():
             _write_status(status, stage='service_ready', pid=SERVICE_PID)
             return 0
+        phase = 'service-wait'
         deadline = time.monotonic() + float(request.get('wait_seconds', 90))
         while time.monotonic() < deadline:
             if stop.exists():
@@ -288,6 +311,7 @@ def run_worker(request_path):
                 _write_status(status, stage='service_ready', pid=SERVICE_PID)
                 return 0
             if state['present']:
+                phase = 'service-bind'
                 bind(SERVICE_PID, destination)
                 _write_status(status, stage='service_ready', pid=SERVICE_PID)
                 return 0
@@ -295,7 +319,7 @@ def run_worker(request_path):
         _write_status(status, stage='waiting_service')
         return 0
     except Exception as exc:
-        _write_status(status, stage='error', error=str(exc))
+        _write_status(status, stage='error', error=str(exc), failure=_failure_details(exc, phase))
         return 1
 
 
@@ -342,6 +366,19 @@ class DriverSession:
         except (OSError, ValueError):
             return {}
 
+    def _exit_code(self):
+        """Observe the elevated helper without terminating or restarting it."""
+        if not self.handle:
+            raise DeviceError('驱动助手未返回有效进程句柄；请重新连接并完成系统授权。')
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        get_exit = kernel.GetExitCodeProcess
+        get_exit.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        get_exit.restype = wintypes.BOOL
+        code = wintypes.DWORD()
+        if not get_exit(wintypes.HANDLE(self.handle), ctypes.byref(code)):
+            raise DeviceError('无法确认驱动助手状态；未继续认证，请重新连接。') from ctypes.WinError(ctypes.get_last_error())
+        return None if code.value == 259 else code.value  # STILL_ACTIVE
+
     def start(self):
         self.progress('首次连接需要准备 WinUSB；请在系统窗口授权专用驱动助手。')
         request = self.directory/'request.json'
@@ -353,6 +390,7 @@ class DriverSession:
         while time.monotonic() < deadline:
             status = self._status()
             if status.get('stage') == 'error':
+                observe_driver_failure(status.get('failure') or dict(phase='helper-wait', reason='worker-error'))
                 raise DeviceError(status.get('error', '驱动准备失败。'))
             current = _current_msc()
             if current and current['winusb']:
@@ -360,7 +398,23 @@ class DriverSession:
                     return self
                 if driver_state(SERVICE_PID)['winusb'] or service_staged():
                     return self
+            if status.get('stage') in ('initial_ready', 'service_ready'):
+                # A completed helper may have rebound MSC immediately before
+                # exit; permit the existing bounded PnP wait for that device.
+                time.sleep(.25)
+                continue
+            exit_code = self._exit_code()
+            if exit_code is not None:
+                # The final status may have been published after this iteration's
+                # read. Consume it once before classifying an unexpected exit.
+                if self._status() != status:
+                    continue
+                observe_driver_failure(dict(phase='helper-wait', reason='helper-exited', exit_code=exit_code))
+                raise DeviceError(
+                    f'驱动助手已退出（代码 {exit_code}），但尚未确认相机驱动就绪。'
+                    '请检查安全软件拦截记录，重新连接后重试；没有继续认证。')
             time.sleep(.25)
+        observe_driver_failure(dict(phase='helper-wait', reason='helper-timeout'))
         raise DeviceError('驱动准备超时；没有自动重试或继续认证。')
 
     def close(self):

@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "flags": 9,
+  "file_root": "fl23",
+  "trigger_resume": 26265012,
+  "files": {
+    "native-joint/boot-abi.h": "502d1a1bbec990365c8f029fb9cdcb5559c053cc8c45dd0232c393af2b473225",
+    "native-joint/joint.ld": "6555ad49f2ef4fd741062d3d94c684e14d2f02eae7be5bbc5456ff9bcf432a1a",
+    "native-joint/wrapper.c": "c13705772d390fcdf7fd5ff3b8a7a123a5d17aab94c64651a8d800a6877d5280",
+    "native-joint/ap-worker/ap-worker-profile.h": "2be38c62660a5085f37aed7a5ed72ca29b6be592fe6cb12fd128f99e4b403c35",
+    "native-joint/ap-worker/boot-abi.h": "502d1a1bbec990365c8f029fb9cdcb5559c053cc8c45dd0232c393af2b473225",
+    "native-joint/ap-worker/fl23_ap_native_worker.c": "752d87f54551307eacaf5fb25d74a6568d19dc64585e2a2a7a39823936cc07bb",
+    "native-joint/ap-worker/fl23_fixed_calibration_identity.c": "9f0873ef63e6b74c4487f235251c4f36bdbcf0b4096f530edd712dc88fc73c38",
+    "native-joint/ap-worker/fl23_fixed_calibration_profile.h": "a8db61a0a3098c7741895ad16f594e4b933185b1ee305bdf990838429b348707",
+    "native-joint/ap-worker/fl23_receipt_wire.h": "c4050fdb09b8feab4c1a74016223cfc8712c60dcc455e4b251afc25bceb5cb49",
+    "native-joint/ap-worker/fl23_wbi_epoch_journal.c": "6aadd8052fb94a9c7696401004e4ebd445fab63b060d676fc1538668644d83a5",
+    "native-joint/apply-saved/apply-saved.c": "b974166f69766f857c0a5046798ac954abaa2e4a2f2d3a5768e9520f7d4f1d37",
+    "native-joint/apply-saved/apply-saved.ld": "54382767f81fa98e3e8b6d18e895404a0e021f6f4dd5ceb94db43a3bce998f4f",
+    "runtime/stage/boot-abi.h": "502d1a1bbec990365c8f029fb9cdcb5559c053cc8c45dd0232c393af2b473225",
+    "runtime/stage/fl23-fast-core-profile.h": "1be148fa9c023665e2131dd5ed71654125a1c7e3b80f68374f71021a91eb4625",
+    "runtime/stage/loader.c": "54b64a0acfd953a96defe86d9ed377876fa6078f7a053fa9718281b9f76a4856",
+    "runtime/stage/sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
+    "runtime/stage/stage.c": "455845049d163d8daf09dc9060ff962a6e93bbd1016d529d90c38f71aebf30d9",
+    "runtime/stage/stage.ld": "6555ad49f2ef4fd741062d3d94c684e14d2f02eae7be5bbc5456ff9bcf432a1a",
+    "runtime/resident/boot-abi.h": "502d1a1bbec990365c8f029fb9cdcb5559c053cc8c45dd0232c393af2b473225",
+    "runtime/resident/boot-dispatch-profile.h": "0c4a97642bfc5ab8b7dbb21558765b2f0db59ea2feadf87eff56b94a2a47c7da",
+    "runtime/resident/boot-guard.c": "0363596604b635f88b2f97f06791ee2458631ae67d624d186d50a46c4e2e512b",
+    "runtime/resident/bootstrap-profile.h": "14894ec8f23ef064fb0c29f54fec0d100553eb52967cb33899d867ce177616ba",
+    "runtime/resident/carrier.c": "019f7f1ceb6c8399ba811a53b4fde13a888615198df6108dd6e99dea83773a28",
+    "runtime/resident/dispatch.c": "78771390fc2b080162c796d76ef28ec58b9680cb54ead2739890ac1b4198db7b",
+    "runtime/resident/resident.c": "d1440d478473c33c22d99441a5ca1b018246c0903a3fb5fd8028ca90cde2dacc",
+    "runtime/resident/resident.ld": "a6e4fea7d912ca6f6daae55149b252260711b46bc9185bf12a697b9268f92501",
+    "runtime/resident/sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
+    "runtime/resident/trigger-profile.h": "9390759829b97aca3065e0f3889668d1ce5b441599e4759bfde3270964272aa9",
+    "runtime/resident/trigger.S": "c123d98873c7210d271bc7ed6f63e46aac9db5cde89de5af83b3d0360608845b",
+    "runtime/core/LICENSE.txt": "c592870a8504689cbe03449c2ae582ba6517716c9e0cd2f880cea50c187d16e9",
+    "runtime/core/a1-core-guard.c": "b030a07b2b344a26e05fc7079bd9fbc4bb814e1187fc2f3994557b0974bf4a68",
+    "runtime/core/a1-core-profile.h": "a5c557e58a395837151d6d7bddb3f19e6d8088b8770b27dbe09018fc904386f1",
+    "runtime/core/core.c": "cc3ca813a421e246164366ea3414053fff25eaf4452f8adfbcec67f8e0452885",
+    "runtime/core/fl23_main_readers.c": "acc9aaa3037815085c76bc3951dd561d515366889fe860c855d77b710ef1d784",
+    "runtime/core/fl23_main_state.c": "e44edabd9dc4fc158eae4b80113b30739d0e5904af62a23ca50e244f81ae15f3",
+    "runtime/core/fl23_ptrace_words.c": "979ad5b457cfa24cfdd4bf168e62ef62fa8524cfccaa501da7dab55743138cee",
+    "runtime/core/fl23_stack_bounds.h": "5c2490a26a09be0e195605e6364b3b8ddd8d15dd128f05b78fdc1bf3335328f5",
+    "runtime/core/icon-profile.h": "265936834f36c803c81eb774523a69f1dc9ab836aed18adecab6000790e1b3e0",
+    "runtime/core/main-preparation-profile.h": "ed674522aa01fd9f68cb86403e85cdb34b5d571ad47f2c2190a8f8f4cef99599",
+    "runtime/core/main-publication-profile.h": "0eb90e096bff11d412e32f8a7c615a27bbdb03a3e8b5e504e257bb44a16f1a28",
+    "runtime/core/main-readers-profile.h": "0e239b224d2e0757ec4752bb8fb62929f3ac8b34d144652a40729241055f8c3b",
+    "runtime/core/main-state-profile.h": "4f22d4b4380661935e4f1bbb856f54f6c8164c22b9b0df5ca9aabee4351e9965",
+    "runtime/core/sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
+    "runtime/main/main-parameter-flag-cache.c": "4b2dbc3fbe87e1069b8deb9468a48032d2dfac204bc2b0b1c4cc13cc278b29b4",
+    "runtime/main/main-parameter-inputs.c": "8c1fc92d6cd39b6cca7f1c18da0dcffe061688a86307498f897bcee0573487dd",
+    "runtime/main/main-rule-bridges.c": "575df983bf28312b610f4efac0a0204cab39d211e9fdc59b11fe94cfa1bb443c",
+    "runtime/main/main-runtime.ld": "34cdc16c63bc296a64912999a5021f9906d9e0111416124846d8041ea675cf52",
+    "runtime/main/main-slot-dispatch.c": "10412f232cbfefc391dd9507e0265d3b8cb8d330f48fd6ff1854dd651ce5a140",
+    "runtime/main/main-slot-file-state.c": "1cea800b3b45ca7fb4f4871f0eb6a6fb55df43a38df0dfc9094ae9eca234d49c",
+    "runtime/main/main-slot-menu-helpers.c": "d32838cb4a3e82d7635c40c52150fd9f1f653e2d732bc16514fdabbc09877e25",
+    "runtime/main/main-slot-option-consumer.c": "842344fbc39552d1432e677e4bc9b60ebffe0999b0ee285d613cb882a66ffe32",
+    "runtime/main/main-slot-presenters.c": "f7229c9a1f7b2d99dadf7e9fcec6dbe9212d6092c34b53604f4788777333b60f",
+    "runtime/main/main-slot-ram-save.c": "f5cda8a28cc0ef16b2a26535ac19f44b91f41ad15f6ab8aed360522b5a6ab978",
+    "runtime/main/main-slot-setters.c": "febd98d609c286ede720a7508c283c508c1fd6b600a3f68dc9a17ce1fe7e1e53",
+    "runtime/main/main-slot-storage.c": "1a4613dcaa9cd7ffc5d50808210f1db13c59919a317325594fd00719c8951fc4",
+    "cine-ei/boot-abi.h": "502d1a1bbec990365c8f029fb9cdcb5559c053cc8c45dd0232c393af2b473225",
+    "cine-ei/cine-ei-boot-profile.h": "cfe46fd075ad1f26ed19fbd323543c99e7d1b94aa677144315e01920d96a7bc0",
+    "cine-ei/cine-ei-boot-spec.h": "2cd140ab62cdae57646004120651666866a2b2f71939a166637936ffa43237d0",
+    "cine-ei/cine_ei_boot_core.c": "825824b2280bb95e5fb467c4e10e5ad367166acb3a529a2028d86338ad04f1a9",
+    "cine-ei/combined-wrapper.c": "4d12a4d64b167761dde54c47b33e5faed10a73c1a7e6272454122b091d189e3a",
+    "cine-ei/fl23_ptrace_words.c": "782404d58be73ad964af541d5ff2b2e684b448141837b28d27d5d07555007c5d",
+    "cine-ei/fl23_stack_bounds.h": "5c2490a26a09be0e195605e6364b3b8ddd8d15dd128f05b78fdc1bf3335328f5",
+    "cine-ei/joint-wrapper.c": "b70af37f4691459bedc575e625d58edd3c5db436a89be87e1811b7157db3d7d4",
+    "cine-ei/loader.c": "54b64a0acfd953a96defe86d9ed377876fa6078f7a053fa9718281b9f76a4856",
+    "cine-ei/sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
+    "cine-ei/stage.c": "37ec6a2a46f88cf832c7c921a77c9629a74aedec804eb56beac883c6276b1611"
+  },
+  "roles": {
+    "core": {
+      "source": "core.c",
+      "entry": "fl23_fast_publish_core",
+      "stem": "core",
+      "outputs": {
+        "core.elf": "0149293bc3a9fada400f592f0a379a8dc3e6629eb9ab706111c7d1431c5f3916",
+        "core.a1": "138aa5fba8a59a710df4e96c2702cd7adb90d6bf4e36a40a67e800ac655c499f"
+      }
+    },
+    "cine-ei-core": {
+      "outputs": {
+        "cine_ei_boot_core.elf": "7485746b40dfb8af62a985cb54f0bbd555d1f54fa18337e1c1c84f54a370bcd0",
+        "cine_ei_boot_core.a1": "27c695e5724c426c440fcd23c286055efb49b052bfbe0b2f3959d40b8725f9cc"
+      }
+    },
+    "native-joint": {
+      "outputs": {
+        "stage.elf": "e814fbce0134a728c5f2f61b3c01d664b3a6a5dbc2974fbf39e2a7900e703c16",
+        "stage.bin": "4894f3caf3e55250d02338860ebe678fe65458c288d724e9a0aa13a12903e73b"
+      }
+    }
+  },
+  "mode": "native-joint",
+  "receipt_hex": "464c323341315232020000000002000041315245414459310002000000000000000220000000000038d30e0000000000010000000200000001000000000000008425d36290bcb25af2ac31081754bd8a9a800df5d9cb745bbf81f6420db4a6f6e65fd595052be5d0e98ce8000dfcb94f90a2f8309de70ef140375052009b0ef3a817dcc199b3bf4e5991f84ee7a952ded1fa4e3989b5e7955aab99b255c9d99d4894f3caf3e55250d02338860ebe678fe65458c288d724e9a0aa13a12903e73b4894f3caf3e55250d02338860ebe678fe65458c288d724e9a0aa13a12903e73b4894f3caf3e55250d02338860ebe678f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ad788ca0",
+  "carrier_sha256": "11561d5c784aa328e79b7fbebbb55bf7551b4726382d1f9f392078d99b458c0c"
+}

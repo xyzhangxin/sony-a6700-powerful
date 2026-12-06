@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+from uuid import uuid4
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, QSettings
 from PySide6.QtGui import (QColor, QFont, QPainter, QPainterPath, QPen, QPixmap)
@@ -220,6 +221,7 @@ class FeedbackDialog(QDialog):
         self.diagnostic_result = None
         self.upload_result = None
         self.upload_pending = False
+        self.upload_request = None
         self.progress_lines = []
         self._badges = []
 
@@ -403,7 +405,7 @@ class FeedbackDialog(QDialog):
 
     @property
     def busy(self):
-        return bool(self.window.state.get('busy') or self.window.inflight)
+        return self.window.camera_operation_active() or self.upload_pending
 
     @property
     def service_ready(self):
@@ -448,9 +450,26 @@ class FeedbackDialog(QDialog):
             self.diagnostic_result = event.get('result', {})
             self.refresh()
         elif kind == 'feedback-result':
+            if not self.upload_request or event.get('request_id') != self.upload_request:
+                return
             self.upload_result = event.get('result', {})
             self.upload_pending = False
+            self.upload_request = None
             self.refresh()
+        elif kind == 'error' and self.upload_request and event.get('request_id') == self.upload_request:
+            self.upload_result = dict(status='error', error=event.get('message') or '上传未完成。')
+            self.upload_pending = False
+            self.upload_request = None
+            self.refresh()
+
+    def service_exited(self):
+        if self.upload_pending:
+            self.upload_result = dict(status='error', error='本机服务已退出，上传结果未确认。内容仍保留，可重新连接后重试。')
+        self.upload_pending = False
+        self.upload_request = None
+        if self.guided_active:
+            self.guided_state = dict(status='error', error='本机服务已退出，请重新连接后取回机内日志。')
+        self.refresh()
 
     def choose_images(self):
         filters = ('图片 (*.jpg *.jpeg *.png *.heic *.heif *.tif *.tiff *.gif '
@@ -490,6 +509,8 @@ class FeedbackDialog(QDialog):
             self.refresh()
 
     def submit_feedback(self):
+        if self.busy:
+            return
         description = self.description.toPlainText().strip()
         if not description:
             QMessageBox.information(self, '暂时无法继续', '请先填写问题描述。')
@@ -504,8 +525,10 @@ class FeedbackDialog(QDialog):
             return
         self.upload_result = None
         self.upload_pending = True
-        self.window.command('upload_feedback', description=description,
-                            images=[str(path) for path in self.images])
+        self.upload_request = uuid4().hex
+        if not self.window.command('upload_feedback', description=description,
+                                   images=[str(path) for path in self.images], request_id=self.upload_request):
+            self.service_exited()
         self.refresh()
 
     def refresh(self):
@@ -695,6 +718,8 @@ class FailureFeedbackDialog(QDialog):
         self.payload = None
         self.details = None
         self.uploading = False
+        self.preview_request = uuid4().hex
+        self.upload_request = None
         self.preferences = QSettings('Powerful6700', 'Feedback')
         self.setWindowTitle('上传本次异常日志')
         self.setWindowModality(Qt.WindowModality.WindowModal)
@@ -704,7 +729,7 @@ class FailureFeedbackDialog(QDialog):
         outer.setContentsMargins(24, 24, 24, 24)
         outer.setSpacing(12)
         outer.addWidget(label('上传本次异常日志', 'heading'))
-        outer.addWidget(label('报告包含应用与系统版本、USB 模式与产品型号、驱动类别、错误编号和校验结果。诊断附件还包含本次功能包的脱敏子事务结果、写入计划和最近的请求及回包状态。保留 30 天。', 'muted'))
+        outer.addWidget(label('报告包含应用与系统版本、USB 模式与产品型号、驱动类别、错误编号和校验结果。附件包含本次操作及关联子事务的脱敏预检、写入计划、关闭设置检查和请求回包状态。保留 30 天。', 'muted'))
         outer.addWidget(label('联系邮箱（选填）'))
         self.email = QLineEdit(self.preferences.value('lastEmail', '', str))
         self.email.setAccessibleName('联系邮箱')
@@ -736,11 +761,17 @@ class FailureFeedbackDialog(QDialog):
         kind = event.get('type')
         result = event.get('result', {})
         if kind == 'failure-feedback-preview':
+            if not self.preview_request or event.get('request_id') != self.preview_request:
+                return False
+            self.preview_request = None
             self.operation_id = result.get('operation_id', '')
             self.payload = result.get('payload')
             self.details = result.get('details')
             self.status.clear()
         elif kind == 'failure-feedback-result':
+            if not self.upload_request or event.get('request_id') != self.upload_request:
+                return False
+            self.upload_request = None
             self.uploading = False
             if result.get('status') == 'received':
                 self.accept()
@@ -751,6 +782,10 @@ class FailureFeedbackDialog(QDialog):
             else:
                 self.status.setText(result.get('error') or '上传未完成，可重试或导出报告。')
         elif kind == 'error':
+            if event.get('request_id') not in (self.preview_request, self.upload_request) or not event.get('request_id'):
+                return False
+            self.preview_request = None
+            self.upload_request = None
             self.uploading = False
             self.status.setText(event.get('message', '日志操作未完成。'))
         else:
@@ -771,10 +806,11 @@ class FailureFeedbackDialog(QDialog):
             self.status.setText('问题说明最多填写 1700 字。')
             return
         self.uploading = True
+        self.upload_request = uuid4().hex
         self.status.setText('正在上传…')
         self.refresh()
         if self.window.command('upload_failure_feedback', operation_id=self.operation_id,
-                               description=description, email=email, confirmed=True):
+                               description=description, email=email, confirmed=True, request_id=self.upload_request):
             self.preferences.setValue('lastEmail', email)
         else:
             self.service_exited()
@@ -799,6 +835,8 @@ class FailureFeedbackDialog(QDialog):
 
     def service_exited(self):
         self.uploading = False
+        self.preview_request = None
+        self.upload_request = None
         self.operation_id = ''
         self.status.setText('本地服务已退出，上传结果未确认。可先导出报告。')
         self.refresh()

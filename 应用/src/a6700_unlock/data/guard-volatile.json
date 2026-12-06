@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "kind": "guard-volatile-overlay",
-  "profile_sha256": "bedaa61604c57765b2eb0db1570a4de728310b6d2c1bf9abd63aa4ecfd14e513",
-  "profile_id": "a6700-2.00-english-ftp-r3",
+  "profile_sha256": "c886c999c52b610f49c7d7d4a41bf9b4abdd272fa4a7c6be5c9fdeb38aaf5e13",
+  "profile_id": "a6700-2.00-english-ftp-r3-exposure-r2",
   "catalog_id": "a6700-2.00-english-ftp-r3",
   "description": "5个真实ext2 inode表扇区仅归一时间字段；/lib目录尾扇区仅归一最后有效目录项之后未使用的152字节，inode号、记录长度、类型、名称及其余字节保持哈希校验。",
   "inode_size": 256,

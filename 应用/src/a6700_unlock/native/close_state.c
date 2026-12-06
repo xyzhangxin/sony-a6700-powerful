@@ -46,7 +46,7 @@ __attribute__((constructor)) static void run(void){
  if(!valid||extra||closed||!same(request,(const u8*)"A67P",4)||get32(request+4)!=1||
     get32(request+24)!=CLOSE_KIND||get32(request+36)!=DATA_SIZE){finish(2);return;}
 #ifdef CLOSE_RESET
- if(get32(request+28)<1||get32(request+28)>4||get32(request+32)>3){finish(2);return;}
+ if(get32(request+28)<1||get32(request+28)>5||get32(request+32)>3){finish(2);return;}
 #else
  if(get32(request+28)||get32(request+32)){finish(2);return;}
 #endif

@@ -16,6 +16,68 @@ from a6700_unlock.feedback import auto_failure_enabled, build_feedback, set_auto
 
 
 class AppSupportTests(unittest.TestCase):
+    def test_cp_failure_is_classified_and_exported_without_raw_cp(self):
+        from a6700_unlock.diagnostic_records import cp_unit_failure_summary
+        from a6700_unlock.failure_feedback import subtransaction_files
+        for reason,code in [('unsupported-content','guard_mismatch'),('unstable-read','readback_failed')]:
+            cp=dict(unit_index=0,unit_bytes=8192,read_consistent=reason=='unsupported-content',reason=reason,
+                    actual_sha256='a'*64,second_sha256=('a' if reason=='unsupported-content' else 'b')*64,expected_original_sha256='c'*64,
+                    expected_enabled_sha256='d'*64,key='private',raw='private')
+            child=dict(action='inspect',status='error',transaction_phase='preflight',cp_unit_failure=cp)
+            outcome=dict(fl23_inspection=child)
+            trace=FailureTrace();operation=str(uuid.uuid4());trace.begin(operation)
+            state=dict(action='inspect',operation_id=operation,result=dict(status='blocked'))
+            report=trace.report(state,outcome)
+            self.assertEqual(report['error_code'],code)
+            self.assertIn('cp_unit_0_'+reason,{e['step_id'] for e in report['events']})
+            files=subtransaction_files(outcome)
+            result=files['subtransactions/01-fl23_inspection/result.json']
+            self.assertEqual(result['cp_unit_failure']['actual_sha256'],'a'*64)
+            self.assertEqual(result['cp_unit_failure']['expected_source'],'record')
+            self.assertEqual(result['error_code'],code)
+            self.assertNotIn('private',json.dumps(files))
+            self.assertIsNone(cp_unit_failure_summary(dict(cp,actual_sha256='private')))
+            self.assertIsNone(cp_unit_failure_summary(dict(cp,unit_index=True)))
+
+    def test_cp_failure_rejects_contradictions_and_unregistered_unit_shapes(self):
+        from importlib.resources import files
+        from a6700_unlock.diagnostic_records import cp_unit_failure_summary
+        units=json.loads(files('a6700_unlock').joinpath('data/fl23/recipe.json').read_text())['cp_units']
+        cp=dict(unit_index=0,unit_bytes=units[0]['bytes'],read_consistent=True,
+                reason='unsupported-content',actual_sha256='a'*64,second_sha256='a'*64,
+                expected_original_sha256='c'*64,expected_enabled_sha256='d'*64)
+        for index,unit in enumerate(units):
+            with self.subTest(registered_unit=index):
+                result=cp_unit_failure_summary(dict(cp,unit_index=index,unit_bytes=unit['bytes']))
+                self.assertEqual(result['unit_index'],index)
+                self.assertEqual(result['expected_source'],'record')
+        invalid=(
+            dict(read_consistent=False),
+            dict(second_sha256='b'*64),
+            dict(reason='unstable-read'),
+            dict(reason='unstable-read',read_consistent=False),
+            dict(reason='unstable-read',second_sha256='b'*64),
+            dict(actual_sha256='c'*64,second_sha256='c'*64),
+            dict(actual_sha256='d'*64,second_sha256='d'*64),
+            dict(unit_index=len(units)),
+            dict(unit_index=-1),
+            dict(unit_bytes=cp['unit_bytes']+1),
+            dict(unit_bytes=True),
+            dict(read_consistent=1),
+            dict(expected_original_sha256='not-a-digest'),
+        )
+        for change in invalid:
+            with self.subTest(change=change):
+                self.assertIsNone(cp_unit_failure_summary(dict(cp,**change)))
+        # Record metadata never chooses a new recipe or changes the allowed unit shape.
+        self.assertIsNone(cp_unit_failure_summary(dict(cp,unit_index=len(units),
+            recipe_path='/private/alternate.json',cp_units=[dict(bytes=cp['unit_bytes'])])))
+        # Expected digests may be from a historical record; they are explicitly not current policy.
+        result=cp_unit_failure_summary(dict(cp,expected_original_sha256='e'*64,
+            expected_enabled_sha256='f'*64,expected_source='trusted-package',key='private',raw='private'))
+        self.assertEqual(result['expected_source'],'record')
+        self.assertNotIn('private',json.dumps(result))
+
     def test_partial_package_layers_survive_redaction_without_raw_values(self):
         from a6700_unlock.failure_feedback import subtransaction_files
         observation=dict(startup='partial',cp='enabled',native_fl23='disabled',carrier_present=True,
@@ -108,6 +170,7 @@ class AppSupportTests(unittest.TestCase):
         outcome=dict(fl23_inspection=dict(status='error',transaction_failure=failure))
         report=trace.report(state,outcome)
         files=failure_details(report,outcome,state)
+        self.assertEqual(report['error_code'],'guard_mismatch')
         saved=files['result.json']['fl23_transaction_failure']
         self.assertEqual(saved['guard_index'],645)
         self.assertEqual(saved['actual_raw_sha256'],'b'*64)
@@ -235,6 +298,16 @@ class AppSupportTests(unittest.TestCase):
             self.assertNotIn(private, json.dumps(report))
         self.assertIsNone(operation_failure(dict(snapshot, simulation=True)))
         self.assertIsNone(operation_failure(dict(snapshot, result=dict(status='cancelled'))))
+        update = operation_failure(dict(snapshot, action='update_exposure'))
+        self.assertEqual(build_feedback(update)['diagnostic']['action'], 'update')
+
+    def test_exposure_close_feedback_keeps_only_fixed_key_guard_reason(self):
+        from a6700_unlock.failure_feedback import safe_close_preparation
+        for code, status in (('exposure_keys_bound', 'blocked'), ('exposure_keys_unknown', 'unknown')):
+            with self.subTest(code=code):
+                value = safe_close_preparation(dict(status='required', checks=[dict(
+                    id='exposure', status=status, reason_code=code, reason='private key history')]))
+                self.assertEqual(value['checks'], [dict(id='exposure', status=status, reason_code=code)])
 
     def test_failure_trace_never_keeps_raw_progress(self):
         identity = str(uuid.uuid4())

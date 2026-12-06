@@ -5,19 +5,26 @@ service files, identities, absolute paths or exception messages. This is not
 a camera crash dump and cannot identify the failing instruction.
 """
 import argparse
+from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
 import stat
+import time
 
-FEATURES = frozenset(("fl23", "creative_look_names", "custom_shutter_sound", "ftp", "shutter",
-                      "exposure", "sound", "pixel_shift", "dynamic_active"))
+FEATURES = frozenset(("fl23", "creative_look_names", "custom_shutter_sound", "cine_ei", "ftp", "shutter",
+                      "exposure", "sound", "pixel_shift", "dynamic_active", "native_english"))
 STATES = frozenset(("enabled", "disabled", "partial", "error", "unknown", "original"))
 LIMIT = 2 * 1024 * 1024
 PACKAGE_REQUEST_LIMIT = 12
+CLOSE_OBSERVATION_REQUEST_LIMIT = 128
+_active_request = ContextVar('powerful6700_active_request', default=None)
 _RECOVERY_MODES = frozenset(("power-cycle-wait", "close-custom-sound", "update-carrier", "lossless-recover", "collect-diagnostics"))
 _DIAG_BOOLS = (
     "boot_socket", "same_boot_session", "receipt_present", "receipt_matched",
@@ -28,6 +35,41 @@ _DIAG_SIGNED_INTS = (
     "fl23_worker_error", "wrapper_primary_rc", "wrapper_custom_rc",
     "wrapper_early_abort_rc", "autoload_step", "autoload_status", "autoload_version", "autoload_state", "autoload_published_count",
 )
+
+
+class RequestTrace:
+    """Retain only recent request statuses for one transaction."""
+    def __init__(self, limit=PACKAGE_REQUEST_LIMIT):
+        self.phase = 'preflight'
+        self.steps = deque(maxlen=limit)
+        self.sequence = 0
+
+    def start(self, operation, **fields):
+        self.sequence += 1
+        step = dict(sequence=self.sequence, phase=self.phase, operation=operation,
+                    request='not_attempted', reply='not_observed', **fields)
+        self.steps.append(step)
+        return step
+
+    @contextmanager
+    def attempt(self, operation, **fields):
+        step = self.start(operation, **fields)
+        step['request'] = 'attempted'
+        started = time.monotonic()
+        token = _active_request.set(step)
+        try:
+            yield step
+            if step['reply'] == 'not_observed':
+                step['reply'] = 'received'
+        finally:
+            step['duration_ms'] = min(86400000, max(0, int((time.monotonic() - started) * 1000)))
+            _active_request.reset(token)
+
+
+def observe_request(**fields):
+    step = _active_request.get()
+    if step is not None:
+        step.update(fields)
 
 
 def read_record(path):
@@ -69,10 +111,10 @@ def package_observation_summary(value):
     if not isinstance(value, dict): return None
     states = ('enabled', 'disabled', 'partial')
     result = {key:value[key] for key in ('fl23_state','startup','cp','native_fl23','names_state',
-                                       'custom_sound_state','menu_state') if value.get(key) in states}
+                                       'custom_sound_state','cine_ei_state','menu_state') if value.get(key) in states}
     for key in ('carrier_present', 'whole_close_ready'):
         if type(value.get(key)) is bool: result[key] = value[key]
-    for key,limit in (('carrier_flags',7),('active_flags',7),('owned_mask',7),('carrier_revision',255)):
+    for key,limit in (('carrier_flags',15),('active_flags',15),('owned_mask',7),('carrier_revision',255)):
         if type(value.get(key)) is int and 0 <= value[key] <= limit:result[key] = value[key]
     units = value.get('cp_unit_states')
     if isinstance(units,list):
@@ -84,6 +126,47 @@ def package_observation_summary(value):
                                 if isinstance(p,dict) and isinstance(p.get('part'),str)
                                 and p['part'] in names and p.get('state') in states]
     return result or None
+
+
+@lru_cache(maxsize=1)
+def _cp_unit_lengths():
+    """Read only bundled unit shapes; records cannot select a different recipe."""
+    from importlib.resources import files
+    try:
+        recipe = json.loads(files('a6700_unlock').joinpath('data/fl23/recipe.json').read_text())
+        units = recipe['cp_units']
+        if not isinstance(units, list) or not units: return ()
+        lengths = tuple(row['bytes'] for row in units)
+        if any(type(size) is not int or not 0 < size <= 1024*1024 for size in lengths): return ()
+        return lengths
+    except (OSError, ValueError, TypeError, KeyError):
+        return ()
+
+
+def cp_unit_failure_summary(value):
+    """Consistent CP failure metadata, never unit keys or raw bytes.
+
+    Unit shapes must exist in this package. Expected hashes remain assertions
+    from the record (possibly an older version), not trusted current policy.
+    """
+    if not isinstance(value, dict): return None
+    if value.get('reason') not in ('unstable-read', 'unsupported-content'): return None
+    if type(value.get('unit_index')) is not int: return None
+    lengths = _cp_unit_lengths()
+    if not 0 <= value['unit_index'] < len(lengths): return None
+    if type(value.get('unit_bytes')) is not int or value['unit_bytes'] != lengths[value['unit_index']]: return None
+    if type(value.get('read_consistent')) is not bool: return None
+    result = {k:value[k] for k in ('reason','unit_index','unit_bytes','read_consistent')}
+    for key in ('actual_sha256','second_sha256','expected_original_sha256','expected_enabled_sha256'):
+        digest = value.get(key)
+        if not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest): return None
+        result[key] = digest
+    consistent = result['actual_sha256'] == result['second_sha256']
+    if result['read_consistent'] != consistent: return None
+    if (result['reason'] == 'unsupported-content') != consistent: return None
+    if consistent and result['actual_sha256'] in (result['expected_original_sha256'], result['expected_enabled_sha256']): return None
+    result['expected_source'] = 'record'
+    return result
 
 
 def custom_sound_runtime_summary(runtime):
@@ -165,6 +248,8 @@ def collect(state_dir):
             item["final_features"] = feature_rows(result.get("final_features"))
             observation = package_observation_summary(result.get('package_observation'))
             if observation is not None:item['package_observation'] = observation
+            cp_failure = cp_unit_failure_summary(result.get('cp_unit_failure'))
+            if cp_failure is not None:item['cp_unit_failure'] = cp_failure
             plan = result.get("plan")
             if isinstance(plan, dict):
                 item["observed_features"] = feature_rows(plan.get("features"))

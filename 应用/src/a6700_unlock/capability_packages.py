@@ -216,7 +216,7 @@ def validate_adapter_set(adapter_set):
 
 
 def builtin_adapter_set(profile, *, fl23_available=True, names_available=True,
-                        custom_sound_available=True,
+                        custom_sound_available=True, cine_ei_available=True,
                         include_creative_looks=True, include_custom_sound=True):
     """Compile the currently bundled resources into one exact adapter set."""
     _validate_edit_ownership(profile)
@@ -234,6 +234,8 @@ def builtin_adapter_set(profile, *, fl23_available=True, names_available=True,
         packages.append(_creative_package(creative["fl23"], fl23_available,
                                           manifest, manifest_digest))
         packages.append(_creative_package(creative["creative_look_names"], names_available,
+                                          manifest, manifest_digest))
+        packages.append(_creative_package(creative["cine_ei"], cine_ei_available,
                                           manifest, manifest_digest))
     body = dict(
         schema=ADAPTER_SET_SCHEMA,

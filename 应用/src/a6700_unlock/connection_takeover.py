@@ -96,6 +96,7 @@ def known_active_task(path, owner):
     if sys.platform == 'win32':
         return False
     registration = Path(path).parent / 'bench.json'
+    registered_owner = False
     try:
         info_stat = registration.lstat()
         if not stat.S_ISREG(info_stat.st_mode) or info_stat.st_uid != os.getuid() or info_stat.st_mode & 0o077:
@@ -103,25 +104,30 @@ def known_active_task(path, owner):
         info = json.loads(registration.read_text(encoding='utf-8'))
         if info.get('pid') != owner['pid']:
             return False
+        registered_owner = True
         url = urlsplit(info['url'])
         if (url.scheme != 'http' or url.hostname != '127.0.0.1' or not url.port
                 or url.username or url.password or url.path not in ('', '/') or url.query or url.fragment):
-            return False
+            return True
         req = urllib.request.Request(info['url'].rstrip('/') + '/api/state', data=b'{}',
             headers={'X-Validator-Token': info['token'], 'Content-Type': 'application/json'})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(req, timeout=2) as response:
             reply = json.loads(response.read(262144))
-        if not reply.get('ok'):
-            return False
-        state = reply['result']
-        return bool(state.get('busy') or state.get('job') or state.get('jobs_queued'))
+        if not isinstance(reply, dict) or reply.get('ok') is not True:
+            return True
+        state = reply.get('result')
+        if (not isinstance(state, dict) or type(state.get('busy')) is not bool
+                or type(state.get('jobs_queued')) is not int or state['jobs_queued'] < 0):
+            return True
+        return bool(state['busy'] or state.get('job') or state['jobs_queued'])
     except FileNotFoundError:
         return False
     except (OSError, ValueError, KeyError, TypeError):
-        # Absence of a cooperative status interface is not proof of activity.
-        # The explicit user confirmation remains required for unknown tools.
-        return False
+        # Unknown tools keep the explicit confirmation flow. A verified bench
+        # registration, however, must never become killable because its status
+        # request timed out while a device task may still be running.
+        return registered_owner
 
 
 class TakeoverManager:
@@ -145,7 +151,7 @@ class TakeoverManager:
             return dict(base, detail='无法唯一确认占用进程，请先退出其他相机软件，再重新连接。')
         if known_active_task(path, owner):
             return dict(base, owner=owner['name'], pid=owner['pid'],
-                        detail='已检测到占用工具仍有设备任务，请先在该工具中结束任务。')
+                        detail='占用工具有设备任务，或无法确认任务已结束；请先在该工具中正常结束连接。')
         inode = path.stat()
         token = secrets.token_hex(16)
         self.pending = dict(owner=owner, path=path, inode=(inode.st_dev, inode.st_ino),
@@ -159,7 +165,7 @@ class TakeoverManager:
         if (info.st_dev, info.st_ino) != plan['inode'] or unique_owner(path) != owner:
             raise ValueError('占用者已变化，本次未强制接管，请重新连接检查。')
         if known_active_task(path, owner):
-            raise ValueError('占用工具当前仍有设备任务，未强制结束，请先结束该任务。')
+            raise ValueError('占用工具有设备任务或结束状态未确认，未强制结束；请先在原工具中结束连接。')
 
     def execute(self, confirmation, confirmed, progress=lambda _: None):
         plan, self.pending = self.pending, None

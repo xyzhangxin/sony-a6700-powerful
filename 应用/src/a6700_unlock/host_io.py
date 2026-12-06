@@ -9,6 +9,7 @@ import contextlib
 import os
 from pathlib import Path
 import sys
+import uuid
 
 from .device_protocol import DeviceBusyError, DeviceError
 
@@ -19,6 +20,57 @@ def default_state_dir():
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "a6700-unlock"
     return Path.home() / ".local/state/a6700-unlock"
+
+
+def default_user_cache_root():
+    """Per-user cache root inheriting native OS profile permissions."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Caches/Powerful6700"
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Powerful6700"
+    return Path.home() / ".cache/powerful6700"
+
+
+def mkdir_private(path, *, parents=False, exist_ok=False):
+    """Create a user-private directory without stripping Windows inherited ACLs.
+
+    CPython 3.13+ on Windows handles mode=0o700 by disabling inheritance and
+    granting only SYSTEM, Administrators and OWNER RIGHTS. Any directory created
+    while elevated then becomes owned by Administrators and blocks later normal
+    (non-elevated) runs with WinError 5. Inheriting %LOCALAPPDATA%'s profile ACL
+    keeps per-user isolation while remaining writable across elevation levels.
+    """
+    target = Path(path)
+    if os.name == "nt":
+        target.mkdir(parents=parents, exist_ok=exist_ok)
+    else:
+        target.mkdir(mode=0o700, parents=parents, exist_ok=exist_ok)
+
+
+def is_directory_writable(path):
+    """Return False if path (or its nearest existing parent) rejects writes."""
+    cursor = Path(path)
+    while not cursor.exists():
+        parent = cursor.parent
+        if parent == cursor:
+            return False
+        cursor = parent
+    if cursor.is_symlink() or not cursor.is_dir():
+        return False
+    probe = cursor / (".a6700-write-probe-" + uuid.uuid4().hex)
+    try:
+        fd = open_exclusive(probe)
+        os.close(fd)
+    except PermissionError:
+        return False
+    except OSError:
+        return True
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+    return True
 
 
 def host_lock_path():

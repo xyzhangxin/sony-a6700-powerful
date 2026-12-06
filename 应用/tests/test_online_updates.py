@@ -1,11 +1,13 @@
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
+from http.client import IncompleteRead
 import json
 import tempfile
 import unittest
 import io
 import zipfile
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
@@ -126,6 +128,37 @@ class OnlineUpdateTests(unittest.TestCase):
         self.assertEqual(result['status'], 'not-modified')
         self.assertEqual(result['cache_status'], 'active')
         self.assertEqual(self.transport.calls[-1]['headers']['If-None-Match'], envelope_etag(raw))
+
+    def test_missing_artifact_forces_full_index_and_repairs_same_sequence(self):
+        raw = self.make_index()
+        self.respond_index(raw); self.respond_artifact()
+        self.client.check('stable', self.now)
+        (self.cache.artifacts/self.sha).unlink()
+        original_get = self.transport.get
+        def conditional(url, **kwargs):
+            if url == self.index_url and 'If-None-Match' in kwargs['headers']:
+                return HttpResponse(304, {}, b'')
+            return original_get(url, **kwargs)
+        with patch.object(self.transport, 'get', side_effect=conditional):
+            result = self.client.check('stable', self.now)
+        self.assertEqual(result['cache_status'], 'active')
+        self.assertEqual((self.cache.artifacts/self.sha).read_bytes(), self.data)
+        self.assertEqual((self.cache.indexes/'stable.json').read_bytes(), raw)
+
+    def test_incomplete_http_body_is_offline_and_preserves_active_cache(self):
+        raw = self.make_index()
+        self.respond_index(raw); self.respond_artifact()
+        self.client.check('stable', self.now)
+        transport = UrllibTransport()
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, count): raise IncompleteRead(b'partial', 30)
+        client = UpdateClient(self.cache, self.trusted, transport=transport)
+        with patch.object(transport.opener, 'open', return_value=Response()):
+            result = client.check('stable', self.now)
+        self.assertEqual(result['status'], 'offline')
+        self.assertEqual(result['cache_status'], 'active')
 
     def test_304_without_matching_cache_is_rejected(self):
         self.transport.responses[self.index_url] = HttpResponse(304, {}, b'')

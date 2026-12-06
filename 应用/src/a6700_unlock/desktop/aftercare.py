@@ -10,6 +10,7 @@ from ..operation_workflow import build_evidence, build_workflow
 
 FL23_STARTUP_NOTICE = '开机约 15 秒后查看创意外观。出现 FL2 和 FL3 即可试拍。'
 NAMES_STARTUP_NOTICE = '开机后查看创意外观。出现中文名称即可继续。'
+CINE_EI_STARTUP_NOTICE = '开机约 15–30 秒后查看「拍摄 → 影像质量/记录 → Log拍摄设置」。出现 Cine EI／Cine EI快速 即可试拍。'
 CUSTOM_SOUND_STARTUP_CHECK = '开机后保持 USB 断开，到「设置 → 声音选项 → 电子快门声」查看。出现「默认」和槽位 1–10 后即可试听或连接快门声市场。'
 FL23_CUSTOM_SOUND_STARTUP_NOTICE = '同时启用 FL2／FL3 时，可在开机约 15 秒时首次检查。' + CUSTOM_SOUND_STARTUP_CHECK
 CUSTOM_SOUND_STARTUP_NOTICE = CUSTOM_SOUND_STARTUP_CHECK
@@ -59,7 +60,8 @@ MENU_CHECKS = {
         path='MENU → 拍摄 → 照相模式 → 曝光控制类型',
         unlock='出现并可选择“灵活曝光模式”；在 曝光/颜色 → 曝光 → 自动/手动切设 中可分别切换 Av、Tv、ISO。',
         close='“曝光控制类型 / 灵活曝光模式”新增入口不再显示。',
-        note='请切到视频模式、停止录像，模式转盘使用 P/A/S/M；调用存储的 1/2/3 模式可能使选项变灰。'),
+        note='请切到视频模式、停止录像，模式转盘使用 P/A/S/M；调用存储的 1/2/3 模式可能使选项变灰。',
+        close_note='关闭前请把绑定光圈、快门速度或 ISO 自动／手动切换的视频自定义键改为其他功能。'),
     'sound': dict(
         path='MENU → 设置 → 声音选项 → 音频信号',
         unlock='出现“开：仅电子快门”和“开：除快门以外”。选“开：仅电子快门”后，用电子快门拍照可听到提示音。',
@@ -72,7 +74,14 @@ MENU_CHECKS = {
         close='自定义快门声菜单 UI 已恢复并清除 `/setting/csnd` 下全部音频和设置文件；基础“电子快门声音”按你的选择保留或关闭。',
         note='将静音模式设为关，选择电子快门和已有声音的槽位，拍一张核对实际声音。',
         unlock_notice=CUSTOM_SOUND_STARTUP_NOTICE,
-        close_note='若同时关闭所有常驻功能（FL2／FL3、中文名称、自定义快门声），请断电重启使 RAM 中旧状态完全退出。'),
+        close_note='若同时关闭所有常驻功能（FL2／FL3、中文名称、自定义快门声、Cine EI／Cine EI快速），请断电重启使 RAM 中旧状态完全退出。'),
+    'cine_ei': dict(
+        path='MENU → 拍摄 → 影像质量/记录 → Log拍摄设置 ／ 自定义键（视频）',
+        unlock='Log拍摄出现 Cine EI 与 Cine EI快速，支持 Base ISO 800/2500 双档切换；视频自定义键（如 C1）可绑定「Base ISO切换」。',
+        close='断电重启后不再显示 Cine EI／Cine EI快速 及 Base ISO切换，保留原厂「关」与「灵活ISO」。',
+        note='视频模式下使用；自定义键绑定路径：设置 → 操作自定义 → [视频]自定义键/转盘设置 → 曝光 → Base ISO切换。',
+        unlock_notice=CINE_EI_STARTUP_NOTICE,
+        close_note='关闭前请先在 Log拍摄设置 中将 Log拍摄 切回「关」或「灵活ISO」，并取消所有绑定「Base ISO切换」的视频自定义键。'),
 }
 
 RESTART_STEPS = [
@@ -86,8 +95,8 @@ RESTART_STEPS = [
 
 
 def build_aftercare(action, report, selected, simulation):
-    """Only verified unlock/close/recover_custom_sound results receive a camera check guide."""
-    if (action not in ('unlock', 'close', 'recover_custom_sound') or not report.get('verified')
+    """Only verified feature results receive a camera check guide."""
+    if (action not in ('unlock', 'update_exposure', 'close', 'recover_custom_sound') or not report.get('verified')
             or report.get('status') not in ('completed', 'no-op', 'settings-prepared')):
         return None
     if action == 'recover_custom_sound':
@@ -120,7 +129,8 @@ def build_aftercare(action, report, selected, simulation):
     reinstalled = set((report.get('reinstallation') or {}).get('install_features', []))
     if reinstalled:
         selected = sorted(set(selected or []) | reinstalled)
-    target = 'enabled' if action == 'unlock' else 'disabled'
+    menu_action = 'unlock' if action == 'update_exposure' else action
+    target = 'enabled' if menu_action == 'unlock' else 'disabled'
     before = {row['id']: row for row in report.get('plan', {}).get('features', [])}
     final = {row['id']: row for row in report.get('final_features', [])}
     checks = []
@@ -132,14 +142,19 @@ def build_aftercare(action, report, selected, simulation):
         menu = MENU_CHECKS.get(identifier)
         if menu is None:
             continue
-        updating=action=='unlock' and before.get(identifier,{}).get('update_available',False)
+        updating = action == 'update_exposure' or (action == 'unlock'
+                                                  and before.get(identifier, {}).get('update_available', False))
         unchanged = report['status'] == 'no-op' or (identifier not in reinstalled and before.get(identifier, {}).get('state') == target and not updating)
         verb = '重装' if identifier in reinstalled else '更新' if updating else '解锁' if action == 'unlock' else '关闭'
         row = final.get(identifier, before.get(identifier, {}))
+        path, expected = menu['path'], menu[menu_action]
+        if identifier == 'exposure' and menu_action == 'unlock' and row.get('installed_revision') == 2:
+            path = 'MENU → 设置 → 操作自定义 → 自定义键／转盘设置（视频）'
+            expected = '先在「曝光控制类型」选择灵活曝光模式，再为支持的视频键选择光圈、快门速度或 ISO 自动／手动切换并试按。'
         if not unchanged:
             changed_ids.add(identifier)
-        checks.append(dict(id=identifier, name=row.get('name', identifier), path=menu['path'],
-                           expected=menu[action], note=(menu.get('close_note', menu['note'])
+        checks.append(dict(id=identifier, name=row.get('name', identifier), path=path,
+                           expected=expected, note=(menu.get('close_note', menu['note'])
                                                        if action == 'close' else menu['note']),
                            outcome=('原已%s，未重复写入' % verb if unchanged
                                     else '已%s · 回读通过' % verb)))
@@ -148,20 +163,26 @@ def build_aftercare(action, report, selected, simulation):
         for row in (report.get('final_features') or (report.get('plan') or {}).get('features') or ())
         if isinstance(row, dict) and row.get('state') == 'enabled'
     }
-    resident_changed = changed_ids & {'fl23', 'creative_look_names', 'custom_shutter_sound'}
+    resident_changed = changed_ids & {'fl23', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'}
     has_fl23_after = 'fl23' in enabled_after
+    has_cine_ei_after = 'cine_ei' in enabled_after
     needs_custom_sound_wait = (
         action == 'unlock'
         and ('custom_shutter_sound' in changed_ids or (bool(resident_changed) and 'custom_shutter_sound' in enabled_after))
     )
     steps = [dict(step) for step in RESTART_STEPS]
     if needs_custom_sound_wait:
-        startup_notice = FL23_CUSTOM_SOUND_STARTUP_NOTICE if has_fl23_after else CUSTOM_SOUND_STARTUP_NOTICE
+        startup_notice = FL23_CUSTOM_SOUND_STARTUP_NOTICE if (has_fl23_after or has_cine_ei_after) else CUSTOM_SOUND_STARTUP_NOTICE
     elif action == 'unlock' and resident_changed:
-        startup_notice = FL23_STARTUP_NOTICE if has_fl23_after else NAMES_STARTUP_NOTICE
+        if has_fl23_after:
+            startup_notice = FL23_STARTUP_NOTICE
+        elif has_cine_ei_after:
+            startup_notice = CINE_EI_STARTUP_NOTICE
+        else:
+            startup_notice = NAMES_STARTUP_NOTICE
     else:
         startup_notice = None
-    wait_seconds = 15 if has_fl23_after else 0
+    wait_seconds = 15 if (has_fl23_after or has_cine_ei_after) else 0
     restart_required = report['status'] != 'no-op'
     return dict(simulation=simulation, restart_required=restart_required,
                 steps=steps, features=checks, startup_notice=startup_notice,

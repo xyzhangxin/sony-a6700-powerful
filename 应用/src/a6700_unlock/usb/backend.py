@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import INZONE_BUDS_PIDS, msc_connection_hint
 from ..host_diagnostics import observe_usb_ids
+from ..diagnostic_records import observe_request
 from ..device_protocol import DeviceError, request, response
 
 
@@ -467,13 +468,20 @@ class UsbBackend:
 
     def _run(self, name, config, nonce, count):
         try:
+            observe_request(transport_stage='mount_service')
             self.ensure_jiritsu_mount()
+            observe_request(transport_stage='configuration')
             self._file(0x4010, 0, config)
+            observe_request(transport_stage='execute')
             self._file(0x4007, 2, self.assets[name])
+            observe_request(transport_stage='fetch_reply')
             body = self._command(0x4008, bytes([0, 0, 0]))
+            observe_request(reply='invalid')
             if len(body) < 4 or body[:4] != b"\0" * 4:
                 raise DeviceError("无法读取载荷结果")
-            return response(body[4:], nonce, count)
+            result = response(body[4:], nonce, count)
+            observe_request(reply='rejected' if result['status'] else 'accepted', native_status=result['status'])
+            return result
         except DeviceError:
             raise
         except Exception as exc:

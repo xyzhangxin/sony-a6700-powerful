@@ -85,7 +85,7 @@ def main():
                         if path.parent!=ROOT/'src/a6700_unlock/data/custom-sound' or path.name!='custom-sound-writer.elf':
                             raise RuntimeError('Unexpected executable resource')
         if path.suffix=='.bin' and path not in {ROOT/'src/a6700_unlock/data/fl23/carrier.bin',
-                *(ROOT/'src/a6700_unlock/data/fl23/variants'/str(f)/'carrier.bin' for f in range(2,8))}:
+                *(ROOT/'src/a6700_unlock/data/fl23/variants'/str(f)/'carrier.bin' for f in range(2,16))}:
             raise RuntimeError('Unexpected binary resource')
     args.output_dir.mkdir(parents=True, exist_ok=True)
     destination = args.output_dir / f'a6700-unlock-{__version__}-source.zip'

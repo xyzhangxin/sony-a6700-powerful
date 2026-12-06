@@ -291,10 +291,10 @@ class PlannerTests(unittest.TestCase):
         catalog = load_catalog()
         self.assertEqual({f["id"] for f in catalog.data["features"]},
                          {"ftp", "shutter", "exposure", "sound", "pixel_shift", "dynamic_active", "native_english"})
-        self.assertEqual(len(catalog.edits), 493)
+        self.assertEqual(len(catalog.edits), 562)
         self.assertEqual(catalog.data["historical_app_only_parent_permission_bytes"], 12)
-        self.assertEqual(catalog.summary()["images"]["app"]["changed_bytes"], 199)
-        self.assertEqual(catalog.summary()["images"]["wbi"]["changed_bytes"], 290)
+        self.assertEqual(catalog.summary()["images"]["app"]["changed_bytes"], 238)
+        self.assertEqual(catalog.summary()["images"]["wbi"]["changed_bytes"], 320)
         self.assertEqual(catalog.summary()["images"]["cpapp"]["changed_bytes"], 1)
         sound = next(f for f in catalog.data["features"] if f["id"] == "sound")
         self.assertNotIn("requires", sound)

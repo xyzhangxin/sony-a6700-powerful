@@ -124,19 +124,21 @@ class PhysicalService:
         self.backup_dir = (Path(backup_dir) if backup_dir is not None
                            else default_backup_dir())
         self.backend_factory = backend_factory
-        from ..fl23_package import availability, custom_sound_availability
+        from ..fl23_package import availability, custom_sound_availability, cine_ei_availability
         if backend_factory is None:
             self.fl23_available, self.names_available = availability()
             self.custom_sound_available = custom_sound_availability()
+            self.cine_ei_available = cine_ei_availability()
         else:
-            self.fl23_available, self.names_available, self.custom_sound_available = False, False, False
+            self.fl23_available, self.names_available, self.custom_sound_available, self.cine_ei_available = False, False, False, False
         from ..capability_packages import builtin_adapter_set
         self.adapter_set = builtin_adapter_set(
             self.profile,
             fl23_available=self.fl23_available,
             names_available=self.names_available,
             custom_sound_available=self.custom_sound_available,
-            include_creative_looks=self.fl23_available or self.names_available,
+            cine_ei_available=self.cine_ei_available,
+            include_creative_looks=self.fl23_available or self.names_available or self.cine_ei_available,
             include_custom_sound=any(f['id'] == 'sound' for f in self.profile.catalog.data['features']))
         self.connected = False
         self.simulation = False
@@ -240,13 +242,21 @@ class PhysicalService:
             self.profile, fl23_available=self.fl23_available,
             names_available=self.names_available,
             custom_sound_available=self.custom_sound_available,
-            include_creative_looks=self.fl23_available or self.names_available,
+            cine_ei_available=self.cine_ei_available,
+            include_creative_looks=self.fl23_available or self.names_available or self.cine_ei_available,
             include_custom_sound=any(f['id'] == 'sound' for f in self.profile.catalog.data['features']))
 
     def perform(self, action, progress=lambda _message: None, backup_id=None, features=None, *, reinstall_confirmation=None):
         self._refresh_adapter_set()
-        if action not in ("inspect", "unlock", "close", "backup", "restore", "recover_custom_sound"):
+        if action not in ("inspect", "unlock", "update", "close", "backup", "restore", "recover_custom_sound"):
             raise ValueError("未知设备操作；当前支持检查、解锁、关闭、功能状态备份与恢复")
+        if action == 'update':
+            if (not isinstance(features, (list, tuple)) or list(features) != ['exposure']
+                    or reinstall_confirmation is not None):
+                raise ValueError('本操作仅支持灵活曝光的独立增量更新。')
+            if not any(row['id'] == 'exposure' and row.get('updates')
+                       for row in self.profile.catalog.data['features']):
+                raise ValueError('此适配集没有灵活曝光更新配方。')
         if action == "recover_custom_sound" and not self.custom_sound_available:
             raise ValueError('当前版本未包含自定义快门声无损恢复组件。')
         # Reject package feature injection before acquiring/authenticating USB.
@@ -254,21 +264,26 @@ class PhysicalService:
         package_ids={'fl23'} if self.fl23_available else set()
         if self.names_available:package_ids.add('creative_look_names')
         if self.custom_sound_available:package_ids.add('custom_shutter_sound')
+        if self.cine_ei_available:package_ids.add('cine_ei')
         supported=set(self.profile.catalog.available_features)|package_ids
         if features is not None and not set(features) <= supported:
             raise ValueError('所选功能暂未开放实机写入。')
         if features is not None and set(features)&package_ids and action not in ('unlock','close'):
             raise ValueError('创意外观／自定义快门声选项当前仅支持解锁或关闭。')
         capability_resolution = None
+        requested_features = list(features) if features is not None else None
         effective_features = list(features) if features is not None else None
         if features is not None:
             from ..capability_packages import resolve_capability_selection
             try:
-                capability_resolution = resolve_capability_selection(self.adapter_set, features, action)
+                capability_resolution = resolve_capability_selection(
+                    self.adapter_set, features, 'unlock' if action == 'update' else action)
             except ValueError as exc:
                 raise ValueError('所选功能暂未开放实机写入。') from exc
             if action == 'unlock':
                 effective_features = list(capability_resolution['resolved_features'])
+            if action == 'update' and capability_resolution['resolved_features'] != ['exposure']:
+                raise ValueError('灵活曝光独立更新不能改变其他功能。')
         from ..operations import (_execute_session, _backup_session, _restore_session,
                                   default_state_dir, device_lock)
         directory = self.state_dir if self.state_dir is not None else default_state_dir()
@@ -300,7 +315,7 @@ class PhysicalService:
         backend.progress = progress
         try:
             if action == 'unlock' and reinstall_confirmation:
-                result = self._perform_reinstallation(backend, directory, progress, effective_features, reinstall_confirmation)
+                result = self._perform_reinstallation(backend, directory, progress, requested_features, reinstall_confirmation)
             elif action == 'recover_custom_sound':
                 if not hasattr(backend, '_command'):
                     raise ValueError('当前适配器尚不支持自定义快门声无损恢复。')
@@ -309,8 +324,12 @@ class PhysicalService:
             elif effective_features is not None and set(effective_features)&package_ids and set(effective_features)-package_ids:
                 result=self._perform_combined(backend,action,directory,progress,effective_features)
             elif effective_features is not None and set(effective_features)&package_ids:
-                from ..fl23_package import perform
-                result=perform(backend,action,directory,progress,features=effective_features)
+                if action == 'close' and 'cine_ei' in effective_features:
+                    result = self._perform_package_close_with_preparation(
+                        backend, directory, progress, effective_features)
+                else:
+                    from ..fl23_package import perform
+                    result = perform(backend, action, directory, progress, features=effective_features)
             elif action == "backup":
                 result = _backup_session(self.profile, backend, self.backup_dir,
                                          directory, progress, manage_backend=False)
@@ -337,6 +356,7 @@ class PhysicalService:
                             verified=False,
                             full_backup=False,
                             run_directory=pkg_check.get('run_directory') or str(directory),
+                            package_close_preflight=pkg_check,
                             plan=pkg_check.get('plan') or dict(compatible=True, features=[], selected_features=list(effective_features)),
                             error='自定义快门声已启用；请先或同时关闭「自定义快门声」，再关闭「电子快门声音」。',
                         )
@@ -428,7 +448,7 @@ class PhysicalService:
             self.close_session()
             raise
         self._last_run_directory = Path(result['run_directory'])
-        if action in ('unlock', 'close', 'recover_custom_sound') or result.get('status') in (
+        if action in ('unlock', 'update', 'close', 'recover_custom_sound') or result.get('status') in (
                 'blocked', 'error', 'uncertain', 'close-preparation-required',
                 'close-preparation-uncertain', 'close-preparation-cancelled', 'close-preparation-restart-required'):
             try:
@@ -610,7 +630,9 @@ class PhysicalService:
         try:
             ordinary = _execute_session(self.profile, backend, 'inspect', directory, progress,
                                         manage_backend=False)
+            result['ordinary_inspection'] = ordinary
             package = package_perform(backend, 'inspect', directory, progress)
+            result['fl23_inspection'] = package
             if ordinary.get('status') != 'inspected' or package.get('status') != 'inspected':
                 raise ValueError('重装前检查未通过。')
             rows = ordinary['plan']['features'] + package['plan']['features']
@@ -625,7 +647,11 @@ class PhysicalService:
                 if set(selected) & RESIDENT and set(selected) - RESIDENT:
                     part = self._perform_combined(backend, action, directory, progress, selected)
                 elif set(selected) & RESIDENT:
-                    part = package_perform(backend, action, directory, progress, features=selected)
+                    if action == 'close' and 'cine_ei' in selected:
+                        part = self._perform_package_close_with_preparation(
+                            backend, directory, progress, selected)
+                    else:
+                        part = package_perform(backend, action, directory, progress, features=selected)
                 else:
                     part = _execute_session(self.profile, backend, action, directory, progress,
                                             features=selected, manage_backend=False)
@@ -648,6 +674,50 @@ class PhysicalService:
         save_json(run / 'result.json', result)
         return result
 
+    def _perform_package_close_with_preparation(self, backend, directory, progress, features):
+        import uuid
+        from ..operations import make_directory, save_json
+        from ..fl23_package import perform as package_perform
+        from ..close_preparation import prepare_close, attach_preparation
+
+        run = Path(directory) / 'runs' / ('package-close-' + uuid.uuid4().hex)
+        make_directory(run)
+        result = dict(
+            action='close', status='error', device_access=True, write_attempted=False,
+            settings_write_attempted=False, verified=False, full_backup=False,
+            run_directory=str(run), selected_features=list(features),
+            plan=dict(compatible=True, features=[], selected_features=list(features),
+                      read_sectors=0, read_bytes=0, changed_bytes=0),
+        )
+        try:
+            package_check = package_perform(
+                backend, 'inspect', directory, progress,
+                features=features, validate_close=True, defer_cine_ei_setting_reset=True)
+            result['package_close_preflight'] = package_check
+            if isinstance(package_check.get('plan'), dict):
+                result['plan'] = package_check['plan']
+            if package_check.get('status') != 'inspected' or not package_check.get('close_ready'):
+                result.update(status='close-preparation-required',
+                              error=package_check.get('error', '功能包关闭前检查未通过'))
+                save_json(run / 'result.json', result)
+                return result
+            preparation = prepare_close(backend, ['cine_ei'], run, progress)
+            if not attach_preparation(result, preparation):
+                save_json(run / 'result.json', result)
+                return result
+        except (Exception, KeyboardInterrupt) as exc:
+            result.update(status='close-preparation-required', error='关闭前检查未完成：' + str(exc))
+            save_json(run / 'result.json', result)
+            return result
+        final = package_perform(backend, 'close', directory, progress, features=features)
+        final['package_close_preflight'] = package_check
+        final['close_preparation'] = preparation
+        final['settings_write_attempted'] = bool(preparation.get('settings_write_attempted'))
+        if final.get('status') == 'no-op' and final['settings_write_attempted']:
+            final['status'] = 'settings-prepared'
+        save_json(run / 'result.json', final)
+        return final
+
     def _perform_combined(self, backend, action, directory, progress, features):
         """Serialize existing installers under the same session lock.
 
@@ -659,13 +729,14 @@ class PhysicalService:
         from ..operations import _execute_session, make_directory, save_json
         from ..fl23_package import perform as package_perform
         from ..close_preparation import prepare_close, attach_preparation
-        package_ids=[f for f in ('fl23','creative_look_names','custom_shutter_sound') if f in features]
+        package_ids=[f for f in ('fl23','creative_look_names','custom_shutter_sound','cine_ei') if f in features]
         ordinary=sorted(set(features)-set(package_ids))
         selected=ordinary+package_ids
         names={r['id']:r['name'] for r in self.profile.catalog.data['features']}
         names['fl23']='FL2／FL3'
         names['creative_look_names']='创意外观中文名称'
         names['custom_shutter_sound']='自定义快门声'
+        names['cine_ei']='Cine EI／Cine EI快速'
         describe=lambda ids:'、'.join(names.get(i,i) for i in ids)
         run=Path(directory)/'runs'/('combined-'+uuid.uuid4().hex)
         make_directory(run)
@@ -700,8 +771,10 @@ class PhysicalService:
                                   error=ordinary_check.get('error','普通功能关闭前检查未通过'))
                     save_json(run/'result.json',result)
                     return result
-                package_check=package_perform(backend,'inspect',directory,progress,
-                                               features=package_ids,validate_close=True)
+                package_kwargs = dict(features=package_ids, validate_close=True)
+                if 'cine_ei' in package_ids:
+                    package_kwargs['defer_cine_ei_setting_reset'] = True
+                package_check=package_perform(backend,'inspect',directory,progress,**package_kwargs)
                 result['package_close_preflight']=package_check
                 if package_check.get('status')!='inspected' or not package_check.get('close_ready'):
                     result.update(status='close-preparation-required',
@@ -716,7 +789,8 @@ class PhysicalService:
                                       error='自定义快门声已启用；请先或同时关闭「自定义快门声」，再关闭「电子快门声音」。')
                         save_json(run/'result.json',result)
                         return result
-                if not attach_preparation(result,prepare_close(backend,ordinary,run,progress)):
+                prep_features = ordinary + ([f for f in package_ids if f == 'cine_ei'])
+                if not attach_preparation(result,prepare_close(backend,prep_features,run,progress)):
                     save_json(run/'result.json',result)
                     return result
             except (Exception,KeyboardInterrupt) as exc:
@@ -744,6 +818,8 @@ class PhysicalService:
             for key in ('read_sectors','read_bytes','changed_bytes'):
                 result['plan'][key]+=plan.get(key,0)
             if part.get('status') not in ('completed','no-op','settings-prepared') or not part.get('verified'):
+                if part.get('close_preparation') is not None:
+                    result['close_preparation'] = part['close_preparation']
                 result['status']='partial' if result['completed_features'] else part.get('status','error')
                 result['error']=('已确认完成：'+describe(result['completed_features'])+'；' if result['completed_features'] else '')+\
                     '未完成：'+describe(result['remaining_features'])+'。'+part.get('error',part.get('status','操作未确认'))

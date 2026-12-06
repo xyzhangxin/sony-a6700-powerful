@@ -32,14 +32,24 @@ RULES = {
     'shutter': Rule('关机快门帘', ('off',), ('on',), 'off', '关',
                     '先将“关机时快门”设为“关”。'),
     'exposure': Rule('灵活曝光', ('pasm',), ('flexible',), 'pasm', 'P/A/S/M模式',
-                     '停止录像、退出存储调用，再将曝光控制类型切回P/A/S/M模式。'),
+                     '停止录像、退出存储调用，将视频自定义键的Av／Tv／ISO自动/手动切换改为其他功能，再将曝光控制类型切回P/A/S/M模式。'),
     'native_english': Rule('原生英文菜单', ('chinese',), ('english','other'), 'chinese', '简体中文',
                           '请先在相机的 Language／语言菜单选择“简体中文”，等待保存后重新检查。'),
+    'cine_ei': Rule('Cine EI／Cine EI快速', ('off', 'flexible-iso'), ('cine-ei-quick', 'cine-ei'),
+                    'off', '关',
+                    '停止录像、退出存储调用，将视频自定义键的「Base ISO切换」改为其他功能，再将 Log拍摄 切回「关」或「灵活ISO」。'),
 }
 
 
 def selected_rules(features):
     return tuple(identifier for identifier in RULES if identifier in features)
+
+
+def _observation_failure(exc):
+    return {key: value for key, value in (
+        ('observation', getattr(exc, 'close_observation', None)),
+        ('observation_result', getattr(exc, 'close_observation_result', None)),
+    ) if isinstance(value, dict)}
 
 
 def _observe(backend, identifiers):
@@ -75,15 +85,26 @@ def _observe(backend, identifiers):
                            else 'camera_not_idle' if snapshot.get('camera_idle') is not True else 'unverified')
             reason = (('当前版本尚未接入该功能已验证的实机状态读取接口，已保留功能。'
                        if not callable(reader) else '无法可靠确认运行与保存状态。') + rule.instruction)
-        elif identifier == 'exposure' and state.get('recall_inactive') is not True:
+        elif identifier in ('exposure', 'cine_ei') and state.get('recall_inactive') is not True:
             status = 'blocked'
             reason_code = 'recall_active'
-            reason = '请先退出存储调用，再重新检查曝光控制类型。'
+            reason = ('请先退出存储调用，再重新检查曝光控制类型。'
+                      if identifier == 'exposure' else '请先退出存储调用，再重新检查 Log拍摄 设置。')
         elif identifier == 'ftp' and state.get('custom_keys_released') is not True:
             status = 'blocked' if state.get('custom_keys_released') is False else 'unknown'
             reason_code = 'ftp_keys_bound' if status=='blocked' else 'ftp_keys_unknown'
             reason = ('仍有自定义键绑定“FTP传输”或“FTP传输（本图像）”，请先在相机中改为其他功能，再重新检查。'
                       if status=='blocked' else '无法确认自定义键是否仍绑定FTP，已保留功能。')
+        elif identifier == 'exposure' and state.get('custom_keys_released') is not True:
+            status = 'blocked' if state.get('custom_keys_released') is False else 'unknown'
+            reason_code = 'exposure_keys_bound' if status=='blocked' else 'exposure_keys_unknown'
+            reason = ('仍有视频自定义键绑定Av／Tv／ISO自动/手动切换，请先在相机中改为其他功能，再重新检查。'
+                      if status=='blocked' else '无法确认视频自定义键是否已解除Av／Tv／ISO自动/手动切换绑定，已保留灵活曝光功能。')
+        elif identifier == 'cine_ei' and state.get('custom_keys_released') is not True:
+            status = 'blocked' if state.get('custom_keys_released') is False else 'unknown'
+            reason_code = 'cine_ei_keys_bound' if status=='blocked' else 'cine_ei_keys_unknown'
+            reason = ('仍有视频自定义键绑定「Base ISO切换」，请先在相机中改为其他功能，再重新检查。'
+                      if status=='blocked' else '无法确认视频自定义键是否已解除「Base ISO切换」绑定，已保留 Cine EI／Cine EI快速 功能。')
         elif current != saved:
             status = 'blocked'
             reason_code = 'saved_mismatch'
@@ -183,9 +204,7 @@ def prepare_close(backend, features, directory, progress=lambda _: None, *, appl
                       error='关闭前准备已中断；已调整的设置保持，不自动恢复运行功能。')
     except Exception as exc:
         observe_exception(exc)
-        observation = getattr(exc, 'close_observation', None)
-        if isinstance(observation, dict):
-            report['observation'] = observation
+        report.update(_observation_failure(exc))
         report.update(status='uncertain' if in_flight else 'required',
                       error='关闭前准备未完成：' + (str(exc) if isinstance(exc, DeviceError) else type(exc).__name__))
     try:
@@ -203,9 +222,11 @@ def recheck_preparation(backend, report):
             rows = _observe(backend, tuple(row['id'] for row in report['checks']))
             if rows != report['checks'] or any(row['status'] != 'safe' for row in rows):
                 raise DeviceError('重新读取固件期间机身设置已变化，已停止固件修改。')
-        except Exception:
+        except Exception as exc:
+            observe_exception(exc)
             return dict(report, ready=False, status='required',
-                        error='固件写入前机身设置或运行状态发生变化／无法确认，请重新检查。')
+                        error='固件写入前机身设置或运行状态发生变化／无法确认，请重新检查。',
+                        **_observation_failure(exc))
     return report
 
 

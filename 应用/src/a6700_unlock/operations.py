@@ -29,7 +29,7 @@ def make_directory(path):
         cursor = cursor.parent
     for directory in reversed(missing):
         try:
-            directory.mkdir(mode=0o700)
+            host_io.mkdir_private(directory)
         except FileExistsError:
             if not directory.is_dir():
                 raise
@@ -171,6 +171,8 @@ def _backup_session(profile, backend, backup_directory, directory, progress, dry
 
 
 def _restore_session(profile, backend, backup, directory, progress, dry_run=False, features=None, manage_backend=True):
+    from .diagnostic_records import RequestTrace
+    trace = RequestTrace()
     result = dict(action="restore", backup_kind="sparse-feature-state",
                   backup_id=backup.id, backup_path=str(backup.path),
                   backup_sha256=backup.archive_sha256, device_access=False,
@@ -187,7 +189,8 @@ def _restore_session(profile, backend, backup, directory, progress, dry_run=Fals
                 from .close_setting import verify_pending_settings
                 verify_pending_settings(backend, directory)
             progress("正在读取当前功能状态，准备从备份恢复…")
-            before = backend.read(uuid.uuid4().bytes)
+            with trace.attempt('reader'):
+                before = backend.read(uuid.uuid4().bytes)
             plan, after = restore_plan(profile, backup, before, features)
             save_json(run_dir / "plan.json", plan)
             result["plan"] = plan
@@ -198,7 +201,8 @@ def _restore_session(profile, backend, backup, directory, progress, dry_run=Fals
                 if not attach_preparation(result, preparation):
                     return result
                 if result['settings_write_attempted']:
-                    before = backend.read(uuid.uuid4().bytes)
+                    with trace.attempt('reader'):
+                        before = backend.read(uuid.uuid4().bytes)
                     plan, after = restore_plan(profile, backup, before, features)
                     save_json(run_dir / 'plan-after-close-preparation.json', plan)
                     result['plan'] = plan
@@ -233,21 +237,28 @@ def _restore_session(profile, backend, backup, directory, progress, dry_run=Fals
                     backup_created_at=backup.created_at,
                     tool_version=backup.manifest.get("tool_version")))
                 nonce = uuid.uuid4().bytes
-                save_json(run_dir / "write-intent.json", dict(
+                intent = dict(
                     nonce=nonce.hex(), action="restore", backup_id=backup.id,
                     backup_sha256=backup.archive_sha256, profile_sha256=profile.digest,
-                    changed_indices=plan["changed_indices"]))
+                    changed_indices=plan["changed_indices"])
+                save_json(run_dir / "write-intent.json", intent)
+                result["write_intent"] = intent
                 result["write_attempted"] = True
                 progress(f"正在从备份恢复：{plan['changed_sectors']} 个扇区；"
                          "相机内会再次校验写前内容和固定掩码。")
-                native = backend.write(before, after, nonce)
+                trace.phase = 'firmware_write'
+                with trace.attempt('writer') as step:
+                    native = backend.write(before, after, nonce)
+                    step.update(reply='rejected' if native["status"] else 'accepted', native_status=native["status"])
                 result["native_result"] = {k: v for k, v in native.items() if k != "sectors"}
                 try:
                     save_json(run_dir / "native-result.json", result["native_result"])
                 except OSError as exc:
                     record_warning(result, "无法保存相机执行结果：" + str(exc))
                 progress("正在独立回读恢复目标…")
-                observed = backend.read(uuid.uuid4().bytes)
+                trace.phase = 'final_verify'
+                with trace.attempt('reader'):
+                    observed = backend.read(uuid.uuid4().bytes)
                 expected = before if native["status"] else after
                 matches = observed == expected
                 if native["status"]:
@@ -276,6 +287,7 @@ def _restore_session(profile, backend, backup, directory, progress, dry_run=Fals
         result["status"] = "uncertain" if result["write_attempted"] else "error"
         result["error"] = str(exc)
     finally:
+        result["request_steps"] = list(trace.steps)
         result["cleanup_warning"] = getattr(backend, "cleanup_warning", None)
         result["cleanup_status"] = getattr(backend, "cleanup_status", None)
         try:
@@ -292,6 +304,8 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
     The desktop simulator calls this with an in-memory backend and a private
     temporary directory. It never acquires the physical-device lock.
     """
+    from .diagnostic_records import RequestTrace
+    trace = RequestTrace()
     result = dict(action=action, device_access=False, write_attempted=False, settings_write_attempted=False, verified=False,
                   full_backup=False, profile_sha256=profile.digest, cleanup_warning=None)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:10]
@@ -305,7 +319,8 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
                 from .close_setting import verify_pending_settings
                 verify_pending_settings(backend, directory)
             progress("正在读取补丁目标和结构守卫…")
-            before = backend.read(uuid.uuid4().bytes)
+            with trace.attempt('reader'):
+                before = backend.read(uuid.uuid4().bytes)
             # Optional session approval guard runs on this transaction's fresh
             # read, before preparation can change camera settings. It cannot
             # replace the planner, native preimages or independent readback.
@@ -334,7 +349,8 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
                     return result
                 if result['settings_write_attempted']:
                     progress('关闭前设置已确认，正在重新读取固件目标与结构守卫…')
-                    before = backend.read(uuid.uuid4().bytes)
+                    with trace.attempt('reader'):
+                        before = backend.read(uuid.uuid4().bytes)
                     plan, after = inspect_sectors(profile, before, action, features)
                     save_json(run_dir / 'plan-after-close-preparation.json', plan)
                     result['plan'] = plan
@@ -362,13 +378,18 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
                 # This durable marker precedes sending the writer. Any lost
                 # reply after it is ambiguous; never resend automatically.
                 nonce = uuid.uuid4().bytes
-                save_json(run_dir / "write-intent.json", dict(nonce=nonce.hex(), action=action,
-                          profile_sha256=profile.digest, changed_indices=plan["changed_indices"]))
+                intent = dict(nonce=nonce.hex(), action=action, profile_sha256=profile.digest,
+                              changed_indices=plan["changed_indices"])
+                save_json(run_dir / "write-intent.json", intent)
+                result["write_intent"] = intent
                 result["write_attempted"] = True
                 verb = {"unlock": "解锁", "close": "关闭", "update": "更新"}[action]
                 progress(f"正在执行所选功能{verb}："
                          f"{plan['changed_sectors']} 个扇区；相机内会再次校验写前内容。")
-                native = backend.write(before, after, nonce)
+                trace.phase = 'firmware_write'
+                with trace.attempt('writer') as step:
+                    native = backend.write(before, after, nonce)
+                    step.update(reply='rejected' if native["status"] else 'accepted', native_status=native["status"])
                 result["native_result"] = {k: v for k, v in native.items() if k != "sectors"}
                 # After a writer has run, a local reporting failure must
                 # never prevent the independent device verification.
@@ -377,7 +398,9 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
                 except OSError as exc:
                     record_warning(result, "无法保存相机执行结果：" + str(exc))
                 progress("正在独立回读修改目标…")
-                observed = backend.read(uuid.uuid4().bytes)
+                trace.phase = 'final_verify'
+                with trace.attempt('reader'):
+                    observed = backend.read(uuid.uuid4().bytes)
                 expected = before if native["status"] else after
                 matches = observed == expected
                 if native["status"]:
@@ -405,6 +428,7 @@ def _execute_session(profile, backend, action, directory, progress, dry_run=Fals
         result["status"] = "uncertain" if result["write_attempted"] else "error"
         result["error"] = str(exc)
     finally:
+        result["request_steps"] = list(trace.steps)
         result["cleanup_warning"] = getattr(backend, "cleanup_warning", None)
         result["cleanup_status"] = getattr(backend, "cleanup_status", None)
         try:

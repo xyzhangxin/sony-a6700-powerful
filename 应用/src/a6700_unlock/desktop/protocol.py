@@ -24,6 +24,7 @@ _COMMAND_FIELDS = {
     "select": {"mode", "selection_action"},
     "acknowledge_check": set(), "inspect": set(), "unlock": {"reinstall_confirmation"}, "close": set(),
     "backup": set(), "restore": {"backup_id"}, "update_fl23": {"reinstall_confirmation", "feature_id"}, "update_ftp": set(),
+    "update_exposure": set(),
     "recover_custom_sound": set(),
     "takeover": {"confirmation", "confirmed"}, "cancel": set(), "disconnect": set(),
     "reconnect": set(), "home": set(), "shutdown": set(),
@@ -100,7 +101,7 @@ def decode_request(raw):
     request_id = request.get("request_id")
     if request_id is not None and (not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id)):
         raise ValueError("请求关联 ID 无效。")
-    if command == 'update_fl23' and request.get('feature_id', 'fl23') not in ('fl23', 'creative_look_names', 'custom_shutter_sound'):
+    if command == 'update_fl23' and request.get('feature_id', 'fl23') not in ('fl23', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'):
         raise ValueError('未知常驻功能。')
     confirmation = request.get('reinstall_confirmation')
     if request.get('selection_action') not in (None, 'unlock', 'close'):

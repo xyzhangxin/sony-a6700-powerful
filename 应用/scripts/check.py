@@ -34,6 +34,7 @@ def main():
                                      'test_fl23_package.FileNativeTests.',
                                      'test_fl23_package.FileVariantNativeTests.',
                                      'test_fl23_package.FileRevisionNativeTests.',
+                                     'test_cine_ei_package.CineEiNativeFilesElfTests.',
                                      'test_fl23_state.',
                                      'test_fl23_normal_restore.',
                                  )))

@@ -41,7 +41,7 @@ struct OperationServiceStoppedView: View {
                       subtitle: "重新插拔 USB 不会重启已停止的本地服务。")
             Panel {
                 Label(model.serviceWriteUncertain
-                      ? "操作结果未获确认。不要直接重复解锁、关闭或恢复；先保留记录并核实机身状态。"
+                      ? "操作结果未获确认。先保留记录并核实机身状态，再决定是否重试。"
                       : "连接流程未完成。可以先重新启动本地服务，再重新准备和检查。",
                       systemImage: "exclamationmark.triangle")
                     .font(.system(size: 14, weight: .medium)).foregroundColor(UI.amber)
@@ -73,6 +73,7 @@ struct OperationSuccessView: View {
             return model.state?.action == "close" ? "所选功能固件已关闭" : "已经是目标状态"
         }
         if model.state?.action == "recover_custom_sound" { return "无损恢复完成" }
+        if model.state?.action == "update_exposure" { return physical ? "灵活曝光更新完成" : "模拟灵活曝光更新完成" }
         let verb = model.state?.action == "close" ? "关闭完成" : "解锁完成"
         return physical ? verb : "模拟" + verb
     }
@@ -260,6 +261,7 @@ struct OperationProgressView: View {
         case "backup": return "正在保存功能状态"
         case "restore": return "正在恢复所选功能"
         case "close": return "正在关闭所选功能"
+        case "update_exposure": return "正在更新灵活曝光"
         case "takeover": return "正在接管相机连接"
         default: return "正在解锁所选功能"
         }
@@ -349,7 +351,7 @@ struct OperationFailureView: View {
                             Text(error).textSelection(.enabled)
                         }
                         Text("状态：" + status)
-                        Text(physical ? "功能写入器：" + (model.state?.write_attempted == true ? "已发送或尝试发送" : "未发送") : "真实设备访问：无")
+                        Text(physical ? "功能写入器：" + (model.state?.result?.write_status_unknown == true ? "结果待核实" : model.state?.write_attempted == true ? "已发送或尝试发送" : "未发送") : "真实设备访问：无")
                         ForEach(Array(model.progress.enumerated()), id: \.offset) { _, line in Text(line) }
                     }.font(.system(size: 11)).foregroundColor(UI.muted)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
@@ -423,7 +425,7 @@ struct FailureFeedbackView: View {
             PageTitle(title: "上传本次异常日志", subtitle: "把这次操作的诊断报告发送给项目维护者。")
             VStack(alignment: .leading, spacing: 7) {
                 Label("随报告发送", systemImage: "doc.text").font(.system(size: 12, weight: .semibold))
-                Text("报告包含应用与系统版本、USB 模式与产品型号、驱动类别、错误编号和校验结果。诊断附件还包含本次功能包的脱敏子事务结果、写入计划和最近的请求及回包状态。")
+                Text("报告包含应用与系统版本、USB 模式与产品型号、驱动类别、错误编号和校验结果。附件包含本次操作及关联子事务的脱敏预检、写入计划、关闭设置检查和请求回包状态。")
                 Text("报告保留 30 天。请勿在说明中填写密码、序列号或其他私人信息。报告不包含固件、照片、备份或机内原始日志。")
                     .foregroundColor(UI.muted)
             }.font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)

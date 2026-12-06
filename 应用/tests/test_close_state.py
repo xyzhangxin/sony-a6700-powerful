@@ -1,9 +1,18 @@
 """Native FTP enums and runtime evidence, independent of a camera."""
 import unittest
 import struct
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from a6700_unlock import choice_state, close_state
 from a6700_unlock.close_state import FTP_FIELDS, SETTINGS, ftp_snapshot, setting_snapshot
 from a6700_unlock.device_protocol import DeviceError
+from test_choice_state import reply as choice_reply, EXPOSURE_KEYS
+from test_close_observer import reply as setting_reply
 
 
 class FTPStateTests(unittest.TestCase):
@@ -132,6 +141,94 @@ class FTPStateTests(unittest.TestCase):
         state=self.settings_sample()
         next(r for r in state['rows'] if r['id']=='0x6b2')['shadow']=1
         with self.assertRaises(DeviceError):setting_snapshot(state,{'shutter':1},'n')
+
+
+class CloseChoiceWiringTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.setting_assets=close_state.observer_assets()
+        cls.choice_assets=choice_state.observer_assets()
+        cls.nonce='34'*16
+
+    def observe(self,features,settings=None,choices=None):
+        settings={0x497:1,**(settings or {})};choices=choices or {}
+        events=[];backup_reads=[]
+        manifest=self.setting_assets[1];key_manifest=self.choice_assets[1]
+        by_key={f['backup_key']:f for f in key_manifest['fields'] if 'backup_key' in f}
+        setting_by_key={spec[2]:spec[0] for spec in SETTINGS.values()}
+        @contextmanager
+        def service(*_,**kwargs):
+            events.append('open')
+            def invoke(binary,cfg):
+                nonce=cfg[8:24].hex();kind=struct.unpack_from('<I',cfg,24)[0]
+                events.append(kind)
+                if kind==77:
+                    self.assertEqual(binary,self.choice_assets[0])
+                    return choice_reply(nonce,key_manifest,choices)
+                self.assertEqual((kind,binary),(75,self.setting_assets[0]))
+                raw=bytearray(setting_reply(nonce,manifest))
+                for index,field in enumerate(manifest['fields']):
+                    if field['id'] not in settings:continue
+                    width=field['width'];value=settings[field['id']].to_bytes(width,'little')
+                    start=300+index*16+8;raw[start:start+2*width]=value*2
+                return bytes(raw)
+            try:yield invoke
+            finally:events.append('restored')
+        def send(category,cfg):
+            operation,count,key=struct.unpack('<HHI',cfg)
+            self.assertEqual((category,operation,count),(0x40,0x603,1))
+            backup_reads.append(key)
+            if key in setting_by_key:
+                identifier=setting_by_key[key]
+                return 0,bytes([settings.get(identifier,1 if identifier==0x5a5 else 0)])
+            field=by_key[key]
+            value=choices.get(field['id'],25 if field['id']==0x5ea else 0)
+            if field['id']>0x5ea:value=key_manifest['enum_conversion']['backup_by_model'][value]
+            return 0,value.to_bytes(field['backup_width'],'little')
+        backend=SimpleNamespace(channel=SimpleNamespace(send=send))
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch('a6700_unlock.operations.default_state_dir',return_value=Path(tmp)), \
+                patch('a6700_unlock.fl23_package.service_files',service):
+            state=close_state.read_close_state(backend,features,self.nonce)
+            report=json.loads(next(Path(tmp).glob('runs/*/result.json')).read_text())
+        self.assertTrue(report['service_restore_verified'])
+        self.assertFalse(report['write_attempted'])
+        self.assertFalse(report['settings_write_attempted'])
+        self.assertEqual(events[0],'open');self.assertEqual(events[-1],'restored')
+        return state,events,backup_reads
+
+    def test_exposure_only_activates_choice_reader_and_preserves_setting_state(self):
+        state,events,reads=self.observe(['exposure'],choices={0x614:0x171})
+        self.assertEqual(state['features'],{'exposure':dict(current='flexible',saved='flexible',
+                         verified=True,recall_inactive=True,custom_keys_released=False)})
+        self.assertTrue(state['camera_idle'])
+        self.assertEqual(events,['open',75,77,77,'restored'])
+        expected={f['backup_key'] for f in self.choice_assets[1]['fields'] if f['id'] in EXPOSURE_KEYS}
+        self.assertEqual(set(reads),expected|{SETTINGS['exposure'][2]})
+        self.assertEqual(len(reads),22)
+
+    def test_ftp_and_exposure_merge_without_overwriting_runtime_or_each_other(self):
+        for choices,ftp_free,exposure_free in (({0x614:0x172},True,False),({0x631:0x4a8},False,True)):
+            with self.subTest(choices=choices):
+                state,events,reads=self.observe(['exposure','ftp','native_english'],choices=choices)
+                self.assertEqual(state['features']['exposure']['current'],'flexible')
+                self.assertIs(state['features']['exposure']['custom_keys_released'],exposure_free)
+                self.assertIs(state['features']['ftp']['custom_keys_released'],ftp_free)
+                self.assertTrue(state['features']['ftp']['media_released'])
+                self.assertEqual(state['features']['ftp']['saved'],'off')
+                self.assertEqual(state['features']['native_english']['saved'],'chinese')
+                self.assertEqual(events,['open',75,77,77,'restored'])
+                self.assertEqual(len(reads),106)
+
+    def test_recording_from_either_reader_and_recall_are_preserved(self):
+        for settings,choices in (({0x17:1},{}),({},{0x18:1})):
+            with self.subTest(settings=settings,choices=choices):
+                state,_,_=self.observe(['exposure'],settings,choices)
+                self.assertFalse(state['camera_idle'])
+                self.assertTrue(state['features']['exposure']['custom_keys_released'])
+        state,_,_=self.observe(['exposure'],{0x66:1})
+        self.assertFalse(state['features']['exposure']['recall_inactive'])
+        self.assertEqual(state['features']['exposure']['saved'],'flexible')
 
 
 if __name__=='__main__':unittest.main()

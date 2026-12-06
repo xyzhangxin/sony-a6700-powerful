@@ -74,6 +74,63 @@ class DeliveryTests(unittest.TestCase):
             self.assertTrue(calls[-1].full_url.endswith('/artifact'))
             self.assertEqual(queue.snapshot()['status'],'received')
 
+    def test_attachment_permanent_errors_stop_but_rate_limit_honors_server_delay(self):
+        for status,code,delay in [(409,'artifact_conflict',0),(410,'feedback_expired',0),
+                                  (429,'rate_limited',1800),(429,None,1800)]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                now=[1000];calls=[]
+                def opener(req,timeout):
+                    calls.append(req)
+                    if req.full_url.endswith('/artifact'):
+                        raise urllib.error.HTTPError(req.full_url,status,'synthetic',
+                            {'Retry-After':str(delay)},io.BytesIO(
+                                json.dumps({'error':{'code':code}}).encode() if code else b'<html>Rate limited</html>'))
+                    return Response()
+                queue=FailureDelivery(tmp,lambda job,archive:feedback.upload_feedback(
+                    job['report'],state_dir=tmp,opener=opener,failure_archive=archive),clock=lambda:now[0])
+                key=queue.submit(REPORT,self.archive(),automatic=True);queue.process_one()
+                job=json.loads((Path(tmp)/'feedback-outbox'/(key+'.json')).read_text(encoding='utf-8'))
+                if status==429:
+                    self.assertGreaterEqual(job['next_at'],2800)
+                    queue.submit(dict(REPORT,operation_id='22222222-2222-4222-8222-222222222222'),None,automatic=True)
+                    now[0]=1200;self.assertFalse(queue.process_one())
+                else:
+                    self.assertIsNone(job['next_at'])
+                self.assertTrue((Path(tmp)/'feedback-outbox'/(key+'.zip')).exists())
+
+    def test_attachment_reuses_acknowledged_feedback_after_client_upgrade(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now = [1000]
+            archive = self.archive()
+            calls = []
+
+            def opener(request, timeout):
+                calls.append(request)
+                if request.full_url.endswith('/artifact') and now[0] == 1000:
+                    raise urllib.error.HTTPError(request.full_url, 503, 'temporary', {}, io.BytesIO(b'{}'))
+                return Response()
+
+            def send(job, data):
+                return feedback.upload_feedback(job['report'], state_dir=tmp, opener=opener, failure_archive=data)
+
+            queue = FailureDelivery(tmp, send, clock=lambda: now[0])
+            with patch.object(feedback, '__version__', '0.5.4'):
+                queue.submit(REPORT, archive, automatic=True)
+                self.assertTrue(queue.process_one())
+            self.assertEqual(queue.snapshot()['status'], 'partial')
+            original = calls[-1]
+            self.assertTrue(original.full_url.endswith('/artifact'))
+
+            now[0] += 200
+            reloaded = FailureDelivery(tmp, send, clock=lambda: now[0])
+            with patch.object(feedback, '__version__', '0.5.5.dev1'):
+                self.assertTrue(reloaded.process_one())
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(calls[-1].full_url, original.full_url)
+            self.assertEqual(calls[-1].headers['X-delete-token'], original.headers['X-delete-token'])
+            self.assertEqual(calls[-1].data, archive)
+            self.assertEqual(reloaded.snapshot()['pending_count'], 0)
+
     def test_opt_out_pauses_automatic_but_manual_consent_still_sends(self):
         with tempfile.TemporaryDirectory() as tmp:
             calls=[];queue=FailureDelivery(tmp,lambda *args:calls.append(1) or dict(status='received'))

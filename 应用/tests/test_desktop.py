@@ -204,19 +204,19 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNotNone(state['inspect_summary'])
         self.assertEqual(state['inspect_summary']['read_sectors'], len(self.controller.service.profile.entries))
         self.assertEqual({row['id']: row['selected'] for row in state['features']},
-                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True})
+                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True, 'cine_ei': True})
         state = self.controller.acknowledge_check()
         self.assertIsNone(state['inspect_summary'])
         self.assertEqual(state['phase'], 'home')
         self.inspect('enabled')
         self.controller.acknowledge_check()
         self.assertEqual({row['id']: row['selected'] for row in self.controller.snapshot()['features']},
-                         {'ftp': False, 'shutter': False, 'exposure': False, 'sound': False, 'native_english': False, 'pixel_shift': False, 'dynamic_active': False, 'fl23': False, 'creative_look_names': False, 'custom_shutter_sound': False})
+                         {'ftp': False, 'shutter': False, 'exposure': False, 'sound': False, 'native_english': False, 'pixel_shift': False, 'dynamic_active': False, 'fl23': False, 'creative_look_names': False, 'custom_shutter_sound': False, 'cine_ei': False})
 
     def test_close_unlock_and_repeat_reuse_real_transaction_and_planner(self):
         state = self.inspect()
         self.assertEqual({row['id']: row['selected'] for row in state['features']},
-                         {'ftp': False, 'shutter': False, 'exposure': False, 'sound': False, 'native_english': False, 'pixel_shift': False, 'dynamic_active': False, 'fl23': False, 'creative_look_names': False, 'custom_shutter_sound': False})
+                         {'ftp': False, 'shutter': False, 'exposure': False, 'sound': False, 'native_english': False, 'pixel_shift': False, 'dynamic_active': False, 'fl23': False, 'creative_look_names': False, 'custom_shutter_sound': False, 'cine_ei': False})
         self.controller.acknowledge_check()
         self.controller.select_features('all')
         self.assertEqual(self.controller.operate('close')['result']['status'], 'completed')
@@ -230,9 +230,9 @@ class DesktopTests(unittest.TestCase):
 
     def test_partial_state_only_completes_missing_synthetic_fields(self):
         state = self.inspect('partial')
-        self.assertEqual({f['id']: f['state'] for f in state['features']}, {'ftp': 'enabled', 'shutter': 'disabled', 'exposure': 'disabled', 'sound': 'disabled', 'native_english': 'disabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'disabled', 'creative_look_names': 'disabled', 'custom_shutter_sound': 'disabled'})
+        self.assertEqual({f['id']: f['state'] for f in state['features']}, {'ftp': 'enabled', 'shutter': 'disabled', 'exposure': 'disabled', 'sound': 'disabled', 'native_english': 'disabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'disabled', 'creative_look_names': 'disabled', 'custom_shutter_sound': 'disabled', 'cine_ei': 'disabled'})
         self.controller.operate('unlock')
-        self.assertEqual(self.controller.last_report['plan']['changed_bytes'], 14)
+        self.assertEqual(self.controller.last_report['plan']['changed_bytes'], 17)
 
     def test_success_stays_on_result_and_requires_fresh_preparation_and_inspection(self):
         self.inspect('original')
@@ -268,8 +268,8 @@ class DesktopTests(unittest.TestCase):
         self.controller.select_features('all')
         guide = self.controller.operate('unlock')['result']['aftercare']
         checks = {row['id']: row for row in guide['features']}
-        self.assertEqual(set(checks), {'ftp', 'shutter', 'exposure', 'sound', 'native_english', 'fl23', 'creative_look_names', 'custom_shutter_sound'})
-        self.assertEqual(list(checks), ['ftp', 'shutter', 'exposure', 'sound', 'native_english', 'fl23', 'creative_look_names', 'custom_shutter_sound'])
+        self.assertEqual(set(checks), {'ftp', 'shutter', 'exposure', 'sound', 'native_english', 'fl23', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'})
+        self.assertEqual(list(checks), ['ftp', 'shutter', 'exposure', 'sound', 'native_english', 'fl23', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'])
         self.assertIn('未重复写入', checks['ftp']['outcome'])
         self.assertIn('回读通过', checks['sound']['outcome'])
         self.resume()
@@ -366,7 +366,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(state['result']['status'], 'restored')
         self.assertTrue(state['result']['success'])
         self.assertEqual({row['id']: row['state'] for row in state['features']},
-                         {'ftp': 'disabled', 'shutter': 'disabled', 'exposure': 'disabled', 'sound': 'disabled', 'native_english': 'disabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'disabled', 'creative_look_names': 'disabled', 'custom_shutter_sound': 'disabled'})
+                         {'ftp': 'disabled', 'shutter': 'disabled', 'exposure': 'disabled', 'sound': 'disabled', 'native_english': 'disabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'disabled', 'creative_look_names': 'disabled', 'custom_shutter_sound': 'disabled', 'cine_ei': 'disabled'})
         self.assertEqual(self.controller.last_report['backup_id'], backup_id)
         self.assertFalse(self.controller.last_report['device_access'])
         self.assertFalse(self.controller.last_report['write_attempted'])
@@ -376,28 +376,28 @@ class DesktopTests(unittest.TestCase):
         self.inspect('original')
         state = self.controller.snapshot()
         self.assertEqual({row['id']: row['selected'] for row in state['features']},
-                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True})
+                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True, 'cine_ei': True})
         state = self.controller.select_features('none')
         self.assertEqual({row['id']: row['selected'] for row in state['features']},
-                         {'ftp': False, 'shutter': False, 'exposure': False, 'sound': False, 'native_english': False, 'pixel_shift': False, 'dynamic_active': False, 'fl23': False, 'creative_look_names': False, 'custom_shutter_sound': False})
+                         {'ftp': False, 'shutter': False, 'exposure': False, 'sound': False, 'native_english': False, 'pixel_shift': False, 'dynamic_active': False, 'fl23': False, 'creative_look_names': False, 'custom_shutter_sound': False, 'cine_ei': False})
         with self.assertRaises(ValueError):
             self.controller.reserve('unlock')
         state = self.controller.select_features('missing')
         self.assertEqual({row['id']: row['selected'] for row in state['features']},
-                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True})
+                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True, 'cine_ei': True})
         state = self.controller.set_feature_selection('shutter', False)
         self.assertEqual({row['id']: row['selected'] for row in state['features']},
-                         {'ftp': True, 'shutter': False, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True})
+                         {'ftp': True, 'shutter': False, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True, 'cine_ei': True})
         result = self.controller.operate('unlock')
         self.assertEqual(result['result']['status'], 'completed')
         self.assertEqual(result['result']['success'], True)
         self.assertEqual({row['id']: row['state'] for row in result['features']},
-                         {'ftp': 'enabled', 'shutter': 'disabled', 'exposure': 'enabled', 'sound': 'enabled', 'native_english': 'enabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'enabled', 'creative_look_names': 'enabled', 'custom_shutter_sound': 'enabled'})
-        self.assertEqual(self.controller.last_report['plan']['selected_features'], ['ftp', 'exposure', 'sound', 'native_english', 'fl23', 'creative_look_names', 'custom_shutter_sound'])
+                         {'ftp': 'enabled', 'shutter': 'disabled', 'exposure': 'enabled', 'sound': 'enabled', 'native_english': 'enabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'enabled', 'creative_look_names': 'enabled', 'custom_shutter_sound': 'enabled', 'cine_ei': 'enabled'})
+        self.assertEqual(self.controller.last_report['plan']['selected_features'], ['ftp', 'exposure', 'sound', 'native_english', 'fl23', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'])
         self.resume()
         self.controller.select_features('all')
         self.assertEqual({row['id']: row['selected'] for row in self.controller.snapshot()['features']},
-                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True})
+                         {'ftp': True, 'shutter': True, 'exposure': True, 'sound': True, 'native_english': True, 'pixel_shift': False, 'dynamic_active': False, 'fl23': True, 'creative_look_names': True, 'custom_shutter_sound': True, 'cine_ei': True})
 
     def test_restore_selection_only_restores_selected_features(self):
         self.inspect('original')
@@ -411,7 +411,7 @@ class DesktopTests(unittest.TestCase):
         state = self.controller.operate('restore', backup_id=backup_id)
         self.assertEqual(state['result']['status'], 'restored')
         self.assertEqual({row['id']: row['state'] for row in state['features']},
-                         {'ftp': 'disabled', 'shutter': 'enabled', 'exposure': 'enabled', 'sound': 'enabled', 'native_english': 'enabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'enabled', 'creative_look_names': 'enabled', 'custom_shutter_sound': 'enabled'})
+                         {'ftp': 'disabled', 'shutter': 'enabled', 'exposure': 'enabled', 'sound': 'enabled', 'native_english': 'enabled', 'pixel_shift': 'disabled', 'dynamic_active': 'disabled', 'fl23': 'enabled', 'creative_look_names': 'enabled', 'custom_shutter_sound': 'enabled', 'cine_ei': 'enabled'})
         self.assertEqual(self.controller.last_report['plan']['selected_features'], ['ftp'])
 
     def test_parked_features_cannot_be_selected_or_injected(self):

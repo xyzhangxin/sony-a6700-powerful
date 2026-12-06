@@ -11,6 +11,8 @@ from a6700_unlock import choice_state as choice
 from a6700_unlock.close_state import read_close_state
 from a6700_unlock.device_protocol import DeviceError
 
+EXPOSURE_KEYS=(0x614,0x615,0x616,0x61d,0x61e,0x61f,0x620,0x622,0x623,0x625)
+
 
 def reply(nonce,manifest,values=None):
     values=values or {};body=bytearray(choice.SIZE)
@@ -87,20 +89,87 @@ class ChoiceTests(unittest.TestCase):
 
     def test_all_fifty_keys_are_checked_and_both_ftp_choices_block(self):
         state,_,calls=self.observe(['ftp'])
-        self.assertTrue(state['custom_keys_released']);self.assertEqual(len(calls),100)
+        self.assertTrue(state['features']['ftp']['custom_keys_released']);self.assertEqual(len(calls),100)
         self.assertEqual(len(set(calls)),50)
         for value in choice.FTP_CHOICES:
             state,_,_=self.observe(['ftp'],{0x631:value})
-            self.assertFalse(state['custom_keys_released'])
+            self.assertFalse(state['features']['ftp']['custom_keys_released'])
 
     def test_native_enum_map_converts_saved_ftp_ids_and_rejects_unknown(self):
         table=self.manifest['enum_conversion']['backup_by_model']
         self.assertEqual((table[0x4a8],table[0x4c7],table[0x1a1]),(0x357,0x371,0x122))
         state,_,_=self.observe(['ftp'],{0x5f9:0x1a1})
-        self.assertTrue(state['custom_keys_released'])
+        self.assertTrue(state['features']['ftp']['custom_keys_released'])
         error,_,_=self.observe(['ftp'],fault='unknown')
         self.assertIsInstance(error,DeviceError)
         self.assertEqual(error.close_observation['reason'],'saved_read_invalid')
+
+    def test_exposure_uses_exact_ten_keys_and_native_saved_enum_conversion(self):
+        self.assertEqual(choice.EXPOSURE_KEY_IDS,EXPOSURE_KEYS)
+        self.assertEqual(choice.EXPOSURE_CHOICES,(0x171,0x172,0x173))
+        table=self.manifest['enum_conversion']['backup_by_model']
+        self.assertEqual(tuple(table[value] for value in choice.EXPOSURE_CHOICES),(0xfb,0xfc,0xfd))
+        state,_,calls=self.observe(['exposure'])
+        self.assertEqual(state['features'],{'exposure':{'custom_keys_released':True}})
+        expected={f['backup_key'] for f in self.manifest['fields'] if f['id'] in EXPOSURE_KEYS}
+        self.assertEqual(set(calls),expected)
+        self.assertEqual(len(calls),20)
+        self.assertTrue(all(calls.count(key)==2 for key in expected))
+
+    def test_every_exposure_choice_on_each_affected_key_blocks_close(self):
+        for identifier in EXPOSURE_KEYS:
+            for value in (0x171,0x172,0x173):
+                with self.subTest(identifier=hex(identifier),value=hex(value)):
+                    state,_,calls=self.observe(['exposure'],{identifier:value})
+                    self.assertFalse(state['features']['exposure']['custom_keys_released'])
+                    self.assertEqual(len(calls),20)
+
+    def test_exposure_does_not_block_stock_bindings_outside_candidate_scope(self):
+        for field in self.manifest['fields']:
+            if field['id']<=0x5ea or field['id'] in EXPOSURE_KEYS:continue
+            with self.subTest(identifier=hex(field['id'])):
+                state,_,calls=self.observe(['exposure'],{field['id']:0x171})
+                self.assertTrue(state['features']['exposure']['custom_keys_released'])
+                self.assertNotIn(field['backup_key'],calls)
+
+    def test_mixed_features_deduplicate_reads_and_keep_independent_key_results(self):
+        for values,ftp_free,exposure_free in (({0x614:0x171},True,False),
+                ({0x631:0x4a8},False,True),({0x614:0x173,0x631:0x4c7},False,False),({},True,True)):
+            with self.subTest(values=values):
+                state,_,calls=self.observe(['ftp','exposure','native_english'],values)
+                self.assertIs(state['features']['ftp']['custom_keys_released'],ftp_free)
+                self.assertIs(state['features']['exposure']['custom_keys_released'],exposure_free)
+                self.assertEqual(state['features']['native_english']['saved'],'chinese')
+                self.assertEqual(len(calls),102)
+                self.assertEqual(len(set(calls)),51)
+                self.assertTrue(all(calls.count(key)==2 for key in set(calls)))
+                self.assertNotIn('custom_keys_released',state)
+
+    def test_exposure_saved_read_failures_remain_fail_closed(self):
+        for fault,reason,reads in (('unknown','saved_read_invalid',2),('width','saved_read_invalid',1),
+                ('drift','saved_read_changed',2),('persisted','model_saved_mismatch',20),
+                ('transport',None,1)):
+            with self.subTest(fault=fault):
+                error,backend,calls=self.observe(['exposure'],fault=fault)
+                self.assertIsInstance(error,OSError if fault=='transport' else DeviceError)
+                self.assertEqual(len(calls),reads)
+                if fault=='transport':self.assertTrue(backend._fl23_transport_uncertain)
+                else:
+                    self.assertEqual(error.close_observation['reason'],reason)
+                    self.assertEqual(self.manifest['fields'][error.close_observation['parameter_index']]['id'], 0x614)
+
+    def test_exposure_confirmation_rejects_changed_assignment_or_recording(self):
+        for changed in ({0x614:0x171},{0x17:1}):
+            calls=[]
+            def invoke(_,cfg):
+                calls.append(1)
+                return reply(cfg[8:24].hex(),self.manifest,changed if len(calls)>1 else {})
+            saved=self.manifest['enum_conversion']['backup_by_model'][0]
+            backend=SimpleNamespace(channel=SimpleNamespace(send=lambda *_:(0,saved.to_bytes(4,'little'))))
+            with self.subTest(changed=changed),tempfile.TemporaryDirectory() as tmp,self.assertRaises(DeviceError) as caught:
+                choice.observe(backend,invoke,Path(tmp),['exposure'],self.nonce,self.assets)
+            self.assertEqual(caught.exception.close_observation['reason'],'choice_changed')
+            self.assertEqual(len(calls),2)
 
     def test_unstable_width_or_transport_never_retries(self):
         for fault in ('transport','width','drift'):

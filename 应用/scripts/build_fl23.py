@@ -177,7 +177,7 @@ def build(recipe_path,carrier_path,sha_header,*,destination=None,variants_path=N
     variants={1:carrier}
     if variants_path:
         vr=Path(variants_path)
-        for flags in (2,3,4,5,6,7):
+        for flags in range(2,16):
             candidate=vr/str(flags)/'carrier.bin'
             if candidate.exists() or flags in (2,3):
                 variants[flags]=candidate.read_bytes()

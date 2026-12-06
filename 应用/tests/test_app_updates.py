@@ -1,4 +1,5 @@
 import hashlib
+from http.client import BadStatusLine, IncompleteRead
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -174,6 +175,37 @@ class SignedAppUpdateTests(unittest.TestCase):
         self.assertEqual(self.check(fetch_index=fetch)['status'], 'available')
         self.assertEqual(calls, list(self.module._INDEX_URLS))
         self.assertTrue(all('api.github.com' not in url for url in calls))
+
+    def test_interrupted_index_protocol_uses_static_backup_then_offline_cache(self):
+        for failure in (IncompleteRead(b'{', 20), BadStatusLine('broken proxy response')):
+            with self.subTest(failure=type(failure).__name__), TemporaryDirectory() as folder:
+                calls = []
+                def fetch(url):
+                    calls.append(url)
+                    if len(calls) == 1: raise failure
+                    return self.document()
+                path = Path(folder)/'index.json'
+                self.assertEqual(self.check(cache_path=path, fetch_index=fetch)['status'], 'available')
+                self.assertEqual(calls, list(self.module._INDEX_URLS))
+                self.now += 700
+                def interrupted(_): raise failure
+                self.assertEqual(self.check(cache_path=path, fetch_index=interrupted)['status'], 'available')
+                self.assertEqual(self.check(fetch_index=interrupted)['status'], 'offline')
+
+    def test_interrupted_mirror_stream_falls_back_without_publishing_partial(self):
+        offer = self.check()
+        for failure in (IncompleteRead(b'partial', 20), BadStatusLine('broken proxy response')):
+            with self.subTest(failure=type(failure).__name__), TemporaryDirectory() as folder:
+                calls = []
+                class Interrupted(BytesIO):
+                    def read(self, size=-1): raise failure
+                def fetch(url):
+                    calls.append(url)
+                    return Interrupted() if len(calls) == 1 else BytesIO(self.data)
+                path = download_app_update(offer, Path(folder), lambda _: None, open_asset=fetch)
+                self.assertEqual(path.read_bytes(), self.data)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(list(Path(folder).iterdir()), [path])
 
     def test_cache_reverified_and_expiry_never_reported_up_to_date(self):
         import json

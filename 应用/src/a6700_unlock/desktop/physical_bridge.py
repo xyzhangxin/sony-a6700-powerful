@@ -55,6 +55,7 @@ def main():
     # Authentication suppresses raw legacy ProductInfo through a stdout
     # redirect. Keep protocol progress on the original JSON output stream.
     protocol_output = sys.stdout
+    protocol_output_closed = Event()
     def send_failure(report, archive, description='', email='', *, automatic=False):
         with failure_upload_lock:
             if automatic and not failure_feedback.auto_failure_enabled(feedback_state):
@@ -115,8 +116,14 @@ def main():
                 failure_export = None
                 failure_preview_id = None
         with output_lock:
-            print(json.dumps(event(kind, request_id=request_id, **values), ensure_ascii=False), flush=True,
-                  file=protocol_output)
+            if not protocol_output_closed.is_set():
+                try:
+                    print(json.dumps(event(kind, request_id=request_id, **values), ensure_ascii=False), flush=True,
+                          file=protocol_output)
+                except (BrokenPipeError, OSError):
+                    # The GUI disappearing is not a transaction failure. Keep
+                    # draining the existing operation and its durable receipt.
+                    protocol_output_closed.set()
         if scheduled is not None:
             try:
                 delivery.submit(*scheduled, automatic=True)
@@ -128,6 +135,7 @@ def main():
 
     thread = None
     update_thread = None
+    audio_thread = None
     app_update_thread = None
     app_update_offer = None
     update_service = DesktopUpdateService(
@@ -137,6 +145,23 @@ def main():
     guided_cancel = None
     guided_session = None
     last_diagnostic = None
+
+    def device_job_alive():
+        # An audio reader/writer reuses the same captured USB session without
+        # reserving controller.busy. Serialize both directions in the worker,
+        # regardless of which desktop sent the command. Network-only update
+        # checks do not own that session and must not reserve this gate.
+        return controller.busy or any(
+            worker is not None and worker.is_alive()
+            for worker in (thread, guided_thread, audio_thread))
+
+    def update_or_audio_job_alive():
+        return any(worker is not None and worker.is_alive()
+                   for worker in (update_thread, audio_thread))
+
+    def require_device_idle():
+        if device_job_alive():
+            raise ValueError('请等待当前相机操作结束。')
 
     from .. import diagnostics as diagnostics_module
     recovered_state_dir = args.state_dir if args.state_dir is not None else controller.service.state_dir
@@ -200,8 +225,14 @@ def main():
                     controller.result.update(title='未完成连接接管', device_access=False)
             state = controller.snapshot()
             outcome = controller.last_report
-            if outcome is None and state['action'] in ('unlock', 'close', 'restore', 'update_ftp', 'update_fl23', 'recover_custom_sound'):
-                # No transaction receipt survived. The UI fallback boolean is not a readback.
+            if (outcome is None and not isinstance(exc, DeviceBusyError)
+                    and state['action'] in ('unlock', 'close', 'restore', 'update_ftp', 'update_exposure', 'update_fl23', 'recover_custom_sound')):
+                # No transaction receipt survived. Keep the wire's historical
+                # boolean, but explicitly override its meaning in the result.
+                with controller.lock:
+                    controller.result.update(write_status_unknown=True, title='操作结果待核实',
+                        detail='未取得本次操作的完整结果，无法确认是否已写入。请保留本机记录，先重新检查，不要重复写入。')
+                state = controller.snapshot()
                 outcome = {'write_attempted': None}
             emit('state', state=state, request_id=request_id, failure_outcome=outcome, host_evidence=evidence)
 
@@ -213,11 +244,19 @@ def main():
         emit("update-result", result=result, request_id=request_id,
              operation_id=controller.operation_id)
 
+    def _app_updates_root():
+        if args.state_dir is not None:
+            return Path(args.state_dir) / 'app-updates'
+        primary = default_state_dir() / 'app-updates'
+        from ..host_io import default_user_cache_root, is_directory_writable
+        if sys.platform == 'win32' and not is_directory_writable(primary):
+            return default_user_cache_root() / 'app-updates'
+        return primary
+
     def run_app_update(request_id):
         nonlocal app_update_offer
         try:
-            result = check_app_update(cache_path=(args.state_dir or default_state_dir()) /
-                                      'app-updates' / 'index-cache.json')
+            result = check_app_update(cache_path=_app_updates_root() / 'index-cache.json')
         except Exception:
             result = dict(status='unavailable')
         app_update_offer = result if result['status'] == 'available' else None
@@ -229,7 +268,7 @@ def main():
         def progress(percent):
             emit('app-update-download-progress', percent=percent, request_id=request_id)
         try:
-            folder = (args.state_dir or default_state_dir()) / 'app-updates' / offer['version']
+            folder = _app_updates_root() / offer['version']
             path = download_app_update(offer, folder, progress)
             if offer.get('installable'):
                 download_install_signature(offer, path)
@@ -368,12 +407,14 @@ def main():
             emit("audio-import-execute-result", result=result,
                  request_id=request_id, operation_id=controller.operation_id)
 
-        nonlocal update_thread
-        update_thread = Thread(target=execute, daemon=True)
-        update_thread.start()
+        nonlocal audio_thread
+        audio_thread = Thread(target=execute, daemon=True)
+        audio_thread.start()
 
     def run_diagnostic(camera, request_id):
         nonlocal last_diagnostic
+        if camera:
+            require_device_idle()
         if controller.busy or (thread is not None and thread.is_alive()) or (guided_thread is not None and guided_thread.is_alive()):
             raise ValueError('请先等待当前相机操作结束。')
         if camera:
@@ -741,6 +782,10 @@ def main():
             request = decode_request(raw)
             request_id = request.get('request_id')
             command = request['command']
+            if command in ('prepare_and_inspect', 'takeover', 'inspect', 'unlock', 'close',
+                           'backup', 'restore', 'update_fl23', 'update_ftp', 'update_exposure',
+                           'recover_custom_sound', 'environment', 'restart_preparation'):
+                require_device_idle()
             if command in ('start_usage', 'set_usage'):
                 try:
                     if command == 'start_usage':
@@ -827,7 +872,7 @@ def main():
                 thread.start()
                 continue
             if command == 'check_updates':
-                if controller.busy or (thread is not None and thread.is_alive()) or (guided_thread is not None and guided_thread.is_alive()) or (update_thread is not None and update_thread.is_alive()):
+                if controller.busy or (thread is not None and thread.is_alive()) or (guided_thread is not None and guided_thread.is_alive()) or update_or_audio_job_alive():
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 update_thread = Thread(target=run_update, args=(request_id,), daemon=True)
                 update_thread.start()
@@ -839,22 +884,22 @@ def main():
                     continue
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
-                update_thread = Thread(target=run_audio_slots, args=(request_id,), daemon=True)
-                update_thread.start()
+                audio_thread = Thread(target=run_audio_slots, args=(request_id,), daemon=True)
+                audio_thread.start()
                 continue
             if command == 'list_audio':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 run_audio_catalog(request_id)
                 continue
             if command == 'preview_audio':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 package_id = request.get('package_id')
                 sound_id = request.get('sound_id')
@@ -867,7 +912,7 @@ def main():
             if command == 'export_audio_package':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 required = ('path', 'package_id', 'version', 'title',
                             'description', 'author', 'license')
@@ -878,7 +923,7 @@ def main():
             if command == 'plan_audio_import':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 source = request.get('source')
                 if source not in ('local', 'market'):
@@ -899,7 +944,7 @@ def main():
             if command == 'plan_audio_import_batch':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 package_id = request.get('package_id')
                 if not isinstance(package_id, str) or not package_id:
@@ -909,7 +954,7 @@ def main():
             if command == 'confirm_audio_import':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 if (not isinstance(request.get('plan_digest'), str)
                         or not request['plan_digest']
@@ -920,7 +965,7 @@ def main():
             if command == 'gate_audio_import':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 plan_digest = request.get('plan_digest')
                 if not isinstance(plan_digest, str) or not plan_digest:
@@ -930,7 +975,7 @@ def main():
             if command == 'confirm_audio_import_batch':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 if (not isinstance(request.get('batch_digest'), str)
                         or not request['batch_digest']
@@ -941,7 +986,7 @@ def main():
             if command == 'gate_audio_import_batch':
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 batch_digest = request.get('batch_digest')
                 if not isinstance(batch_digest, str) or not batch_digest:
@@ -955,7 +1000,7 @@ def main():
                     continue
                 if (controller.busy or (thread is not None and thread.is_alive())
                         or (guided_thread is not None and guided_thread.is_alive())
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作或更新检查结束。')
                 plan_digest = request.get('plan_digest')
                 if not isinstance(plan_digest, str) or not plan_digest:
@@ -965,6 +1010,8 @@ def main():
             if command == 'guided_diagnostic':
                 try:
                     action = request.get('action')
+                    if action in ('start', 'restart', 'collect'):
+                        require_device_idle()
                     if action == 'start':
                         start_guided(request_id)
                     elif action == 'restart':
@@ -1003,9 +1050,10 @@ def main():
                 thread = Thread(target=run, args=(request_id,), daemon=True)
                 thread.start()
                 continue
-            if command in ('inspect', 'unlock', 'close', 'backup', 'restore', 'update_fl23', 'update_ftp', 'recover_custom_sound'):
+            if command in ('inspect', 'unlock', 'close', 'backup', 'restore', 'update_fl23', 'update_ftp', 'update_exposure', 'recover_custom_sound'):
                 if command=='update_fl23':controller.reserve_update(request.get('feature_id', 'fl23'), request.get('reinstall_confirmation'))
                 elif command=='update_ftp':controller.reserve_ftp_update()
+                elif command=='update_exposure':controller.reserve_exposure_update()
                 elif command=='recover_custom_sound':controller.reserve_custom_sound_recovery()
                 else:controller.reserve(command, request.get('backup_id') if command == 'restore' else None, reinstall_confirmation=request.get('reinstall_confirmation'))
                 emit('state', state=controller.snapshot(), request_id=request_id)
@@ -1032,12 +1080,17 @@ def main():
                 state = controller.acknowledge_check()
             elif command == 'disconnect_camera':
                 if ((thread is not None and thread.is_alive()) or guided_job_alive()
-                        or (update_thread is not None and update_thread.is_alive())):
+                        or update_or_audio_job_alive()):
                     raise ValueError('请等待当前相机操作结束。')
                 state = controller.disconnect_camera()
             elif command == 'shutdown':
-                if guided_job_alive():
-                    guided_thread.join()
+                if controller.busy:
+                    raise ValueError('请等待当前相机操作结束。')
+                # Slot reads/audio writes also own the session although they do
+                # not reserve controller.busy. Never close it beneath them.
+                for worker in (thread, guided_thread, audio_thread, update_thread):
+                    if worker is not None:
+                        worker.join()
                 state = controller.end_session()
                 emit('state', state=state, request_id=request_id)
                 break
@@ -1059,16 +1112,24 @@ def main():
     if guided_cancel is not None:
         guided_cancel.set()
     if thread is not None:
-        thread.join(timeout=5)
+        thread.join()
     if guided_thread is not None:
-        guided_thread.join(timeout=5)
+        guided_thread.join()
     if update_thread is not None:
-        update_thread.join(timeout=25)
+        update_thread.join()
+    if audio_thread is not None:
+        audio_thread.join()
+    # EOF may mean the GUI crashed while a writer was running. A grace
+    # timeout must never release capture or end a daemon transaction early.
+    # Cancellation above is observed only at the operation's own safe points.
     try:
         from ..usb.backend import close_capture_session
     except ImportError:
         close_capture_session = lambda: None
-    close_capture_session()
+    try:
+        controller.service.close_session()
+    finally:
+        close_capture_session()
 
 
 if __name__ == '__main__':

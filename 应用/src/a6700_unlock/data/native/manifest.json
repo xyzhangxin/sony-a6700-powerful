@@ -1,5 +1,5 @@
 {
-  "profile_sha256": "bedaa61604c57765b2eb0db1570a4de728310b6d2c1bf9abd63aa4ecfd14e513",
+  "profile_sha256": "c886c999c52b610f49c7d7d4a41bf9b4abdd272fa4a7c6be5c9fdeb38aaf5e13",
   "source_sha256": "53cd3393c07dfdb7a219cf73906862ac389df9d853a90d762deec777c0e37e82",
   "hardware_validation": "pending",
   "syscalls": {
@@ -9,12 +9,12 @@
   },
   "payloads": {
     "reader": {
-      "sha256": "02cb0a612317a27713725a41ba7ebb9db1014ec9618cff5fe6fc2c888b1ca3e1",
-      "bytes": 35184
+      "sha256": "c9ca7fbfcfb287f186f2c3f05244e811d46210ab19389de887a08b48a1b8da4c",
+      "bytes": 39280
     },
     "writer": {
-      "sha256": "f63837339d17e281741d87d1196a4b76e169f4217dc741d3bf7ab38221e811bd",
-      "bytes": 35520
+      "sha256": "7b84d2c8f81c40a41caacafa55282dea14922e063cbf45b7379018a3133c4176",
+      "bytes": 37920
     }
   }
 }

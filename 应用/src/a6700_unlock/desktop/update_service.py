@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import os
 import re
+import sys
 import uuid
 import zipfile
 
@@ -26,7 +27,12 @@ from ..audio_packages import (
 )
 from ..capability_packages import custom_shutter_sound_available
 from ..custom_sound_slots import valid_slot, slot_inventory
-from ..host_io import open_exclusive, sync_directory
+from ..host_io import (
+    default_user_cache_root,
+    is_directory_writable,
+    open_exclusive,
+    sync_directory,
+)
 from ..operations import default_state_dir
 from ..operations import make_directory
 from ..package_updates import LocalUpdateCache
@@ -56,14 +62,31 @@ class DesktopUpdateService:
                  api_base=API_BASE, adapter_set=None, sound_slot_reader=None,
                  audio_import_ready=False):
         root = Path(state_dir) if state_dir is not None else default_state_dir()
-        self.cache = LocalUpdateCache(root / "update-cache")
+        audio_root = root
+        if state_dir is None and sys.platform == "win32":
+            staged_names = (
+                "audio-candidates",
+                "audio-import-plans",
+                "audio-import-batches",
+                "audio-import-confirmations",
+                "audio-import-batch-confirmations",
+                "audio-exports",
+                "audio-previews",
+            )
+            if not all(is_directory_writable(root / name) for name in staged_names):
+                audio_root = default_user_cache_root() / "audio-staging"
+        cache_dir = root / "update-cache"
+        if state_dir is None and sys.platform == "win32" and not is_directory_writable(cache_dir):
+            cache_dir = default_user_cache_root() / "update-cache"
+        self.cache = LocalUpdateCache(cache_dir)
         self.root = root
-        self.audio_import_plans = root / "audio-import-plans"
-        self.audio_import_batches = root / "audio-import-batches"
-        self.audio_candidates = root / "audio-candidates"
-        self.audio_import_confirmations = root / "audio-import-confirmations"
-        self.audio_import_batch_confirmations = root / "audio-import-batch-confirmations"
-        self.audio_exports = root / "audio-exports"
+        self.audio_root = audio_root
+        self.audio_import_plans = audio_root / "audio-import-plans"
+        self.audio_import_batches = audio_root / "audio-import-batches"
+        self.audio_candidates = audio_root / "audio-candidates"
+        self.audio_import_confirmations = audio_root / "audio-import-confirmations"
+        self.audio_import_batch_confirmations = audio_root / "audio-import-batch-confirmations"
+        self.audio_exports = audio_root / "audio-exports"
         self.trusted_keys = load_trust_keys() if trusted_keys is None else trusted_keys
         self.client = UpdateClient(self.cache, self.trusted_keys,
                                    transport=transport, api_base=api_base)
@@ -222,7 +245,8 @@ class DesktopUpdateService:
             raise ValueError("音频包读取失败。") from exc
         batch = build_audio_import_batch_plan(
             candidates, origins,
-            capability_available=self._custom_shutter_sound_available())
+            capability_available=self._custom_shutter_sound_available(),
+            implementation_ready=self.audio_import_ready)
         for plan in batch["plans"]:
             self._save_audio_import_plan(plan)
         self._save_audio_import_batch_plan(batch)
@@ -335,7 +359,8 @@ class DesktopUpdateService:
                 raise ValueError("音频导入计划记录类型无效。")
             validate_audio_import_plan(json.loads(destination.read_text(encoding='utf-8')))
             return
-        temporary = self.audio_import_plans / (plan["digest"] + ".json.tmp")
+        temporary = self.audio_import_plans / (
+            plan["digest"] + ".json.tmp-" + uuid.uuid4().hex)
         try:
             descriptor = open_exclusive(temporary)
             with os.fdopen(descriptor, "w", encoding="utf-8") as output:
@@ -604,7 +629,7 @@ class DesktopUpdateService:
                 or hashlib.sha256(content).hexdigest() != sound["sha256"]):
             raise ValueError("音频文件校验失败。")
 
-        preview_dir = self.root / "audio-previews" if preview_dir is None else Path(preview_dir)
+        preview_dir = self.audio_root / "audio-previews" if preview_dir is None else Path(preview_dir)
         make_directory(preview_dir)
         for old in preview_dir.iterdir():
             if old.suffix in (".wav", ".tmp") and old.is_file() and not old.is_symlink():

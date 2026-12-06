@@ -59,6 +59,7 @@ class Window(Views,QMainWindow):
         self.audio_market = AudioMarketSession(library=audio_library, favorites_store=audio_favorites, parent=self)
         self.audio_slots = None
         self.audio_slots_busy = False
+        self.audio_slots_request = None
         self.audio_slots_loaded_op = None
         self.audio_import_flow_active = False
         self.audio_import_request = None
@@ -84,6 +85,7 @@ class Window(Views,QMainWindow):
             self.reset_audio_import_flow()
             self.audio_slots = None
             self.audio_slots_busy = False
+            self.audio_slots_request = None
             self.audio_slots_loaded_op = None
             self.client.start(self.physical)
             self.app_update_request = None
@@ -108,7 +110,7 @@ class Window(Views,QMainWindow):
             self.render_interrupted('本机服务未能启动。请保留完整目录，重新解压应用。')
 
     def camera_operation_active(self):
-        return bool(self.inflight or self.state.get('busy') or self.audio_import_flow_active)
+        return bool(self.inflight or self.state.get('busy') or self.audio_import_flow_active or self.audio_slots_busy)
 
     def _current_phase(self):
         return 'progress' if self.state.get('busy') else self.state.get('phase', 'notice')
@@ -172,6 +174,8 @@ class Window(Views,QMainWindow):
         self.refresh_chrome(self._current_phase())
 
     def open_camera_workspace(self):
+        if self.camera_operation_active():
+            return
         self.return_to_market_after_connect = False
         self.viewing_market = False
         self.render()
@@ -208,9 +212,15 @@ class Window(Views,QMainWindow):
         if not self.physical or self.camera_operation_active() or self.state.get('camera_disconnect') is not None:
             return
         self.audio_slots_busy = True
+        self.mode.setEnabled(False)
+        self.mode_segments.setEnabled(False)
         self.audio_slots = None
         self.reset_audio_import_flow()
-        self.client.send('refresh_audio_slots', request_id=uuid4().hex)
+        self.audio_slots_request = uuid4().hex
+        try:
+            self.client.send('refresh_audio_slots', request_id=self.audio_slots_request)
+        except (OSError, RuntimeError):
+            self.render_interrupted('相机槽位读取服务连接已中断，请重新启动本机服务后检查。')
 
     def reset_audio_import_flow(self):
         self.audio_import_flow_active = False
@@ -295,8 +305,8 @@ class Window(Views,QMainWindow):
         }
 
     def command(self, name, **values):
-        if name in ('prepare_and_inspect', 'inspect', 'unlock', 'close', 'update_fl23', 'update_ftp', 'recover_custom_sound', 'check_updates', 'disconnect_camera'):
-            if self.inflight or self.state.get('busy'):
+        if name in ('prepare_and_inspect', 'inspect', 'unlock', 'close', 'update_fl23', 'update_ftp', 'update_exposure', 'recover_custom_sound', 'check_updates', 'disconnect_camera'):
+            if self.camera_operation_active():
                 return
             if name == 'check_updates':
                 self._catalog_update_inflight = True
@@ -380,10 +390,10 @@ class Window(Views,QMainWindow):
             self.app_release = result
             self.show_app_update()
             return
-        if status == 'up-to-date':
-            self.app_release = None
-            self.app_update_archive = None
-            self.dismiss_app_update()
+        # The worker invalidates its offer after every unsuccessful check.
+        self.app_release = None
+        self.app_update_archive = None
+        self.dismiss_app_update()
         if self.manual_app_update:
             messages = {
                 'up-to-date': '当前已是最新应用版本。',
@@ -407,7 +417,7 @@ class Window(Views,QMainWindow):
         dialog.finished.connect(lambda _: self.clear_failure_feedback(dialog))
         dialog.show()
         self.dismiss_feedback_toast()
-        if not self.command('preview_failure_feedback'):
+        if not self.command('preview_failure_feedback', request_id=dialog.preview_request):
             self.failure_dialog.service_exited()
 
     def clear_failure_feedback(self, dialog):
@@ -456,7 +466,7 @@ class Window(Views,QMainWindow):
         self.feedback_dialog.show()
 
     def change_mode(self):
-        if self.state.get('busy') or self.inflight:
+        if self.camera_operation_active():
             return
         self.pending_mode = self.mode.currentIndex()
         self.transitioning = True; self.mode.setEnabled(False)
@@ -478,8 +488,11 @@ class Window(Views,QMainWindow):
         if self.app_download_progress is not None:
             self.finish_app_download({'status': 'download-failed'})
         self.app_update_request = None
+        if self.feedback_dialog is not None:self.feedback_dialog.service_exited()
         if self.failure_dialog is not None:self.failure_dialog.service_exited()
-        uncertain = self.audio_import_flow_active or self.inflight in ('unlock', 'close', 'update_fl23', 'update_ftp', 'recover_custom_sound') or (self.state.get('busy') and self.state.get('action') in ('unlock', 'close', 'recover_custom_sound'))
+        write_actions = ('unlock', 'close', 'restore', 'update_fl23', 'update_ftp', 'update_exposure', 'recover_custom_sound')
+        uncertain = (self.audio_import_flow_active or self.inflight in write_actions
+                     or (self.state.get('busy') and self.state.get('action') in write_actions))
         self.render_interrupted('结果待核实：服务在功能操作中退出。请保留本机记录，先重新检查，不要盲目重复写入。'
                                 if uncertain else '本机服务已退出。重新启动服务后，重新准备并连接相机。')
 
@@ -564,7 +577,10 @@ class Window(Views,QMainWindow):
             if hasattr(self, 'market_widget') and self.viewing_market:
                 self.market_widget.refresh()
         elif event.get('type') == 'audio-slots-result':
+            if not self.audio_slots_request or event.get('request_id') != self.audio_slots_request:
+                return
             result = event.get('result', {})
+            self.audio_slots_request = None
             self.audio_slots_busy = False
             if result.get('status') in ('observed', 'ready') and isinstance(result.get('slots'), list) and not result.get('error'):
                 self.audio_slots = result.get('slots')
@@ -576,6 +592,7 @@ class Window(Views,QMainWindow):
                 self.audio_error_text = result.get('error') or '相机槽位读取失败。'
             if hasattr(self, 'market_widget'):
                 self.market_widget.notify_install_state()
+            self.render()
         elif event.get('type') == 'audio-preview-result':
             result = event.get('result', {})
             pending = self._pending_preview_request
@@ -674,10 +691,22 @@ class Window(Views,QMainWindow):
                 self.market_widget.notify_install_state()
         elif event.get('type') == 'error':
             request_id = event.get('request_id')
+            if self.app_update_request and request_id == self.app_update_request:
+                if self.app_download_progress is not None:
+                    self.finish_app_download({'status': 'unavailable'})
+                else:
+                    self.finish_app_update({'status': 'unavailable'})
+                return
             if self.operation_request and request_id == self.operation_request:
                 self._catalog_update_inflight = False
                 self.inflight = None
                 self.operation_request = None
+            if self.audio_slots_request and request_id == self.audio_slots_request:
+                self.audio_slots_request = None
+                self.audio_slots_busy = False
+                self.audio_error_text = event.get('message') or '相机槽位读取请求未能执行。'
+                if hasattr(self, 'market_widget'):
+                    self.market_widget.notify_install_state()
             if self.audio_import_request and request_id == self.audio_import_request:
                 self.reset_audio_import_flow()
                 self.audio_error_text = event.get('message') or '声音导入请求未能执行。'
@@ -695,29 +724,36 @@ class Window(Views,QMainWindow):
         if box.clickedButton()==link:QDesktopServices.openUrl(QUrl('https://zadig.akeo.ie/'))
 
     def confirm_write(self, action, *, fl23_update=False, feature_id="fl23"):
-        if self.inflight or self.state.get('busy'):
+        if self.camera_operation_active():
             return
-        rows = [r for r in self.state.get('features', []) if r.get('selected') and r.get('available', True)]
+        features = self.state.get('features', [])
         revision = self.state.get('revision')
         if fl23_update:
-            rows = [r for r in self.state.get('features', []) if r['id'] == feature_id
+            rows = [r for r in features if r['id'] == feature_id
                     and r.get('available', True) and r.get('update_available')]
+        else:
+            rows = [r for r in features if r.get('selected') and r.get('available', True) and self.feature_selectable(r)]
         if not rows:
             return
+        migration = ((self.state.get('reinstallation_updates') or {}).get(feature_id)
+                     if fl23_update else self.state.get('reinstallation') if action == 'unlock' else None)
         target='enabled' if action=='unlock' else 'disabled'
-        affected=[r for r in rows if r.get('state')!=target or (action=='unlock' and r.get('update_available'))]
+        if migration and not fl23_update:
+            affected = [r for r in features if r.get('available', True) and r['id'] in migration['install_features']]
+        else:
+            affected = [r for r in rows if r.get('state') != target or (action == 'unlock' and r.get('update_available'))]
         if not affected:
             return
         selection={r['id'] for r in rows}
-        migration = ((self.state.get('reinstallation_updates') or {}).get(feature_id)
-                     if fl23_update else self.state.get('reinstallation') if action == 'unlock' else None)
-        dialog=OperationConfirmation(self,action,affected,self.physical,len(rows)-len(affected), migration=migration)
+        skipped = 0 if migration else len(rows) - len(affected)
+        dialog=OperationConfirmation(self,action,affected,self.physical,skipped, migration=migration)
         try:
             result=dialog.exec()
         finally:
             dialog.dim.hide();dialog.dim.deleteLater();dialog.deleteLater()
-        current={r['id'] for r in self.state.get('features',[]) if r.get('selected') and r.get('available',True)}
-        if result != OperationConfirmation.DialogCode.Accepted or self.inflight or not self.state.get('compatible'):
+        current={r['id'] for r in self.state.get('features',[])
+                 if r.get('selected') and r.get('available',True) and self.feature_selectable(r)}
+        if result != OperationConfirmation.DialogCode.Accepted or self.camera_operation_active() or not self.state.get('compatible'):
             return
         if self.state.get('revision') != revision:
             return
@@ -730,8 +766,10 @@ class Window(Views,QMainWindow):
             self.command(action, **extra)
 
     def closeEvent(self, event: QCloseEvent):
-        if self.state.get('busy') or self.inflight or self.audio_import_flow_active:
-            QMessageBox.information(self, '请等待当前操作', '正在操作，暂不能关闭。可请求取消并等待明确结果。')
+        if self.camera_operation_active():
+            detail = ('正在读取相机声音槽位，请等待读取结果后关闭。' if self.audio_slots_busy else
+                      '正在操作，暂不能关闭。可请求取消并等待明确结果。')
+            QMessageBox.information(self, '请等待当前操作', detail)
             event.ignore(); return
         if self.client.alive():
             self.closing = True; self.mode.setEnabled(False); self.command('shutdown'); event.ignore(); return

@@ -15,13 +15,16 @@ FEATURES = (
          description='主列表和编号 1～6 显示完整名称；不要求启用 FL2／FL3。'),
     dict(id='custom_shutter_sound', name='自定义快门声', requires=['sound'],
          description='使用 10 槽固定编号与开机常驻加载，导入和播放自定义快门 WAV；解锁需启用「电子快门声音」。'),
+    dict(id='cine_ei', name='Cine EI／Cine EI快速', requires=[],
+         description='解锁视频 Cine EI／Cine EI快速、Base ISO 800/2500 双档满锁与「Base ISO切换」自定义键，支持开机自动挂载。'),
 )
 FEATURE_IDS = tuple(row['id'] for row in FEATURES)
 PREPARING = '功能包安装组件缺失或校验未通过，请使用本版完整应用。'
 
 
 def feature_definitions(catalog, *, simulation=False, fl23_available=False,
-                        names_available=False, custom_sound_available=False):
+                        names_available=False, custom_sound_available=False,
+                        cine_ei_available=False):
     """Add package options without changing the bound fixed-sector catalogue."""
     rows = [dict(row) for row in catalog.data['features']]
     existing = {row['id'] for row in rows}
@@ -29,6 +32,7 @@ def feature_definitions(catalog, *, simulation=False, fl23_available=False,
         'fl23': fl23_available,
         'creative_look_names': names_available,
         'custom_shutter_sound': custom_sound_available,
+        'cine_ei': cine_ei_available,
     }
     for feature in FEATURES:
         if feature['id'] not in existing:
@@ -38,13 +42,15 @@ def feature_definitions(catalog, *, simulation=False, fl23_available=False,
     return rows
 
 
-def pending_rows(*, fl23_available=False, names_available=False, custom_sound_available=False):
+def pending_rows(*, fl23_available=False, names_available=False,
+                 custom_sound_available=False, cine_ei_available=False):
     # An old sparse inspection has no evidence about these options. In
     # particular, do not call an already modified camera "not installed".
     availability = {
         'fl23': fl23_available,
         'creative_look_names': names_available,
         'custom_shutter_sound': custom_sound_available,
+        'cine_ei': cine_ei_available,
     }
     return [dict(feature, state='unknown', available=available,
                  **({} if available else {'unavailable_reason': PREPARING}))
@@ -57,23 +63,25 @@ class LookOptions:
     fl23: bool = False
     creative_look_names: bool = False
     custom_shutter_sound: bool = False
+    cine_ei: bool = False
 
     def __post_init__(self):
         if (type(self.fl23) is not bool or type(self.creative_look_names) is not bool
-                or type(self.custom_shutter_sound) is not bool):
+                or type(self.custom_shutter_sound) is not bool or type(self.cine_ei) is not bool):
             raise ValueError('Creative Look options must be booleans')
 
     @property
     def flags(self):
         return (int(self.fl23)
                 | (int(self.creative_look_names) << 1)
-                | (int(self.custom_shutter_sound) << 2))
+                | (int(self.custom_shutter_sound) << 2)
+                | (int(self.cine_ei) << 3))
 
     @classmethod
     def from_flags(cls, flags):
-        if type(flags) is not int or not 0 <= flags <= 7:
+        if type(flags) is not int or not 0 <= flags <= 15:
             raise ValueError('Unknown Creative Look option flags')
-        return cls(bool(flags & 1), bool(flags & 2), bool(flags & 4))
+        return cls(bool(flags & 1), bool(flags & 2), bool(flags & 4), bool(flags & 8))
 
     @property
     def components(self):
@@ -86,6 +94,8 @@ class LookOptions:
             components.append('localized-look-names')
         if self.custom_shutter_sound:
             components.extend(('custom-shutter-sound-host', 'custom-sound-ten-slot-menu'))
+        if self.cine_ei:
+            components.append('cine-ei-boot-ram')
         return tuple(components)
 
 

@@ -159,6 +159,32 @@ class PackageUpdateTests(unittest.TestCase):
         with self.assertRaises(UpdateError):
             self.cache.active_adapter_set('stable', self.trusted, self.now)
 
+    def test_same_index_repairs_missing_audio_but_never_overwrites_corruption(self):
+        raw = self.make_index()
+        self.activate(raw)
+        path = self.cache.artifacts/self.audio_sha
+        path.unlink()
+        self.assertEqual(self.activate(raw)['status'], 'unchanged')
+        self.assertEqual(path.read_bytes(), self.audio_data)
+        self.assertEqual((self.cache.indexes/'stable.json').read_bytes(), raw)
+        path.write_bytes(b'corrupted')
+        with self.assertRaises(UpdateError): self.activate(raw)
+        self.assertEqual(path.read_bytes(), b'corrupted')
+        self.assertEqual((self.cache.indexes/'stable.json').read_bytes(), raw)
+
+    def test_replenishing_revoked_cache_keeps_revocation_and_exact_index(self):
+        raw = self.make_index(revoked=[self.adapter['digest'], self.audio_sha])
+        self.activate(raw)
+        for digest in (self.sha, self.audio_sha): (self.cache.artifacts/digest).unlink()
+        self.activate(raw)
+        with self.assertRaises(UpdateError):
+            self.cache.active_adapter_set('stable', self.trusted, self.now)
+        with self.assertRaises(UpdateError):
+            self.cache.active_audio_bundles('stable', self.trusted, self.now)
+        self.assertEqual(self.cache.active_adapter_set('stable', self.trusted, self.now,
+            for_write=False)['adapter_set']['digest'], self.adapter['digest'])
+        self.assertEqual((self.cache.indexes/'stable.json').read_bytes(), raw)
+
     def test_symlinked_cache_artifact_is_not_accepted(self):
         self.activate(self.make_index())
         path = self.cache.artifacts / self.sha

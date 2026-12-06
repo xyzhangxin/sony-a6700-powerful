@@ -47,7 +47,7 @@ class OperationConfirmation(QDialog):
         if action=='close':
             body.addWidget(label('将先恢复相关机身默认设置并独立回读，再关闭固件功能；设置结果不明时不会继续写固件。','muted'))
             for feature in features:
-                if feature['id'] in ('native_english','ftp') and feature.get('close_notice'):
+                if feature['id'] in ('native_english','ftp','cine_ei') and feature.get('close_notice'):
                     body.addWidget(label(feature['close_notice'],'muted'))
         if not migration and any(f['id']=='fl23' for f in features):
             body.addWidget(label('关闭 FL2／FL3 会完整卸载其专属支持，保留其他已解锁功能。完成后务必断电重启，再检查创意外观菜单。' if action=='close' else 'FL2／FL3 与其他功能依次执行、分别核验；若中途失败，已完成的部分不会自动全部撤回，请先检查结果。','muted'))
@@ -55,6 +55,8 @@ class OperationConfirmation(QDialog):
             body.addWidget(label('中文名称可独立关闭；未选择关闭的 FL2／FL3 保持。' if action=='close' else '中文名称覆盖主列表及编号 1～6；未选择的 FL2／FL3 保持当前状态。','muted'))
         if not migration and any(f['id']=='custom_shutter_sound' for f in features):
             body.addWidget(label('关闭会清除全部 10 个自定义声音槽及其设置。重新安装后，需要重新导入音频。基础「电子快门声音」可单独保留。' if action=='close' else '解锁自定义快门声会自动启用「电子快门声音」，写入 23 扇区菜单与十槽底座；断电取出电池至少 10 秒后装回，保持 USB 断开开机，待「电子快门声」显示槽位后再检查或连接。','muted'))
+        if not migration and any(f['id']=='cine_ei' for f in features):
+            body.addWidget(label('关闭 Cine EI 会撤回其开机挂载支持，保留其他已解锁功能。请先将 Log拍摄 切回「关」或「灵活ISO」，并取消所有「Base ISO切换」自定义键绑定。' if action=='close' else 'Cine EI／Cine EI快速采用开机常驻 RAM 挂载，不改写 WBI／CP 固件区；断电重启后约 15–30 秒生效。','muted'))
         line(layout)
         if (action=='close' or migration) and any(f['id']=='custom_shutter_sound' for f in features):
             warning=label('本次会清空 10 个自定义声音槽及设置，请保留原始音频。','amber')

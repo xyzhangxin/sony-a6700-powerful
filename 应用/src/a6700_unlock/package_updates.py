@@ -268,6 +268,7 @@ class LocalUpdateCache:
                                       index["channel"], now)
         current_raw = None
         current = None
+        unchanged = False
         try:
             current = self._current(index["channel"], trusted_keys, now)
             current_raw = self.indexes.joinpath(index["channel"] + ".json").read_bytes()
@@ -279,7 +280,7 @@ class LocalUpdateCache:
             if current["sequence"] == index["sequence"]:
                 if current_raw != index["raw_envelope"]:
                     raise UpdateError("同一更新序号绑定了不同内容")
-                return dict(status="unchanged", sequence=index["sequence"])
+                unchanged = True
         if sum(artifact["kind"] == "adapter-set" for artifact in index["artifacts"]) != 1:
             raise UpdateError("更新索引必须精确对应一个适配集")
         for artifact in index["artifacts"]:
@@ -288,6 +289,10 @@ class LocalUpdateCache:
             if artifact["id"] not in artifact_bytes:
                 raise UpdateError("缓存附件尚未下载完整：" + artifact["id"])
             self._store_artifact(artifact, artifact_bytes[artifact["id"]])
+        if unchanged:
+            # Same signed index can replenish missing cache files. Existing
+            # bytes are still independently checked and never overwritten.
+            return dict(status="unchanged", sequence=index["sequence"])
         _atomic_replace(self.indexes / (index["channel"] + ".json"), index["raw_envelope"])
         return dict(status="activated", sequence=index["sequence"])
 

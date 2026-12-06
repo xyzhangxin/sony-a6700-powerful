@@ -178,6 +178,12 @@
       "name": "is_operating_shoot_set_registration_recall",
       "width": 1,
       "address": 148378708
+    },
+    {
+      "id": 1127,
+      "name": "setting_log_shooting",
+      "width": 4,
+      "address": 148073816
     }
   ],
   "guards": [
@@ -255,17 +261,22 @@
       "address": 49766940,
       "size": 32,
       "sha256": "dbe53a7f9b035888d508cae047800386839cda37ac415144b40ad0fe12abd918"
+    },
+    {
+      "address": 49765024,
+      "size": 32,
+      "sha256": "fb5e0004e386683c951975b65c8997b49a4c62fff6ac556d2189fa6c6c5d6cef"
     }
   ],
   "library_sha256": "551d1dbd8765ed2301131a5fb89234b0197cc822ef7aa5cf6f737e251395b3f1",
   "library_guard_sha256": "fa00b88297e51d605c710425adddf32df9547b140d8ad87d36e82a39e57071c0",
-  "payload_sha256": "b9b7f57cb563e53a0feee528978eb70ebc93409eff7ff853dc0a22c25fdb5d68",
+  "payload_sha256": "3c7393ae7e7bf487dfbd3d4dd4b2c45f529a9833d31033a17d992ec00fcd1de8",
   "sources": {
-    "close-state-source.c": "433d58f8b233357c46bf7c9750592fd05484a235eda22b2cd3a4ceecc691ca83",
+    "close-state-source.c": "9aa0026b44282113d04043ff5d05a08751a045ab9719046966336e4bc4504508",
     "close-state-sha256.h": "85dc96693857e6f4b9f9035e5c5b02b80a49ab44082f0c19dc46cd5c0400238e",
-    "close-state-profile.h": "c329697f997c824134ed02bf3722961ca9b7849a6bbad13338c1f3a9041bbbe4"
+    "close-state-profile.h": "834518a493c3e1c585bd55f193b3853153a3d79514c46a5cbf2cbfd9026f60f5"
   },
-  "native_source_sha256": "cc96fddc7a86630160bf166336c97479bab78665298e99568c1711732a9f58dc",
+  "native_source_sha256": "d8a48577ea80ff70157b6ad51648fcefd9fe1c8ffb58dd8427264cca426af7f8",
   "readonly": true,
   "resource_guards": [
     {

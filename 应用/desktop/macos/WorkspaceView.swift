@@ -12,6 +12,7 @@ struct WorkspaceView: View {
     private var eligible: [FeatureRow] { available.filter { $0.canSelect(action) } }
     private var selected: [FeatureRow] { eligible.filter { $0.selected == true } }
     private var migration: ReinstallationPlan? { action == "unlock" ? model.state?.reinstallation : nil }
+    private var reinstallationError: String? { action == "unlock" ? model.state?.reinstallation_error : nil }
     private var affected: [FeatureRow] {
         if let migration { return available.filter { migration.install_features.contains($0.id) } }
         return selected.filter { $0.state != (action == "unlock" ? "enabled" : "disabled") || (action == "unlock" && $0.update_available == true) }
@@ -19,9 +20,13 @@ struct WorkspaceView: View {
     private var hasUpdates: Bool { action == "unlock" && affected.contains { $0.update_available == true } }
     private var dependencyIssue: String? {
         if action == "unlock" {
+            let planned = Set(migration?.install_features ?? [])
             for feature in affected {
                 for id in feature.requires ?? [] {
-                    if let dependency = features.first(where: { $0.id == id }), dependency.state != "enabled", dependency.selected != true {
+                    if let dependency = features.first(where: { $0.id == id }),
+                       dependency.state != "enabled",
+                       dependency.selected != true,
+                       !planned.contains(id) {
                         return "\(feature.title)需要\(dependency.title)，请同时选中。"
                     }
                 }
@@ -134,10 +139,12 @@ struct WorkspaceView: View {
                                     if action == "unlock" && feature.update_available == true {
                                         Button("更新 " + feature.title) {
                                             if feature.id == "ftp" { model.send("update_ftp") }
+                                            else if feature.id == "exposure" { model.send("update_exposure") }
                                             else { confirmOperation("update_fl23", rows: [feature]) }
                                         }
                                         .buttonStyle(.bordered).tint(UI.accent).controlSize(.small)
-                                        .accessibilityHint(feature.id == "ftp" ? "仅更新 FTP" : "确认关闭并重装相关组合，先核对弹窗中的影响范围")
+                                        .disabled(model.isBusy)
+                                        .accessibilityHint(feature.id == "ftp" ? "仅更新 FTP" : feature.id == "exposure" ? "仅更新灵活曝光自定义键能力，保留现有按键设置" : "确认关闭并重装相关组合，先核对弹窗中的影响范围")
                                     }
                                     if feature.id == "custom_shutter_sound" && model.customSoundRecoverable {
                                         recoverCustomSoundButton(disabled: model.isBusy)
@@ -280,6 +287,10 @@ struct WorkspaceView: View {
                 Text(issue).font(.system(size: 11)).foregroundColor(UI.amber)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
             }
+            if let reinstallError = reinstallationError {
+                Text(reinstallError).font(.system(size: 11)).foregroundColor(UI.amber)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
+            }
             if action == "close" && affected.contains(where: { $0.id == "dynamic_active" }) {
                 Text("关闭前，请先在相机中将录像防抖切回「增强」或「标准」。")
                     .font(.system(size: 11)).foregroundColor(UI.amber)
@@ -325,7 +336,7 @@ struct WorkspaceView: View {
                 Text((physical ? "" : "演示：") + (action == "unlock" ? "\(migration != nil ? "重装" : hasUpdates ? "解锁或更新" : "解锁") \(affected.count) 项" : "恢复设置并关闭 \(selected.count) 项"))
                     .frame(maxWidth: .infinity)
             }.buttonStyle(PrimaryStyle(destructive: action == "close"))
-                .disabled((action == "close" ? selected.isEmpty : affected.isEmpty) || dependencyIssue != nil || model.isBusy)
+                .disabled((action == "close" ? selected.isEmpty : affected.isEmpty) || dependencyIssue != nil || reinstallationError != nil || model.isBusy)
             Text(physical
                  ? (migration != nil ? ("确认后先关闭上述组合，再安装最新版。" + (migration?.clears_audio == true ? "自定义声音槽将清空。" : "")) : action == "close" ? "一次完成：先恢复默认设置，再关闭固件功能并独立回读。" : "只修改所选功能，每次执行前会重新检查。")
                  : "演示不会连接或修改真实相机。")

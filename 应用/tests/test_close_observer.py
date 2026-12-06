@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
+import io
 import json
 from pathlib import Path
 import struct
@@ -9,9 +10,13 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import uuid
+import zipfile
 
+from a6700_unlock.close_preparation import prepare_close
 from a6700_unlock.close_state import observer_assets,observer_request,parse_observer,read_ftp_state
 from a6700_unlock.device_protocol import DeviceError
+from a6700_unlock.failure_feedback import FailureTrace, build_failure_archive, failure_details
 
 
 def reply(nonce,manifest):
@@ -86,6 +91,63 @@ class ObserverTests(unittest.TestCase):
             with self.assertRaises(OSError):read_ftp_state(backend,self.nonce)
         self.assertTrue(backend._fl23_transport_uncertain)
         self.assertEqual(calls,[1])
+    def test_reinstallation_archive_keeps_failed_observer_and_its_request_timeline(self):
+        from a6700_unlock.close_state import read_close_state
+
+        def observe(binary, config):
+            raw = bytearray(reply(config[8:24].hex(), self.manifest))
+            index = next(i for i, row in enumerate(self.manifest['fields']) if row['id'] == 0x18)
+            shadow_offset = 300 + index * 16 + 8 + self.manifest['fields'][index]['width']
+            raw[shadow_offset] = 2
+            return raw
+
+        @contextmanager
+        def service(backend, directory, *, trace):
+            with trace.attempt('prepare_service') as step:
+                step['reply'] = 'accepted'
+            yield observe
+            with trace.attempt('restore_service') as step:
+                step['reply'] = 'accepted'
+
+        backend = SimpleNamespace(channel=SimpleNamespace(send=lambda *_: (0, b'\x01')))
+        backend.read_close_state = lambda ids, nonce: read_close_state(backend, ids, nonce)
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch('a6700_unlock.operations.default_state_dir', return_value=Path(tmp)), \
+                patch('a6700_unlock.fl23_package.service_files', service):
+            preparation = prepare_close(backend, ['sound'], Path(tmp), apply=False)
+            local = json.loads(next(Path(tmp).glob('runs/*/result.json')).read_text(encoding='utf-8'))
+
+        self.assertEqual(preparation['status'], 'required')
+        self.assertEqual(local['observation'], dict(reason='shadow_mismatch', field='movie_recording_status_2nd',
+                                                    current=0, shadow=2))
+        preparation['observation_result'].update(run_directory='/private/path', nonce='private-nonce')
+        preflight = dict(action='close', status='close-preparation-required', close_preparation=preparation,
+                         write_attempted=False, plan=dict(compatible=True))
+        outcome = dict(components=[dict(action='close', result=dict(
+            status='close-preparation-required', ordinary_close_preflight=preflight))], close_preparation=preparation)
+        identity = str(uuid.uuid4())
+        snapshot = dict(action='unlock', operation_id=identity, result=dict(status='close-preparation-required'))
+        trace = FailureTrace()
+        trace.begin(identity)
+        report = trace.report(snapshot, outcome)
+        self.assertIn('close_observer_shadow_mismatch_movie_recording_status_2nd',
+                      {row['step_id'] for row in report['events']})
+        files = failure_details(report, outcome, snapshot)
+        with zipfile.ZipFile(io.BytesIO(build_failure_archive(report, files))) as archive:
+            prefix = 'subtransactions/01-reinstall_close/subtransactions/01-ordinary_close_preflight/'
+            result = json.loads(archive.read(prefix + 'close-observation/result.json'))
+            self.assertEqual(result['observation'], local['observation'])
+            self.assertTrue(result['service_restore_verified'])
+            self.assertFalse(result['settings_write_attempted'])
+            requests = json.loads(archive.read(prefix + 'close-observation/requests.json'))['steps']
+            self.assertEqual([(row['operation'], row['reply']) for row in requests],
+                             [('prepare_service', 'accepted'), ('observe_settings', 'accepted'),
+                              ('read_saved_setting', 'accepted'), ('read_saved_setting', 'accepted'),
+                              ('restore_service', 'accepted')])
+            self.assertIn(prefix + 'plan.json', archive.namelist())
+            for name in archive.namelist():
+                self.assertNotIn(b'private', archive.read(name))
+
     def test_service_restore_failure_does_not_return_success(self):
         @contextmanager
         def service(*_,**kwargs):

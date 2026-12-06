@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -73,7 +74,7 @@ def _check_legacy_release(current_version=__version__, *, system=None, machine=N
         release = (fetch or _fetch_latest)()
     except HTTPError as exc:
         return {'status': 'rate-limited' if exc.code in (403, 429) else 'unavailable'}
-    except (URLError, OSError):
+    except (URLError, OSError, HTTPException):
         return {'status': 'offline'}
     except ValueError:
         return {'status': 'unavailable'}
@@ -176,7 +177,7 @@ def download_app_update(offer, directory: Path, progress, *, open_asset=None):
     if offer.get('signed_index'):
         try:
             return _download_one(offer, directory, progress, open_asset=open_asset, mirror=True)
-        except (OSError, URLError, ValueError):
+        except (OSError, URLError, HTTPException, ValueError):
             pass
     return _download_one(offer, directory, progress, open_asset=open_asset)
 
@@ -367,7 +368,7 @@ def check_app_update(current_version=__version__, *, system=None, machine=None, 
                     delay = max(delay, min(3600, max(60, int(exc.headers.get('Retry-After', '600')))))
                 except (ValueError, TypeError, AttributeError):
                     delay = max(delay, 600)
-        except (URLError, OSError):
+        except (URLError, OSError, HTTPException):
             failures.append('offline')
         except (ValueError, TypeError):
             failures.append('unavailable')

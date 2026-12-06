@@ -61,11 +61,116 @@ class WindowsDriverTests(unittest.TestCase):
             session = driver.DriverSession(folder)
             with patch.object(driver, '_runas', return_value=123), \
                  patch.object(driver, '_current_msc', side_effect=[dict(winusb=False), dict(winusb=True)]), \
+                 patch.object(session, '_exit_code', return_value=None), \
                  patch.object(driver, 'driver_state', return_value=dict(winusb=False)), \
                  patch.object(driver, 'service_staged', return_value=True), \
                  patch.object(driver.time, 'sleep') as wait:
                 self.assertIs(session.start(), session)
                 wait.assert_called_once()
+
+    def test_installer_failure_keeps_exit_code_without_capturing_output(self):
+        with patch.object(driver, 'driver_arguments', return_value=['fixed-wdi']), \
+             patch.object(driver.subprocess, 'run', return_value=SimpleNamespace(returncode=-9, stdout='private details')):
+            with tempfile.TemporaryDirectory() as folder:
+                with self.assertRaises(DeviceError) as caught:
+                    driver.bind(0x0e76, folder)
+        self.assertEqual(driver._failure_details(caught.exception, 'msc-bind'),
+                         dict(phase='msc-bind', reason='installer-exit', exit_code=-9))
+
+    def test_worker_failure_survives_status_file_and_primary_feedback_redaction(self):
+        from a6700_unlock.host_diagnostics import host_diagnostics, host_events
+        from a6700_unlock.failure_feedback import FailureTrace
+        from a6700_unlock.feedback import build_feedback
+        import uuid
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); status = root/'status.json'; request = root/'request.json'
+            request.write_text(json.dumps(dict(schema=1, status_path=str(status),
+                stop_path=str(root/'stop'), destination=str(root/'wdi'))), encoding='utf-8')
+            failure = driver._driver_error('private installer path', 'installer-exit', exit_code=5)
+            with patch.object(driver, 'is_admin', return_value=True), \
+                 patch.object(driver, '_current_msc', return_value=dict(pid=0x0e76, winusb=False)), \
+                 patch.object(driver, 'bind', side_effect=failure):
+                self.assertEqual(driver.run_worker(request), 1)
+            frame = json.loads(status.read_text(encoding='utf-8'))
+            self.assertEqual(frame['failure'], dict(phase='msc-bind', reason='installer-exit', exit_code=5))
+            frame['failure']['private_field'] = 'private identifier'
+            session = driver.DriverSession(root)
+            with host_diagnostics() as evidence, \
+                 patch.object(driver, '_runas', return_value=123), \
+                 patch.object(session, '_status', return_value=frame):
+                with self.assertRaises(DeviceError):session.start()
+            self.assertNotIn('private', str(evidence))
+            trace = FailureTrace(); operation = str(uuid.uuid4()); trace.begin(operation)
+            state = dict(action='inspect', operation_id=operation, result=dict(status='error', error='unknown'))
+            report = trace.report(state, host_evidence=evidence)
+            events = {e['step_id'] for e in build_feedback(report)['diagnostic']['events']}
+            self.assertTrue({'host_driver_msc-bind_installer-exit', 'host_driver_exit_code_5'} <= events)
+            self.assertNotIn('private', str(report))
+
+    def test_driver_failure_evidence_rejects_unbounded_or_unapproved_fields(self):
+        from a6700_unlock.host_diagnostics import safe_driver_failure
+        self.assertIsNone(safe_driver_failure(dict(phase='private path', reason='worker-error')))
+        self.assertIsNone(safe_driver_failure(dict(phase=[], reason='worker-error')))
+        self.assertIsNone(safe_driver_failure(dict(phase='helper-wait', reason='raw exception')))
+        self.assertEqual(safe_driver_failure(dict(phase='helper-wait', reason='helper-exited',
+            exit_code=True, errno=2**40, winerror=5, raw='private')),
+            dict(phase='helper-wait', reason='helper-exited', winerror=5))
+
+    def test_helper_exit_observer_preserves_native_handle_and_exit_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = driver.DriverSession(folder)
+            session.handle = 0x1234567812345678
+            kernel = Mock()
+            def read_code(handle, output):
+                self.assertEqual(handle.value, session.handle)
+                output._obj.value = native_code
+                return 1
+            kernel.GetExitCodeProcess.side_effect = read_code
+            with patch.object(driver.ctypes, 'WinDLL', return_value=kernel, create=True):
+                for native_code, expected in ((259, None), (0, 0), (1, 1)):
+                    self.assertEqual(session._exit_code(), expected)
+                self.assertEqual(kernel.GetExitCodeProcess.argtypes[0], driver.wintypes.HANDLE)
+            kernel.CloseHandle.assert_not_called()
+            with self.assertRaises(DeviceError):
+                session.handle = None
+                session._exit_code()
+
+    def test_driver_helper_exit_without_ready_status_fails_without_full_timeout(self):
+        for code in (0, 1, 0xc0000005):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                session = driver.DriverSession(folder)
+                with patch.object(driver, '_runas', return_value=123), \
+                     patch.object(driver, '_current_msc', return_value=None), \
+                     patch.object(session, '_exit_code', return_value=code, create=True), \
+                     patch.object(driver.time, 'monotonic', side_effect=[0, 0, 361]), \
+                     patch.object(driver.time, 'sleep') as sleep:
+                    with self.assertRaisesRegex(DeviceError, '驱动助手已退出'):
+                        session.start()
+                sleep.assert_not_called()
+
+    def test_completed_ready_helper_allows_msc_reenumeration_before_return(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = driver.DriverSession(folder)
+            with patch.object(driver, '_runas', return_value=123), \
+                 patch.object(session, '_status', return_value={'stage':'service_ready'}), \
+                 patch.object(driver, '_current_msc', side_effect=[None, dict(winusb=True)]), \
+                 patch.object(session, '_exit_code', side_effect=AssertionError('ready helper must not be treated as a crash')), \
+                 patch.object(driver.time, 'sleep') as sleep:
+                self.assertIs(session.start(), session)
+                sleep.assert_called_once_with(.25)
+
+    def test_driver_helper_final_status_race_is_read_before_reporting_exit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = driver.DriverSession(folder)
+            with patch.object(driver, '_runas', return_value=123), \
+                 patch.object(driver, '_current_msc', return_value=dict(winusb=True)), \
+                 patch.object(driver, 'driver_state', return_value=dict(winusb=False)), \
+                 patch.object(driver, 'service_staged', return_value=False), \
+                 patch.object(session, '_exit_code', return_value=0), \
+                 patch.object(session, '_status', side_effect=[{}, {'stage':'service_ready'}, {'stage':'service_ready'}]), \
+                 patch.object(driver.time, 'sleep') as sleep:
+                self.assertIs(session.start(), session)
+                sleep.assert_not_called()
 
     def test_helper_error_wins_over_staged_driver_and_closes_session(self):
         with tempfile.TemporaryDirectory() as folder:

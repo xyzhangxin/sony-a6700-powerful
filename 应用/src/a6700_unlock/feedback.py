@@ -73,7 +73,7 @@ def build_feedback(result, description='', *, email=''):
     if result.get('mode') == 'operation_failure':
         action = result.get('action')
         diagnostic.update(
-            action='update' if action in ('update_fl23', 'update_ftp', 'recover_custom_sound') else 'close' if action == 'restore' else action,
+            action='update' if action in ('update_fl23', 'update_ftp', 'update_exposure', 'recover_custom_sound') else 'close' if action == 'restore' else action,
             transaction_status=result['transaction_status'], error_code=result['error_code'],
             stage_id=result['stage_id'], events=result.get('events', []))
         if result.get('package_set_sha256'):
@@ -165,9 +165,32 @@ def _save(path, data):
 
 def _error_code(raw):
     try:
-        return json.loads(raw).get('error', {}).get('code', 'unknown')
+        code = json.loads(raw).get('error', {}).get('code')
+        return code if isinstance(code, str) else 'unknown'
     except (ValueError, AttributeError, TypeError):
         return 'unknown'
+
+
+def _http_failure(exc):
+    with exc:
+        code = _error_code(exc.read())
+    if exc.code == 429 and code != 'daily_budget_exceeded':
+        code = 'rate_limited'
+    retry = (exc.headers or {}).get('Retry-After', '')
+    retry_after = min(86400, int(retry)) if re.fullmatch(r'[0-9]{1,12}', str(retry)) else 0
+    return dict(error_code=code, http_status=exc.code, retry_after=retry_after)
+
+
+def _submission_content(payload):
+    # An upgrade may change the producer version/channel while a previously
+    # acknowledged report is waiting for its attachment. Compare its contents
+    # without replacing the original server identity or re-uploading the JSON.
+    diagnostic = dict(payload['diagnostic'])
+    for field in ('app_version', 'core_version', 'adapter_version', 'channel'):
+        diagnostic.pop(field, None)
+    content = dict(payload, diagnostic=diagnostic)
+    content.pop('feedback_id', None)
+    return content
 
 
 def _request_with_retries(opener, request, attempts=3, timeout=15, *, retry_storage=False):
@@ -211,8 +234,7 @@ def upload_feedback(result, description='', state_dir=None, api_base=API_BASE, o
         if sent_record.is_symlink() or sent_record.stat().st_size > 2 * 1024 * 1024:
             raise ValueError('已发送反馈记录无效。')
         saved_sent = json.loads(sent_record.read_text(encoding='utf-8'))
-        if {k: v for k, v in saved_sent['payload'].items() if k != 'feedback_id'} == \
-                {k: v for k, v in candidate.items() if k != 'feedback_id'}:
+        if _submission_content(saved_sent['payload']) == _submission_content(candidate):
             # JSON was already accepted. Reuse its identity for attachment
             # retries instead of creating a second feedback for the same form.
             feedback_id = saved_sent['payload']['feedback_id']
@@ -287,17 +309,15 @@ def upload_feedback(result, description='', state_dir=None, api_base=API_BASE, o
         return dict(status='error', error='云端返回内容未确认，报告仍保留在本机。',
                         feedback_id=feedback['feedback_id'])
     except urllib.error.HTTPError as exc:
-        with exc:
-            code = _error_code(exc.read())
+        failure = _http_failure(exc)
+        code = failure['error_code']
         status = {'rate_limited': 'rate_limited', 'daily_budget_exceeded': 'rate_limited',
                   'feedback_conflict': 'conflict', 'feedback_unavailable': 'unavailable',
                   'feedback_expired': 'unavailable', 'feedback_paused': 'paused'}.get(code, 'error')
         message = ('今日反馈接收额度已满，报告保留在本机。' if code == 'daily_budget_exceeded' else
                    '上传过于频繁，请稍后重试，报告保留在本机。' if code == 'rate_limited' else
                    '云端暂未接收；已保留同一份待发送报告，可使用原报告重试。')
-        retry = (exc.headers or {}).get('Retry-After', '')
-        return dict(status=status, error_code=code, http_status=exc.code, feedback_id=feedback['feedback_id'],
-                    retry_after=min(86400, int(retry)) if str(retry).isdigit() else 0, error=message)
+        return dict(status=status, **failure, feedback_id=feedback['feedback_id'], error=message)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         detail = str(getattr(exc, 'reason', exc) or exc).strip()
         return dict(status='unknown', feedback_id=feedback['feedback_id'],
@@ -339,9 +359,7 @@ def retry_saved_feedback(record_id, state_dir, *, opener=None, api_base=API_BASE
         path.replace(sent/path.name)
         return dict(status='received', feedback_id=payload['feedback_id'], legacy_summary_only=True)
     except urllib.error.HTTPError as exc:
-        with exc:
-            code = _error_code(exc.read())
-        return dict(status='rate_limited' if exc.code == 429 else 'error', error_code=code, http_status=exc.code,
+        return dict(status='rate_limited' if exc.code == 429 else 'error', **_http_failure(exc),
                     error='旧版待发送反馈暂未接收，仍保留在本机。')
     except (urllib.error.URLError, TimeoutError, OSError):
         return dict(status='unknown', error='旧版待发送反馈连接失败，仍保留在本机。')
@@ -381,11 +399,11 @@ def upload_artifact(result, state_dir=None, api_base=API_BASE, opener=None, *, r
             return dict(status='received', bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
         return dict(status='error', error='ZIP 附件返回内容未确认，已保留在本机。')
     except urllib.error.HTTPError as exc:
-        with exc:
-            code = _error_code(exc.read())
+        details = _http_failure(exc)
         if exc.code == 404:
-            return dict(status='unavailable', error='云端尚未提供 ZIP 附件接口，ZIP 已保留在本机。')
-        return dict(status='error', error_code=code,
+            return dict(status='unavailable', **details,
+                        error='云端未找到可接收此附件的反馈记录或接口，ZIP 已保留在本机，请重新导出报告。')
+        return dict(status='error', **details,
                     error='ZIP 附件未接收，已保留在本机，可稍后手动重试。')
     except (urllib.error.URLError, TimeoutError, OSError):
         return dict(status='unknown', error='ZIP 上传结果未确认，已保留在本机，可稍后手动重试。')

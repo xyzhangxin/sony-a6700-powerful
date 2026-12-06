@@ -26,7 +26,7 @@ class CapabilityPackageTests(unittest.TestCase):
         self.assertEqual(self.adapter['schema'], ADAPTER_SET_SCHEMA)
         self.assertEqual(self.adapter['profile_sha256'], self.profile.digest)
         self.assertEqual(self.adapter['catalog_sha256'], self.profile.catalog.digest)
-        self.assertEqual(len(self.adapter['packages']), 10)
+        self.assertEqual(len(self.adapter['packages']), 11)
         self.assertEqual(self.adapter['digest'], builtin_adapter_set(self.profile)['digest'])
         versions = package_versions(self.adapter)
         self.assertEqual(versions['fl23']['workflow_revision'], 1)
@@ -99,7 +99,7 @@ class CapabilityPackageTests(unittest.TestCase):
             validate_adapter_set(self.resign(unknown))
         cyclic = deepcopy(self.adapter)
         cyclic['packages'][0]['dependencies'] = ['fl23']
-        cyclic['packages'][-2]['dependencies'] = ['ftp']
+        next(p for p in cyclic['packages'] if p['package_id'] == 'fl23')['dependencies'] = ['ftp']
         with self.assertRaises(CapabilityPackageError):
             validate_adapter_set(self.resign(cyclic))
 

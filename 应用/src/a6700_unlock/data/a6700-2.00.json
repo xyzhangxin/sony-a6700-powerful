@@ -5753,16 +5753,16 @@
       ]
     },
     {
-      "id": "native-english-menu-predicate",
-      "feature": "native_english",
-      "image": "app",
-      "offset": 36733176,
       "disabled": "f4179f1a",
       "enabled": "34008052",
+      "feature": "native_english",
+      "id": "native-english-menu-predicate",
+      "image": "app",
       "known_values": [
         "f4179f1a",
         "34008052"
       ],
+      "offset": 36733176,
       "purpose": "Enable only the native English choice predicate; no region or Backup writes",
       "sources": [
         "Sony_research_6700@55054b91319393c598246c2e8302f84c0f74eab0/research/ENGLISH_LANGUAGE_CANDIDATE.md"
@@ -7509,6 +7509,903 @@
       ],
       "offset": 240961836,
       "purpose": "0x631 option 0x4a8 WBI runtime support"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773420",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58143776,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773421",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58143777,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773425",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58143781,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773540",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58144064,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773541",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58144065,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773545",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58144069,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773660",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58144352,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773661",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58144353,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3773665",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 58144357,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f06f84",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66088836,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f06f94",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66088852,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f06fa4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66088868,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0771c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66090780,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0772c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66090796,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0773c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66090812,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f07eb4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66092724,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f07ec4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66092740,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f07ed4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66092756,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0b3dc",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66106332,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0b3ec",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66106348,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0b3fc",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66106364,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0bb74",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66108276,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0bb84",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66108292,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0bb94",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66108308,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0c30c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66110220,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0c31c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66110236,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0c32c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66110252,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0caa4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66112164,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0cab4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66112180,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0cac4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66112196,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0d9d4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66116052,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0d9e4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66116068,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0d9f4",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66116084,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0e16c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66117996,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0e17c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66118012,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0e18c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66118028,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0f09c",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66121884,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0f0ac",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66121900,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-app-3f0f0bc",
+      "image": "app",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 66121916,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e5b9fec",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240885740,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e5b9f8c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240885644,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e5b9f4c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 240885580,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-3ce96cc",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63870668,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-3ce966c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63870572,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-3ce962c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63870508,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-3cebdac",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63880620,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-3cebd4c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63880524,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-3cebd0c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 63880460,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e391dcc",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238624204,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e391d6c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238624108,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e391d2c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238624044,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e3944ac",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238634156,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e39444c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238634060,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-e39440c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 238633996,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6ecb8c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7261068,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6ecb2c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7260972,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6ecaec",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7260908,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6ef26c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7271020,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6ef20c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7270924,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6ef1cc",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7270860,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6f402c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7290924,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6f3fcc",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7290828,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6f3f8c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7290764,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6d670c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7169804,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6d66ac",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7169708,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6d666c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7169644,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6db4cc",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7189708,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6db46c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7189612,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
+    },
+    {
+      "disabled": "00",
+      "enabled": "01",
+      "feature": "exposure",
+      "id": "exposure-keys-wbi-6db42c",
+      "image": "wbi",
+      "known_values": [
+        "00",
+        "01"
+      ],
+      "offset": 7189548,
+      "purpose": "Video button Av/Tv/ISO eligibility; user assignments are not modified"
     }
   ],
   "features": [
@@ -7533,8 +8430,6 @@
           "verification": "static-map-verified-local-hardware-pending"
         },
         {
-          "id": "ftp-custom-key-matrix",
-          "revision": 3,
           "edit_ids": [
             "ftp-ckm-ui-01",
             "ftp-ckm-ui-02",
@@ -7671,6 +8566,8 @@
             "ftp-ckm-wbi-opt-62",
             "ftp-ckm-wbi-opt-61"
           ],
+          "id": "ftp-custom-key-matrix",
+          "revision": 3,
           "verification": "matrix-hardware-tested-key-upload-pending"
         }
       ],
@@ -7694,9 +8591,88 @@
       "limits": [
         "2026-10-19 实机写入 App 17＋WBI 39 字节，原生执行与独立回读一致",
         "菜单已出现且可选；三项独立控制、实际曝光与关机保存已有用户正向反馈",
-        "与快门声音组合、长期稳定性及跨机身一致性未完全验证"
+        "与快门声音组合、长期稳定性及跨机身一致性未完全验证",
+        "0.5.5候选新增视频自定义键69字节；MF下C1绑定Av/Tv/ISO及短按双向切换已通过，通用应用整包安装/关闭与正常关机保持待联合验收"
       ],
       "name": "灵活曝光",
+      "revision": 2,
+      "updates": [
+        {
+          "edit_ids": [
+            "exposure-keys-app-3773420",
+            "exposure-keys-app-3773421",
+            "exposure-keys-app-3773425",
+            "exposure-keys-app-3773540",
+            "exposure-keys-app-3773541",
+            "exposure-keys-app-3773545",
+            "exposure-keys-app-3773660",
+            "exposure-keys-app-3773661",
+            "exposure-keys-app-3773665",
+            "exposure-keys-app-3f06f84",
+            "exposure-keys-app-3f06f94",
+            "exposure-keys-app-3f06fa4",
+            "exposure-keys-app-3f0771c",
+            "exposure-keys-app-3f0772c",
+            "exposure-keys-app-3f0773c",
+            "exposure-keys-app-3f07eb4",
+            "exposure-keys-app-3f07ec4",
+            "exposure-keys-app-3f07ed4",
+            "exposure-keys-app-3f0b3dc",
+            "exposure-keys-app-3f0b3ec",
+            "exposure-keys-app-3f0b3fc",
+            "exposure-keys-app-3f0bb74",
+            "exposure-keys-app-3f0bb84",
+            "exposure-keys-app-3f0bb94",
+            "exposure-keys-app-3f0c30c",
+            "exposure-keys-app-3f0c31c",
+            "exposure-keys-app-3f0c32c",
+            "exposure-keys-app-3f0caa4",
+            "exposure-keys-app-3f0cab4",
+            "exposure-keys-app-3f0cac4",
+            "exposure-keys-app-3f0d9d4",
+            "exposure-keys-app-3f0d9e4",
+            "exposure-keys-app-3f0d9f4",
+            "exposure-keys-app-3f0e16c",
+            "exposure-keys-app-3f0e17c",
+            "exposure-keys-app-3f0e18c",
+            "exposure-keys-app-3f0f09c",
+            "exposure-keys-app-3f0f0ac",
+            "exposure-keys-app-3f0f0bc",
+            "exposure-keys-wbi-e5b9fec",
+            "exposure-keys-wbi-e5b9f8c",
+            "exposure-keys-wbi-e5b9f4c",
+            "exposure-keys-wbi-3ce96cc",
+            "exposure-keys-wbi-3ce966c",
+            "exposure-keys-wbi-3ce962c",
+            "exposure-keys-wbi-3cebdac",
+            "exposure-keys-wbi-3cebd4c",
+            "exposure-keys-wbi-3cebd0c",
+            "exposure-keys-wbi-e391dcc",
+            "exposure-keys-wbi-e391d6c",
+            "exposure-keys-wbi-e391d2c",
+            "exposure-keys-wbi-e3944ac",
+            "exposure-keys-wbi-e39444c",
+            "exposure-keys-wbi-e39440c",
+            "exposure-keys-wbi-6ecb8c",
+            "exposure-keys-wbi-6ecb2c",
+            "exposure-keys-wbi-6ecaec",
+            "exposure-keys-wbi-6ef26c",
+            "exposure-keys-wbi-6ef20c",
+            "exposure-keys-wbi-6ef1cc",
+            "exposure-keys-wbi-6f402c",
+            "exposure-keys-wbi-6f3fcc",
+            "exposure-keys-wbi-6f3f8c",
+            "exposure-keys-wbi-6d670c",
+            "exposure-keys-wbi-6d66ac",
+            "exposure-keys-wbi-6d666c",
+            "exposure-keys-wbi-6db4cc",
+            "exposure-keys-wbi-6db46c",
+            "exposure-keys-wbi-6db42c"
+          ],
+          "id": "exposure-video-custom-keys",
+          "revision": 2
+        }
+      ],
       "verification": "hardware-trial-installed"
     },
     {
@@ -7739,14 +8715,14 @@
       "verification": "incomplete-disabled-for-testing"
     },
     {
-      "id": "native_english",
-      "name": "原生英文菜单",
       "available": true,
-      "verification": "offline-verified-live-acceptance-pending",
+      "id": "native_english",
       "limits": [
         "仅开放English选项，不修改地区身份；关闭前须先切回简体中文",
         "本地集成候选，英文选择、保存、冷启动与关闭的实机验收尚未完成"
-      ]
+      ],
+      "name": "原生英文菜单",
+      "verification": "offline-verified-live-acceptance-pending"
     }
   ],
   "firmware": "2.00",

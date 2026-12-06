@@ -86,3 +86,50 @@ class ReinstallationTests(unittest.TestCase):
             self.assertTrue(result['verified'])
             self.assertEqual([call.args[1] for call in perform.call_args_list], ['close', 'unlock'])
             self.assertEqual(result['final_features'], installed['final_features'])
+
+    def test_snapshot_exposes_reinstallation_error_for_non_reinstallable_partial(self):
+        from a6700_unlock.desktop.controller import DesktopController
+        with tempfile.TemporaryDirectory() as directory:
+            controller = DesktopController(directory)
+            controller.reset('enabled')
+            controller.check_environment()
+            controller.acknowledge_notice(True)
+            controller.begin_preparation()
+            controller.confirm_preparation(True)
+            controller.operate('inspect')
+            controller.features.extend([
+                dict(id='fl23', name='FL2／FL3 创意外观', state='partial', available=True,
+                     reinstallable=False, reinstall_required=False, update_available=False),
+                dict(id='creative_look_names', name='创意外观中文名称', state='enabled', available=True,
+                     observed_carrier_revision=11, reinstall_required=True, update_available=True),
+            ])
+            controller.selected_features = {'creative_look_names'}
+            snap = controller.snapshot()
+            self.assertIsNone(snap['reinstallation'])
+            self.assertIsInstance(snap['reinstallation_error'], str)
+            self.assertIn('共享功能包处于部分安装', snap['reinstallation_error'])
+
+    def test_physical_perform_passes_requested_features_to_reinstallation(self):
+        from a6700_unlock.desktop.physical import PhysicalService
+        with tempfile.TemporaryDirectory() as directory:
+            service = PhysicalService(state_dir=directory)
+            service.fl23_available = True
+            service.names_available = True
+            service.custom_sound_available = True
+            service._session_backend = SimpleNamespace(progress=lambda _: None)
+            service.connected = True
+            seen = {}
+            def fake_reinstall(backend, target_dir, progress, features, confirmation):
+                seen['features'] = list(features)
+                seen['confirmation'] = confirmation
+                return dict(action='unlock', status='completed', verified=True,
+                            write_attempted=False, run_directory=directory, final_features=[])
+            with patch.object(service, '_perform_reinstallation', side_effect=fake_reinstall), \
+                 patch.object(service, 'close_session'):
+                result = service.perform('unlock', features=['custom_shutter_sound'],
+                                         reinstall_confirmation='a' * 64)
+            self.assertEqual(result['status'], 'completed')
+            # Must receive the original selected feature list (not expanded with 'sound')
+            # so plan_reinstallation confirmation matches controller.snapshot() identically.
+            self.assertEqual(seen['features'], ['custom_shutter_sound'])
+            self.assertEqual(seen['confirmation'], 'a' * 64)

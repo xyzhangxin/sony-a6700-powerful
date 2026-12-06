@@ -14,6 +14,8 @@ from a6700_unlock.backup import (ARCHIVE_NAMES, KIND, list_backups, load_backup,
 from a6700_unlock.catalog import Catalog
 from a6700_unlock.device_profile import DeviceProfile, inspect_sectors, load_device_profile
 from a6700_unlock.device_protocol import DeviceError, REQUEST, RESPONSE, request, response
+from a6700_unlock.diagnostic_records import observe_request
+from a6700_unlock.failure_feedback import failure_details
 from a6700_unlock.operations import execute, execute_backup, execute_restore, device_lock
 
 
@@ -61,6 +63,7 @@ class Backend:
             assert (runs[0]/name).is_file(), "Writer sent before durable journal"
         if self.failure == "lost-reply":
             self.sectors = after
+            observe_request(transport_stage='fetch_reply')
             raise DeviceError("synthetic lost response")
         if self.failure == "interrupt": raise KeyboardInterrupt()
         if self.failure == "rejected-with-drift":
@@ -137,11 +140,23 @@ class OperationTests(unittest.TestCase):
         result, backend = self.run_case(failure="rollback")
         self.assertEqual(result["status"],"rolled-back")
         self.assertEqual((backend.writes,backend.reads),(1,2))
+        files = failure_details(dict(operation_id='test', action='unlock', error_code='readback_failed',
+                                     events=[], transaction_status='rolled_back', stage_id='verify'), result, {})
+        self.assertEqual(files['native-result.json'], dict(status=5, failed_index=0, touched=1, rolled_back=True))
+        self.assertEqual(files['requests.json']['steps'][-1]['phase'], 'final_verify')
     def test_lost_write_reply_never_retries(self):
         result, backend = self.run_case(failure="lost-reply")
         self.assertEqual(result["status"],"uncertain")
         self.assertEqual(backend.writes,1)
         self.assertTrue((Path(result["run_directory"])/"write-intent.json").exists())
+        files = failure_details(dict(operation_id='test', action='unlock', error_code='unknown',
+                                     events=[], transaction_status='uncertain', stage_id='execute'), result, {})
+        self.assertEqual(files['write-intent.json']['changed_check_indices'], result['plan']['changed_indices'])
+        self.assertNotIn('nonce', files['write-intent.json'])
+        step = files['requests.json']['steps'][-1]
+        self.assertEqual((step['operation'], step['reply'], step['transport_stage']),
+                         ('writer', 'not_observed', 'fetch_reply'))
+        self.assertNotIn('native-result.json', files)
     def test_post_readback_failure_never_blindly_rewrites(self):
         result, backend = self.run_case(failure="bad-verify")
         self.assertEqual(result["status"],"verification-failed")

@@ -50,7 +50,7 @@ class LookOptionTests(unittest.TestCase):
             self.assertNotIn('localized-look-names', plan['remove_components'])
 
     def test_missing_or_inconsistent_state_cannot_become_a_plan(self):
-        for flags in (True, -1, 8, None):
+        for flags in (True, -1, 16, None):
             with self.assertRaises(ValueError): LookOptions.from_flags(flags)
         for current in (None, {'fl23': True}):
             with self.assertRaises(ValueError): plan_options(current, ['fl23'], 'unlock', main_selection=0)

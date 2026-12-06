@@ -288,13 +288,13 @@ def load_custom_sound_capability_package() -> dict:
     carrier = manifest.get("carrier")
     if (not isinstance(carrier, dict)
             or carrier.get("fl23_manifest_sha256") != _sha(fl23_manifest_bytes)
-            or carrier.get("flags") != [4, 5, 6, 7]):
+            or carrier.get("flags") != [4, 5, 6, 7, 12, 13, 14, 15]):
         raise CustomSoundCapabilityPackageError("自定义快门声载体清单不一致")
     stage_profile = data_root.joinpath("fl23/variants/4/runtime/custom-stage/custom-sound-stage-profile.h").read_bytes()
     if _sha(stage_profile) != carrier.get("stage_profile_sha256"):
         raise CustomSoundCapabilityPackageError("自定义快门声阶段配置文件与清单不一致")
     variants = carrier.get("variants")
-    if not isinstance(variants, dict) or set(variants) != {"4", "5", "6", "7"}:
+    if not isinstance(variants, dict) or set(variants) != {"4", "5", "6", "7", "12", "13", "14", "15"}:
         raise CustomSoundCapabilityPackageError("自定义快门声载体组合不完整")
     for flag, row in variants.items():
         bin_bytes = data_root.joinpath(f"fl23/variants/{flag}/carrier.bin").read_bytes()

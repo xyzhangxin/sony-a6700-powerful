@@ -29,11 +29,15 @@ from fl23_container import pack
 
 ROOT=Path(__file__).resolve().parents[1]
 BASE=ROOT/'src/a6700_unlock/data/fl23'
-FLAGS=(1,2,3,4,5,6,7)
+FLAGS=(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)
 CUSTOM_BIT=4
+CINE_EI_BIT=8
 CARRIER_CAPACITY=2097664
 sha=lambda data:hashlib.sha256(data).hexdigest()
 STAGE_FLAGS=['-Oz','-Wall','-Werror','-Wno-logical-op-parentheses','-ffunction-sections','-fdata-sections',
+    '-fPIC','-fvisibility=hidden','-ffreestanding','-fno-builtin','-fno-stack-protector',
+    '-mgeneral-regs-only','-mstrict-align','-mno-outline-atomics']
+CINE_CORE_FLAGS=['-O2','-Wall','-Werror','-Wno-logical-op-parentheses','-Wno-unused-function',
     '-fPIC','-fvisibility=hidden','-ffreestanding','-fno-builtin','-fno-stack-protector',
     '-mgeneral-regs-only','-mstrict-align','-mno-outline-atomics']
 
@@ -112,6 +116,13 @@ def compile_role(role,source,meta,output,check=True):
                 '--build-id=none','--entry=csnd_autoload_start','-o','coordinator.elf','coordinator.o'],work)
             raw=(work/'coordinator.elf').read_bytes();container,_=pack(raw,'csnd_autoload_start')
             generated={'coordinator.elf':raw,'coordinator.a1':container}
+        elif role=='cine-ei-core':
+            run([clang,'-target','aarch64-none-elf',*CINE_CORE_FLAGS,
+                '-I',str(work),'-c','cine_ei_boot_core.c','-o','cine_ei_boot_core.o'],work)
+            run([linker,'-shared','-Bsymbolic','-z','defs','-z','noexecstack','-z','max-page-size=4096',
+                '--build-id=none','--entry=fl23_cine_ei_publish_core','-o','cine_ei_boot_core.elf','cine_ei_boot_core.o'],work)
+            raw=(work/'cine_ei_boot_core.elf').read_bytes();container,_=pack(raw,'fl23_cine_ei_publish_core')
+            generated={'cine_ei_boot_core.elf':raw,'cine_ei_boot_core.a1':container}
         else:raise ValueError('Unknown runtime role')
         for name,data in generated.items():
             if check and sha(data)!=meta['roles'][role]['outputs'][name]:raise ValueError('Rebuilt runtime differs: '+role+'/'+name)
@@ -120,31 +131,35 @@ def compile_role(role,source,meta,output,check=True):
 
 
 def native_joint_source(flags, meta):
+    base=flags&7
     dedicated=meta.get('dedicated_fl23_stage', False)
-    if type(dedicated) is not bool or (dedicated and flags not in (5,7)):
+    if type(dedicated) is not bool or (dedicated and base not in (5,7)):
         raise ValueError('Invalid dedicated FL23 stage selection')
-    return variant_dir(flags)/'stage' if dedicated else primary_source(flags)
+    return variant_dir(base)/'stage' if dedicated else primary_source(base)
 
 
 def native_joint_files(flags, meta=None):
+    base=flags&7
     nj=BASE/'native-joint'
     roots=[nj, nj/'ap-worker', nj/'apply-saved', native_joint_source(flags, meta or {})]
-    if (variant_dir(flags)/'core').is_dir() and flags not in (1,3):
-        roots.append(variant_dir(flags)/'core')
-    if flags == 7 and (variant_dir(flags)/'main').is_dir():
-        roots.append(variant_dir(flags)/'main')
-    if flags==1:
+    if (variant_dir(base)/'core').is_dir() and base not in (1,3):
+        roots.append(variant_dir(base)/'core')
+    if base == 7 and (variant_dir(7)/'main').is_dir():
+        roots.append(variant_dir(7)/'main')
+    if base==1:
         roots.extend([BASE/'runtime/resident', BASE/'runtime/core', BASE/'runtime/main'])
-    elif flags==3:
+    elif base==3:
         roots.extend([BASE/'variants/3/runtime/core', BASE/'variants/3/runtime/main'])
     if flags&CUSTOM_BIT:
         roots.extend([nj/'pin-stage', nj/'attach-stage', nj/'attach-coordinator'])
+    if flags&CINE_EI_BIT:
+        roots.append(BASE/'cine-ei')
     return {str(p.relative_to(BASE)):sha(p.read_bytes()) for root in roots for p in sorted(root.iterdir())
         if p.is_file() and not p.name.startswith('._')}
 
 
 def compile_native_joint(flags,meta,output,check=True,*,fl23_stage_source=None,wrapper_source=None,pin_source=None):
-    """Compile the unified native startup stage for FL23 combinations (flags 1, 3, 5, 7)."""
+    """Compile the unified native startup stage for FL23 combinations (flags 1, 3, 5, 7, 9, 11, 13, 15)."""
     if check and (fl23_stage_source is not None or wrapper_source is not None or pin_source is not None):
         raise ValueError('An offline FL23 stage or wrapper cannot replace a packaged rebuild')
     if fl23_stage_source is None:
@@ -159,11 +174,13 @@ def compile_native_joint(flags,meta,output,check=True,*,fl23_stage_source=None,w
     clang,linker=tools();objcopy=objcopy_tool()
     nj=BASE/'native-joint'
     with_sound=1 if (flags&CUSTOM_BIT) else 0
+    with_cine=1 if (flags&CINE_EI_BIT) else 0
     with tempfile.TemporaryDirectory(prefix='powerful-fl23-native-joint-') as tmp:
         work=Path(tmp)
         for name in ('joint.ld','boot-abi.h'):
             shutil.copyfile(nj/name,work/name)
-        shutil.copyfile(wrapper_source if wrapper_source is not None else nj/'wrapper.c',work/'wrapper.c')
+        default_wrapper=BASE/'cine-ei/joint-wrapper.c' if with_cine else nj/'wrapper.c'
+        shutil.copyfile(wrapper_source if wrapper_source is not None else default_wrapper,work/'wrapper.c')
         run([clang,'-target','aarch64-none-elf',*STAGE_FLAGS,
             f'-DJOINT_FLAGS={flags}u',f'-DJOINT_WITH_SOUND={with_sound}',
             '-c','wrapper.c','-o','wrapper.o'],work)
@@ -202,6 +219,14 @@ def compile_native_joint(flags,meta,output,check=True,*,fl23_stage_source=None,w
             run([objcopy,'--keep-global-symbol=fl23_pin_menu_stage_entry','att-mid.o','att.o'],att)
             objects.extend([pin/'pin.o', att/'att.o'])
 
+        if with_cine:
+            cine=work/'cine';cine.mkdir()
+            for f in (BASE/'cine-ei').iterdir():
+                if f.is_file() and not f.name.startswith('._'):shutil.copyfile(f,cine/f.name)
+            run([clang,'-target','aarch64-none-elf',*STAGE_FLAGS,'-c','stage.c','-o','cine-raw.o'],cine)
+            run([objcopy,'--keep-global-symbol=fl23_cine_ei_stage_entry','cine-raw.o','cine.o'],cine)
+            objects.append(cine/'cine.o')
+
         run([linker,'-T','joint.ld','--gc-sections','--build-id=none','-e','fl23_combined_stage_entry',
             '-o','stage.elf',*map(str,objects)],work)
         raw=(work/'stage.elf').read_bytes();generated={'stage.elf':raw,'stage.bin':flat(raw)}
@@ -234,17 +259,26 @@ def compile_combined(flags,meta,output,check=True,*,custom_source=None):
     if custom_source is not None and check:
         raise ValueError('An offline sound stage cannot be used for the packaged rebuild')
     clang,linker=tools();objcopy=objcopy_tool()
+    with_custom=1 if (flags&CUSTOM_BIT) else 0
+    with_cine=1 if (flags&CINE_EI_BIT) else 0
     with tempfile.TemporaryDirectory(prefix='powerful-fl23-combined-') as tmp:
         work=Path(tmp);objects=[]
         for f in (BASE/'combined').iterdir():
             if f.is_file() and not f.name.startswith('._'):shutil.copyfile(f,work/f.name)
-        run([clang,'-target','aarch64-none-elf',*STAGE_FLAGS,'-DCOMBINED_FLAGS=%du'%flags,
-            '-DCOMBINED_PRIMARY=%d'%(1 if flags&3 else 0),'-c','wrapper.c','-o','wrapper.o'],work)
+        defines=['-DCOMBINED_FLAGS=%du'%flags,'-DCOMBINED_PRIMARY=%d'%(1 if flags&3 else 0)]
+        if with_cine:
+            shutil.copyfile(BASE/'cine-ei/combined-wrapper.c',work/'wrapper.c')
+            defines.append('-DCOMBINED_CUSTOM=%d'%with_custom)
+        run([clang,'-target','aarch64-none-elf',*STAGE_FLAGS,*defines,'-c','wrapper.c','-o','wrapper.o'],work)
         objects.append(work/'wrapper.o')
         source=primary_source(flags)
         if source:objects.append(part_object(clang,objcopy,source,work,'primary','fl23_a1_stage_entry','fl23_part_primary'))
-        objects.append(part_object(clang,objcopy,custom_source or BASE/'variants/4/runtime/custom-stage',work,'custom',
-            'fl23_custom_sound_stage_entry','fl23_part_custom'))
+        if with_custom:
+            objects.append(part_object(clang,objcopy,custom_source or BASE/'variants/4/runtime/custom-stage',work,'custom',
+                'fl23_custom_sound_stage_entry','fl23_part_custom'))
+        if with_cine:
+            objects.append(part_object(clang,objcopy,BASE/'cine-ei',work,'cine',
+                'fl23_cine_ei_stage_entry','fl23_part_cine_ei'))
         run([linker,'-T','stage.ld','--gc-sections','--build-id=none','-e','fl23_combined_stage_entry',
             '-o','stage.elf',*map(str,objects)],work)
         raw=(work/'stage.elf').read_bytes();generated={'stage.elf':raw,'stage.bin':flat(raw)}
@@ -266,7 +300,8 @@ def source_root(flags,meta):
 def combined_files(flags):
     roots=[BASE/'combined']
     if flags&3:roots.append(primary_source(flags))
-    roots.append(BASE/'variants/4/runtime/custom-stage')
+    if flags&CUSTOM_BIT:roots.append(BASE/'variants/4/runtime/custom-stage')
+    if flags&CINE_EI_BIT:roots.append(BASE/'cine-ei')
     return {str(p.relative_to(BASE)):sha(p.read_bytes()) for root in roots for p in sorted(root.iterdir())
         if p.is_file() and not p.name.startswith('._')}
 
@@ -287,7 +322,13 @@ def receipt_for(stage,template):
 
 def rebuild(destination,flags=1,refresh=False):
     if flags not in FLAGS:raise ValueError('Unknown /setting/fl23 feature flags')
-    source=variant_dir(flags);manifest_path=source/'manifest.json';meta=json.loads(manifest_path.read_bytes())
+    source=variant_dir(flags);manifest_path=source/'manifest.json'
+    if refresh and not manifest_path.exists() and (flags&CINE_EI_BIT):
+        source.mkdir(parents=True,exist_ok=True)
+        meta=dict(schema=1,flags=flags,file_root='fl23',trigger_resume=26265012,files={},roles={})
+        if (variant_dir(flags&7)/'stage').is_dir():meta['dedicated_fl23_stage']=True
+    else:
+        meta=json.loads(manifest_path.read_bytes())
     if meta.get('flags',1)!=flags:raise ValueError('Variant manifest flags differ')
     native_joint=meta.get('mode')=='native-joint' or (refresh and bool(flags&1) and (BASE/'native-joint').is_dir())
     if native_joint:
@@ -295,41 +336,61 @@ def rebuild(destination,flags=1,refresh=False):
     root=source_root(flags,meta)
     if refresh and native_joint:
         meta['files']=native_joint_files(flags,meta)
-    elif refresh and flags&CUSTOM_BIT:
+    elif refresh and ((flags&CUSTOM_BIT) or (flags&CINE_EI_BIT)):
+        meta['file_root']='fl23'
         meta['files']=combined_files(flags)
     for name,digest in meta['files'].items():
         path=Path(name)
         if path.is_absolute() or '..' in path.parts:raise ValueError('Runtime source path differs: '+name)
         if not refresh and sha((root/path).read_bytes())!=digest:raise ValueError('Runtime source differs: '+name)
-    if refresh and not native_joint and not flags&CUSTOM_BIT:
+    if refresh and not native_joint and not ((flags&CUSTOM_BIT) or (flags&CINE_EI_BIT)):
         meta['files']={name:sha((root/name).read_bytes()) for name in meta['files']}
     if destination.exists():raise ValueError('Choose a new output directory')
     destination.mkdir(parents=True)
+    base=flags&7
     if native_joint:
         roles=dict(meta.get('roles',{})) if not refresh else {}
         if flags==1:
             roles['resident']=meta['roles']['resident']
             compile_role('resident',source/'resident',meta,destination,check=True)
-        if flags in (1,3) or (source/'core').is_dir():
+        core_dir=variant_dir(base)/'core'
+        if base in (1,3) or core_dir.is_dir():
             core_spec=dict(source='core.c',entry='fl23_fast_publish_core',stem='core')
             if not refresh:core_spec['outputs']=meta['roles']['core']['outputs']
             meta['roles']=dict(roles,core=core_spec)
-            core_gen=compile_role('core',source/'core',meta,destination,check=not refresh)
+            core_gen=compile_role('core',core_dir,meta,destination,check=not refresh)
             roles['core']=dict(source='core.c',entry='fl23_fast_publish_core',stem='core',
                                outputs={k:sha(v) for k,v in core_gen.items()})
         if flags&CUSTOM_BIT:
             if not refresh:meta['roles']=dict(roles,**{'attach-coordinator':meta['roles']['attach-coordinator']})
             coord_gen=compile_role('attach-coordinator',BASE/'native-joint/attach-coordinator',meta,destination,check=not refresh)
             roles['attach-coordinator']=dict(outputs={k:sha(v) for k,v in coord_gen.items()})
+        if flags&CINE_EI_BIT:
+            if not refresh:meta['roles']=dict(roles,**{'cine-ei-core':meta['roles']['cine-ei-core']})
+            cine_gen=compile_role('cine-ei-core',BASE/'cine-ei',meta,destination,check=not refresh)
+            roles['cine-ei-core']=dict(outputs={k:sha(v) for k,v in cine_gen.items()})
         generated=compile_native_joint(flags,meta,destination,check=not refresh)
-        if (source/'core').is_dir():
+        if core_dir.is_dir():
             packed=(destination/'core/core.a1').read_bytes()
             if generated['stage.bin'].count(packed)!=1:raise ValueError('Stage does not contain its rebuilt core')
+        if flags&CINE_EI_BIT:
+            cine_packed=(destination/'cine-ei-core/cine_ei_boot_core.a1').read_bytes()
+            if generated['stage.bin'].count(cine_packed)!=1:raise ValueError('Stage does not contain its rebuilt Cine EI core')
         roles['native-joint']=dict(outputs={k:sha(v) for k,v in generated.items()})
         if refresh:meta['roles']=roles
-    elif flags&CUSTOM_BIT:
+    elif (flags&CUSTOM_BIT) or (flags&CINE_EI_BIT):
+        roles=dict(meta.get('roles',{})) if not refresh else {}
+        if flags&CINE_EI_BIT:
+            if not refresh:meta['roles']=dict(roles,**{'cine-ei-core':meta['roles']['cine-ei-core']})
+            cine_gen=compile_role('cine-ei-core',BASE/'cine-ei',meta,destination,check=not refresh)
+            roles['cine-ei-core']=dict(outputs={k:sha(v) for k,v in cine_gen.items()})
         generated=compile_combined(flags,meta,destination,check=not refresh)
-        if refresh:meta['roles']['combined']['outputs']={k:sha(v) for k,v in generated.items()}
+        if flags&CINE_EI_BIT:
+            cine_packed=(destination/'cine-ei-core/cine_ei_boot_core.a1').read_bytes()
+            if generated['stage.bin'].count(cine_packed)!=1:raise ValueError('Stage does not contain its rebuilt Cine EI core')
+        if refresh:
+            roles['combined']=dict(outputs={k:sha(v) for k,v in generated.items()})
+            meta['roles']=roles
     else:
         for role in ('names-module','names-bootstrap','resident','core','worker','stage'):
             if role in meta['roles']:

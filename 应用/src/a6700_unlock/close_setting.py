@@ -11,13 +11,14 @@ from .device_protocol import DeviceError
 from .desktop.aftercare import FL23_STARTUP_NOTICE
 from .setting_diagnostics import observe_setting_transaction
 
-TARGETS={'ftp':'off','sound':'on','shutter':'off','exposure':'pasm'}
-ORDER=('ftp','sound','shutter','exposure')
+TARGETS={'ftp':'off','sound':'on','shutter':'off','exposure':'pasm','cine_ei':'off'}
+ORDER=('ftp','sound','shutter','exposure','cine_ei')
 # Reviewed kind-76 implementations with the same pre-setter refusal contract.
 # Keep this explicit: an unknown payload must not authorize recovery.
 REFUSAL_PAYLOADS = frozenset((
     'dce5f2e0102a48012b0c3d71977ea7e9d0fe537984c1cab45261100f878b4a26',
     'bc11a2db16872a365246f8f36acbe4cb966141a81de5595e595c15e83da51ab7',
+    '7f756300094568c554efe8f5227128bb23e667179ada42eed70507c30e1131f3',
 ))
 
 
@@ -57,7 +58,7 @@ def setting_assets():
 def setting_request(feature,before,nonce):
     if feature not in TARGETS or before not in SETTINGS[feature][3]:raise DeviceError('未知复位请求')
     old=SETTINGS[feature][3].index(before)
-    if old not in ((0,),(1,2),(0,),(1,))[ORDER.index(feature)]:raise DeviceError('只允许已验证的开启到默认状态复位')
+    if old not in ((0,),(1,2),(0,),(1,),(2,3))[ORDER.index(feature)]:raise DeviceError('只允许已验证的开启到默认状态复位')
     if len(nonce)!=16:raise DeviceError('复位请求标识不正确')
     return struct.pack('<4sI16sIIII',b'A67P',1,nonce,76,ORDER.index(feature)+1,old,1024)
 
@@ -162,7 +163,7 @@ def _observe_refused_service(backend, run):
 def _ready(feature,row):
     good=row.get('verified') is True and row.get('current')==row.get('saved')==TARGETS[feature]
     if feature=='ftp':good=good and all(row.get(k) is True for k in ('transfer_idle','connection_idle','media_released'))
-    if feature=='exposure':good=good and row.get('recall_inactive') is True
+    if feature in ('exposure','cine_ei'):good=good and row.get('recall_inactive') is True
     return good
 
 
@@ -289,7 +290,7 @@ def reset_close_setting(backend,feature,target):
                 raise DeviceError('复位影响了其他功能设置，已停止后续修改')
             good=row['current']==row['saved']==target
             if feature=='ftp':good=good and all(row[k] for k in ('transfer_idle','connection_idle','media_released'))
-            if feature=='exposure':good=good and row['recall_inactive']
+            if feature in ('exposure','cine_ei'):good=good and row['recall_inactive']
             result['last_observed']=state
             if good:
                 result.update(status='SETTING_RESET_VERIFIED',verified=True)

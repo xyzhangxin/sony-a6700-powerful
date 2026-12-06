@@ -521,8 +521,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // onDisappear may already have requested a drain. Join that handshake
+        // instead of cancelling termination after the last window disappeared.
+        if let model = Self.operationModel, model.serviceStopping {
+            model.shutdown { success in
+                DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: success) }
+            }
+            return .terminateLater
+        }
         guard Self.operationModel?.allowWindowExit() != false else { return .terminateCancel }
-        Self.operationModel?.shutdown(); return .terminateNow
+        if let model = Self.operationModel, model.serviceRunning {
+            model.shutdown { success in
+                DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: success) }
+            }
+            return .terminateLater
+        }
+        return .terminateNow
     }
 }
 #if !UI_RENDER

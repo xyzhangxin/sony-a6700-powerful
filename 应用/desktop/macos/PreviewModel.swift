@@ -55,6 +55,7 @@ struct InspectSummary: Decodable {
     let features: [FeatureRow]
 }
 struct OperationResult: Decodable {
+    let write_status_unknown: Bool?
     let reinstalled: Bool?
     let audio_cleared: Bool?
     let status: String; let title: String; let detail: String; let success: Bool; let error: String
@@ -121,6 +122,7 @@ struct FeedbackDeliveryState: Decodable {
 struct Snapshot: Decodable {
     let reinstallation: ReinstallationPlan?
     let reinstallation_updates: [String: ReinstallationPlan?]?
+    let reinstallation_error: String?
 
     let usage: UsageState?
     let automatic_failure_feedback: Bool?
@@ -343,6 +345,7 @@ final class PreviewModel: ObservableObject {
     @Published var error = ""
     @Published private(set) var pendingAction: String?
     @Published private(set) var serviceExited = false
+    @Published private(set) var serviceStopping = false
     @Published private(set) var serviceExitAction: String?
     @Published var showFailureFeedback = false
     @Published var failureFeedbackJSON = ""
@@ -434,8 +437,11 @@ final class PreviewModel: ObservableObject {
     var canInstallAudioOnCamera: Bool { isCameraConnected && electronicSoundUnlocked && customSoundUnlocked }
     var cameraOperationActive: Bool { !serviceExited && (pendingAction != nil || state?.busy == true) }
     private var workerBusy: Bool { !serviceExited && (cameraOperationActive || diagnosticBusy || uploadBusy || updateBusy || audioBusy || audioPreviewBusy || audioPlanBusy || audioConfirmationBusy || audioGateBusy || audioExecuteBusy) }
-    var isBusy: Bool { workerBusy || audioImportFlowActive }
-    var serviceWriteUncertain: Bool { physicalMode && ["unlock", "close", "restore", "recover_custom_sound"].contains(serviceExitAction ?? "") }
+    var isBusy: Bool { workerBusy || audioImportFlowActive || serviceStopping }
+    var serviceRunning: Bool { process?.isRunning == true }
+    var serviceWriteUncertain: Bool {
+        physicalMode && ["unlock", "close", "restore", "update_fl23", "update_ftp", "update_exposure", "recover_custom_sound"].contains(serviceExitAction ?? "")
+    }
     private var process: Process?
     private var input: FileHandle?
     private var outputHandle: FileHandle?
@@ -445,8 +451,16 @@ final class PreviewModel: ObservableObject {
     private var physicalMode = true
     private var canCollectCamera: Bool { physicalMode && state?.compatible == true && state?.connected == true }
     private var generation = UUID()
+    private var shutdownCompletions: [(Bool) -> Void] = []
+    private var pendingActionRequestID: String?
+    private var pendingRequests: [String: String] = [:]
+    private static let operationCommands = ["prepare_and_inspect", "inspect", "unlock", "close", "backup", "restore", "takeover", "recover_custom_sound", "update_fl23", "update_ftp", "update_exposure", "disconnect_camera"]
 
     func start(physical: Bool = true) {
+        guard !serviceStopping, !serviceRunning else {
+            error = "正在正常结束原服务，请等待相机会话退出。"
+            return
+        }
         do {
             physicalMode = physical
             if ProcessInfo.processInfo.arguments.contains(AppUpdateHealth.rollbackOption) {
@@ -459,6 +473,8 @@ final class PreviewModel: ObservableObject {
             progress = []
             error = ""
             pendingAction = nil
+            pendingActionRequestID = nil
+            pendingRequests.removeAll()
             appUpdateRequestID = nil
             appUpdateChecking = false
             appDownloadProgress = nil
@@ -535,6 +551,10 @@ final class PreviewModel: ObservableObject {
             worker.terminationHandler = { [weak self] job in
                 DispatchQueue.main.async {
                     guard let self = self, self.generation == session else { return }
+                    if self.serviceStopping {
+                        self.finishShutdown(success: job.terminationStatus == 0)
+                        return
+                    }
                     if self.installShutdownID != nil {
                         self.installWorkerExited = job.terminationStatus == 0
                         if self.installWorkerExited { self.commitAppInstallWhenReady() }
@@ -596,13 +616,16 @@ final class PreviewModel: ObservableObject {
     }
     func setMode(_ physical: Bool) {
         guard physical != physicalMode, !isBusy, !appUpdateBlocksOperations else { return }
-        shutdown()
-        start(physical: physical)
+        shutdown { [weak self] success in
+            if success { self?.start(physical: physical) }
+        }
     }
     func restartService() {
         guard serviceExited else { return }
-        shutdown()
-        start(physical: physicalMode) // Environment only; never replay an operation.
+        shutdown { [weak self] success in
+            guard let self, success else { return }
+            self.start(physical: self.physicalMode) // Environment only; never replay an operation.
+        }
     }
     private func bridgeError(_ text: String) -> NSError {
         NSError(domain: "A6700Preview", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
@@ -675,8 +698,10 @@ final class PreviewModel: ObservableObject {
                     if !snapshot.busy && self.error == Self.operationInProgressMessage {
                         self.error = ""
                     }
-                    if !snapshot.busy || snapshot.action == self.pendingAction {
+                    if !snapshot.busy, let requestID = self.pendingActionRequestID,
+                       message["request_id"] as? String == requestID {
                         self.pendingAction = nil
+                        self.pendingActionRequestID = nil
                     }
                 }
             } else if kind == "progress", let text = message["message"] as? String {
@@ -979,29 +1004,63 @@ final class PreviewModel: ObservableObject {
             } else if kind == "error" {
                 DispatchQueue.main.async { [weak self] in
                     guard self?.generation == session else { return }
-                    let messageText = message["message"] as? String ?? "预览操作失败。"
-                    self?.error = messageText
-                    if self?.showFailureFeedback == true { self?.failureUploadStatus = message["message"] as? String ?? "日志操作未完成。" }
-                    self?.pendingAction = nil
-                    self?.failureUploadBusy = false
-                    self?.diagnosticBusy = false
-                    self?.uploadBusy = false
-                    self?.updateBusy = false
-                    self?.audioBusy = false
-                    self?.audioPreviewBusy = false
-                    self?.audioPlanBusy = false
-                    self?.audioConfirmationBusy = false
-                    self?.audioGateBusy = false
-                    self?.audioExecuteBusy = false
-                    if self?.audioImportFlowActive == true {
-                        self?.audioImportFlowActive = false
-                        self?.audioImportFlowMessage = ""
-                        if self?.audioExecuteError.isEmpty == true {
-                            self?.audioExecuteError = messageText
-                        }
-                    }
+                    self?.finishRequestError(message["message"] as? String ?? "操作未完成。",
+                                             requestID: message["request_id"] as? String)
                 }
             }
+            let terminal = kind == "error" || kind.hasSuffix("-result") || kind == "failure-feedback-preview"
+                || (kind == "state" && (message["state"] as? [String: Any])?["busy"] as? Bool == false)
+            if terminal, let requestID = message["request_id"] as? String {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.generation == session else { return }
+                    self.pendingRequests = self.pendingRequests.filter { $0.value != requestID }
+                }
+            }
+        }
+    }
+
+    private func finishRequestError(_ message: String, requestID: String?) {
+        error = message
+        guard let requestID else { return } // Unknown transport outcome is not a completed request.
+        if appUpdateRequestID == requestID {
+            if appDownloadProgress != nil { finishAppDownload(["status": "unavailable"]) }
+            else { finishAppUpdate(["status": "unavailable"]) }
+            return
+        }
+        guard let command = pendingRequests.first(where: { $0.value == requestID })?.key else { return }
+        pendingRequests.removeValue(forKey: command)
+        if pendingActionRequestID == requestID {
+            pendingAction = nil
+            pendingActionRequestID = nil
+        }
+        switch command {
+        case "preview_failure_feedback", "upload_failure_feedback":
+            failureUploadBusy = false
+            failureUploadStatus = message
+        case "diagnostic", "guided_diagnostic":
+            diagnosticBusy = false
+            if feedbackUploadPending {
+                feedbackUploadPending = false
+                uploadBusy = false
+                uploadResult = FeedbackUploadResult(status: "error", feedback_id: nil, expires_at: nil, error: message, error_code: nil)
+            }
+        case "upload_feedback":
+            uploadBusy = false
+            feedbackUploadPending = false
+            uploadResult = FeedbackUploadResult(status: "error", feedback_id: nil, expires_at: nil, error: message, error_code: nil)
+        case "check_updates": updateBusy = false
+        case "list_audio", "refresh_audio_slots": audioBusy = false
+        case "preview_audio": audioPreviewBusy = false
+        case "plan_audio_import", "plan_audio_import_batch": audioPlanBusy = false
+        case "confirm_audio_import", "confirm_audio_import_batch": audioConfirmationBusy = false
+        case "gate_audio_import", "gate_audio_import_batch": audioGateBusy = false
+        case "execute_audio_import": audioExecuteBusy = false
+        default: break
+        }
+        if command.contains("audio_import") && audioImportFlowActive {
+            audioImportFlowActive = false
+            audioImportFlowMessage = ""
+            audioExecuteError = message
         }
     }
     func previewFailureFeedback() {
@@ -1122,12 +1181,10 @@ final class PreviewModel: ObservableObject {
             showAppReleaseOffer = true
             return
         }
-        if status == "up-to-date" {
-            appReleaseVersion = nil
-            appInstallAvailable = false
-            appUpdateArchive = nil
-            showAppReleaseOffer = false
-        }
+        appReleaseVersion = nil
+        appInstallAvailable = false
+        appUpdateArchive = nil
+        showAppReleaseOffer = false
         guard manualAppUpdate else { return }
         switch status {
         case "up-to-date": appUpdateMessage = "当前已是最新应用版本。"
@@ -1258,19 +1315,22 @@ final class PreviewModel: ObservableObject {
     }
 
     func send(_ command: String, extra: [String: Any] = [:]) {
+        guard !serviceStopping else { return }
         if appUpdateBlocksOperations && !["environment", "shutdown"].contains(command) { return }
         guard !serviceExited else {
             error = "本地设备服务已停止，请先重新启动服务。"
             return
         }
         if command == "restart_preparation" && physicalMode && !isBusy {
-            shutdown()
-            start(physical: true)
-            send("acknowledge", extra: ["value": true])
-            send("prepare")
+            shutdown { [weak self] success in
+                guard let self, success else { return }
+                self.start(physical: true)
+                self.send("acknowledge", extra: ["value": true])
+                self.send("prepare")
+            }
             return
         }
-        if ["prepare_and_inspect", "inspect", "unlock", "close", "backup", "restore", "takeover", "recover_custom_sound"].contains(command) {
+        if Self.operationCommands.contains(command) && command != "disconnect_camera" {
             guard !isBusy else { return }
             pendingAction = command == "prepare_and_inspect" ? "inspect" : command
         }
@@ -1347,35 +1407,25 @@ final class PreviewModel: ObservableObject {
             audioExecuteError = ""
         }
         error = ""
-        if ["inspect", "unlock", "close", "backup", "restore", "takeover", "recover_custom_sound", "reset", "environment"].contains(command) { progress = [] }
+        if ["inspect", "unlock", "close", "backup", "restore", "takeover", "recover_custom_sound", "update_exposure", "update_fl23", "update_ftp", "reset", "environment"].contains(command) { progress = [] }
         var request = extra; request["command"] = command
         request["api_version"] = 1
-        request["request_id"] = UUID().uuidString
+        let requestID = UUID().uuidString
+        request["request_id"] = requestID
+        pendingRequests[command] = requestID
+        if Self.operationCommands.contains(command) { pendingActionRequestID = requestID }
         guard let bytes = try? JSONSerialization.data(withJSONObject: request), let input = input else {
-            pendingAction = nil
-            audioBusy = false
-            audioPreviewBusy = false
-            audioPlanBusy = false
-            audioConfirmationBusy = false
-            audioGateBusy = false
-            audioExecuteBusy = false
-            audioImportFlowActive = false
-            audioImportFlowMessage = ""
-            error = "本地服务尚未就绪，请重新打开应用。"
+            finishRequestError("本地服务尚未就绪，请重新打开应用。", requestID: requestID)
+            return
+        }
+        // Match the worker's UTF-8 JSON-line limit before writing to its pipe.
+        guard bytes.count + 1 <= 8192 else {
+            finishRequestError("请求内容过长，请缩短问题描述或减少附件后重试。", requestID: requestID)
             return
         }
         do { try input.write(contentsOf: bytes + Data([10])) }
         catch {
-            pendingAction = nil
-            audioBusy = false
-            audioPreviewBusy = false
-            audioPlanBusy = false
-            audioConfirmationBusy = false
-            audioGateBusy = false
-            audioExecuteBusy = false
-            audioImportFlowActive = false
-            audioImportFlowMessage = ""
-            self.error = "无法连接本地服务。请重新打开应用；如操作已开始，先核实相机状态。"
+            finishRequestError("本地服务连接中断，操作结果需核实；上一次请求不会自动重发，请保留记录并先检查相机状态。", requestID: requestID)
         }
     }
     func exportDiagnostic(camera: Bool) {
@@ -1549,34 +1599,46 @@ final class PreviewModel: ObservableObject {
     }
 
 
-    func shutdown() {
+    private func finishShutdown(success: Bool) {
         generation = UUID()
         outputHandle?.readabilityHandler = nil
         outputHandle = nil
         diagnosticsHandle?.readabilityHandler = nil
         diagnosticsHandle = nil
-        if let input = input, let process = process, process.isRunning {
+        try? input?.close()
+        process = nil
+        input = nil
+        serviceStopping = false
+        serviceExited = true
+        if !success { error = "本地服务未能正常退出，请保留记录并重新检查相机连接。" }
+        let completions = shutdownCompletions
+        shutdownCompletions.removeAll()
+        for completion in completions { completion(success) }
+    }
+
+    func shutdown(completion: ((Bool) -> Void)? = nil) {
+        if let completion { shutdownCompletions.append(completion) }
+        guard !serviceStopping else { return }
+        guard serviceRunning else {
+            finishShutdown(success: true)
+            return
+        }
+        serviceStopping = true
+        // Keep stdout/stderr draining until the real child exit. Closing stdin
+        // also requests a safe EOF drain if the shutdown command is rejected;
+        // never terminate a writer or session cleanup after an arbitrary delay.
+        if let input {
             if let bytes = try? JSONSerialization.data(withJSONObject: ["command": "shutdown"]) {
                 try? input.write(contentsOf: bytes + Data([10]))
             }
             try? input.close()
-            let deadline = Date().addingTimeInterval(1.5)
-            while process.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.05)
-            }
-            if process.isRunning { process.terminate() }
-        } else {
-            try? input?.close()
-            if process?.isRunning == true { process?.terminate() }
         }
-        process = nil
-        input = nil
     }
 
     func allowWindowExit() -> Bool {
         let guidedActive = ["starting", "restarting", "cancelling", "waiting_msc", "unplug_required",
                             "waiting_user", "disconnected", "reconnected", "collecting"].contains(guidedState?.status ?? "")
-        guard isBusy || guidedActive else { return true }
+        guard isBusy || guidedActive || installShutdownID != nil else { return true }
         error = Self.operationInProgressMessage
         NSSound.beep()
         return false

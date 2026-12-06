@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "guard-compatibility-overlay",
-  "profile_sha256": "bedaa61604c57765b2eb0db1570a4de728310b6d2c1bf9abd63aa4ecfd14e513",
+  "profile_sha256": "c886c999c52b610f49c7d7d4a41bf9b4abdd272fa4a7c6be5c9fdeb38aaf5e13",
   "source": {
     "name": "SonyCameraTool 1.0.0 FTP playback filter",
     "url": "https://github.com/mingwucn/SonyCameraTool_Download",

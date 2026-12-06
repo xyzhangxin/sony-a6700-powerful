@@ -35,7 +35,7 @@ def build_workflow(action, restart_steps, checks, changed_ids, restart_required=
             item["emits"] = "camera_power_on_confirmed"
         steps.append(item)
     if (restart_required and wait_seconds and wait_seconds > 0
-            and changed_ids & {"fl23", "creative_look_names", "custom_shutter_sound"}
+            and changed_ids & {"fl23", "creative_look_names", "custom_shutter_sound", "cine_ei"}
             and action in ("unlock", "recover_custom_sound")):
         seconds = wait_seconds
         steps.append(dict(

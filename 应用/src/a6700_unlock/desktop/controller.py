@@ -342,7 +342,8 @@ class DesktopController:
         return feature_definitions(self.service.profile.catalog, simulation=self.mode == 'simulation',
                                    fl23_available=getattr(self.service,'fl23_available',False),
                                    names_available=getattr(self.service,'names_available',False),
-                                   custom_sound_available=getattr(self.service,'custom_sound_available',False))
+                                   custom_sound_available=getattr(self.service,'custom_sound_available',False),
+                                   cine_ei_available=getattr(self.service,'cine_ei_available',False))
 
     def _feature_rows(self, rows):
         # Sparse physical inspection cannot observe external package state.
@@ -352,9 +353,10 @@ class DesktopController:
             known = {row['id'] for row in rows}
             rows.extend(row for row in pending_rows(fl23_available=getattr(self.service,'fl23_available',False),
                 names_available=getattr(self.service,'names_available',False),
-                custom_sound_available=getattr(self.service,'custom_sound_available',False)) if row['id'] not in known)
+                custom_sound_available=getattr(self.service,'custom_sound_available',False),
+                cine_ei_available=getattr(self.service,'cine_ei_available',False)) if row['id'] not in known)
         return [dict(row, unlock_notice=MENU_CHECKS.get(row['id'], {}).get('unlock_notice'),
-                     close_notice=CLOSE_RULES[row['id']].instruction if row['id'] in CLOSE_RULES else None)
+                     close_notice=(CLOSE_RULES[row['id']].instruction if row['id'] in CLOSE_RULES else None))
                 for row in rows]
 
     def _require_selection_editable(self):
@@ -410,7 +412,7 @@ class DesktopController:
         """Target exactly one supported feature, preserving all other options."""
         with self.lock:
             self._require_selection_editable()
-            if identifier not in ('fl23', 'ftp', 'creative_look_names', 'custom_shutter_sound'):
+            if identifier not in ('fl23', 'ftp', 'creative_look_names', 'custom_shutter_sound', 'cine_ei'):
                 raise ValueError('当前功能不支持独立更新。')
             row = next((r for r in self.features if r['id'] == identifier), {})
             if (row.get('state') != 'enabled' and not row.get('reinstallable')) or row.get('update_available') is not True:
@@ -424,6 +426,29 @@ class DesktopController:
 
     def reserve_ftp_update(self):
         return self.reserve_update('ftp')
+
+    def _is_exposure_update_eligible(self):
+        row = next((r for r in self.features if r['id'] == 'exposure'), {})
+        return (row.get('state') == 'enabled' and row.get('base_state') == 'enabled'
+                and row.get('update_available') is True
+                and row.get('update_state') in ('available', 'incomplete'))
+
+    def _require_exposure_update(self):
+        if not self._is_exposure_update_eligible():
+            raise ValueError('当前没有可更新的旧版灵活曝光；请重新检查状态。')
+
+    def reserve_exposure_update(self):
+        """Reserve only the additive exposure revision, never a reinstall."""
+        with self.lock:
+            self._require_selection_editable()
+            self._require_exposure_update()
+            selected = self.selected_features
+            self.selected_features = {'exposure'}
+            try:
+                self.reserve('update_exposure')
+            except BaseException:
+                self.selected_features = selected
+                raise
 
     def reserve_custom_sound_recovery(self):
         """Losslessly clear autoload lock markers while keeping all 10 custom audio slots."""
@@ -508,7 +533,7 @@ class DesktopController:
         """Reserve on the transport thread before starting asynchronous work."""
         with self.lock:
             ready = assess(self.service.profile, self.confirmed, self.environment)['ready']
-            if action not in ('inspect', 'unlock', 'close', 'backup', 'restore'):
+            if action not in ('inspect', 'unlock', 'close', 'backup', 'restore', 'update_exposure'):
                 raise ValueError('未知操作；当前支持检查、解锁、关闭、功能状态备份与恢复。')
             if self.busy:
                 raise ValueError('已有操作正在进行，不能重复启动。')
@@ -520,6 +545,14 @@ class DesktopController:
                 raise ValueError('请至少选择一个功能。')
             if action in ('unlock', 'close', 'restore') and not self.selected_features <= set(self._feature_ids()):
                 raise ValueError('所选功能包含暂未开放的功能。')
+            if (action == 'unlock' and reinstall_confirmation is None
+                    and self.selected_features == {'exposure'}
+                    and self._is_exposure_update_eligible()):
+                action = 'update_exposure'
+            if action == 'update_exposure':
+                if self.selected_features != {'exposure'} or 'exposure' not in self._feature_ids():
+                    raise ValueError('灵活曝光更新仅允许选择灵活曝光。')
+                self._require_exposure_update()
             if action == 'restore':
                 rows = self._available_backups()
                 if not isinstance(backup_id, str) or not any(row['id'] == backup_id for row in rows):
@@ -598,7 +631,12 @@ class DesktopController:
                 raise ValueError('没有已预约的操作。')
             action, backup_id = self.action, self.backup_id
             features = (sorted(self.selected_features)
-                        if action in ('unlock', 'close', 'restore') else None)
+                        if action in ('unlock', 'close', 'restore', 'update_exposure') else None)
+            rows_by_id = {row['id']: row for row in self.features}
+            update_only = (action == 'unlock' and bool(features)
+                           and all(rows_by_id.get(fid, {}).get('state') == 'enabled'
+                                   and rows_by_id.get(fid, {}).get('update_available') is True
+                                   for fid in features))
 
         def checkpoint(message):
             progress(self._display_progress(message))
@@ -608,7 +646,8 @@ class DesktopController:
         options = {}
         if getattr(self, 'reinstall_confirmation', None):
             options['reinstall_confirmation'] = self.reinstall_confirmation
-        result = self.service.perform(action, checkpoint, backup_id=backup_id, features=features, **options)
+        result = self.service.perform('update' if action == 'update_exposure' else action,
+                                      checkpoint, backup_id=backup_id, features=features, **options)
         with self.lock:
             self.busy = False
             status = result['status']
@@ -659,6 +698,10 @@ class DesktopController:
                     self.features = self._feature_rows(result.get('final_features', result.get('plan', {}).get(
                         'features', []))) if self.compatible else []
                 title, detail = self.result_labels.get(status, ('操作未完成', '请重新检查状态。'))
+                if action == 'update_exposure' and status == 'completed':
+                    title = '灵活曝光更新完成' if self.mode == 'physical' else '模拟灵活曝光更新完成'
+                elif action == 'unlock' and status == 'completed' and update_only:
+                    title = '功能更新完成' if self.mode == 'physical' else '模拟功能更新完成'
                 if self.mode == 'physical' and action == 'inspect' and status == 'error':
                     hint = connection_recovery_hint(result.get('error') or '')
                     if hint:
@@ -700,9 +743,9 @@ class DesktopController:
                                                              self.mode == 'simulation'))
                 if checks:
                     self.result['compatibility_checks'] = checks
-                if not self.compatible or action in ('unlock', 'close', 'recover_custom_sound'):
+                if not self.compatible or action in ('unlock', 'close', 'recover_custom_sound', 'update_exposure'):
                     self.custom_sound = None
-                if action in ('unlock', 'close', 'recover_custom_sound'):
+                if action in ('unlock', 'close', 'recover_custom_sound', 'update_exposure'):
                     # The result remains visible, but its inspection cannot
                     # authorize another operation after a camera power cycle.
                     self.compatible = False
@@ -730,13 +773,19 @@ class DesktopController:
             prepared = assess(self.service.profile, self.confirmed, self.environment)
             connected = self.service.backend.connected if self.mode == 'simulation' else self.service.connected
             backups = self._available_backups()
-            from ..reinstallation import plan_reinstallation
-            def migration(ids):
+            from ..reinstallation import plan_reinstallation, ReinstallationStateError
+            reinstall_error = None
+            def migration(ids, *, record_error=False):
+                nonlocal reinstall_error
                 try:
                     return plan_reinstallation(self.features, ids)
+                except ReinstallationStateError as exc:
+                    if record_error:
+                        reinstall_error = str(exc)
+                    return None
                 except ValueError:
                     return None
-            reinstall = migration(self.selected_features) if self.compatible else None
+            reinstall = migration(self.selected_features, record_error=True) if self.compatible else None
             updates = {row['id']: migration([row['id']]) for row in self.features if row.get('update_available')}
             selectable = {action: self._selectable_feature_ids(action) for action in ('unlock', 'close')}
             return deepcopy(dict(api_version=API_VERSION, capabilities=protocol_capabilities(self.mode),
@@ -755,6 +804,7 @@ class DesktopController:
                                    self._feature_definitions() if f['id'] == row['id']), []))
                           for row in self.features],
                 reinstallation=reinstall, reinstallation_updates=updates,
+                reinstallation_error=reinstall_error,
                 custom_sound=self.custom_sound,
                 camera_disconnect=self.camera_disconnect,
                 inspect_summary=self.inspect_summary,
