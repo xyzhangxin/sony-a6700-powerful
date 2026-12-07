@@ -260,16 +260,46 @@ class AudioPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(AudioPackageError, "WAV 与清单不匹配"):
             build_audio_bundle(package, [dict(filename="missing.wav", data=pcm_wav())])
 
-    def test_normalize_camera_clip_pads_short_wavs_and_matches_bundled_defaults(self):
+    def test_normalize_camera_clip_preserves_variable_length_and_supports_legacy_padding(self):
+        import struct
         from pathlib import Path
+        from a6700_unlock.audio_packages import LEGACY_CAMERA_CLIP_FRAMES
+        def wav_24k(frames):
+            payload = b"\x01\x00" * frames
+            return (b"RIFF" + (len(payload) + 36).to_bytes(4, "little") + b"WAVEfmt "
+                    + struct.pack("<IHHIIHH", 16, 1, 1, 24000, 48000, 2, 16)
+                    + b"data" + len(payload).to_bytes(4, "little") + payload)
+
+        # Default rev 13+ normalization preserves actual duration without padding silence
         normalized = normalize_camera_clip(pcm_wav())
         parsed = inspect_pcm_wav(normalized, "short.wav")
         self.assertEqual((parsed["sample_rate"], parsed["channels"],
                           parsed["bit_depth"], parsed["frame_count"],
                           parsed["duration_ms"], parsed["bytes"]),
-                         (CAMERA_SAMPLE_RATE, 1, 16, CAMERA_CLIP_FRAMES, 350,
-                          44 + CAMERA_CLIP_FRAMES * 2))
+                         (CAMERA_SAMPLE_RATE, 1, 16, 1, 1, 46))
         self.assertEqual(normalize_camera_clip(normalized), normalized)
+
+        # Up to 2000 ms (48000 frames) is accepted without truncation
+        two_sec = wav_24k(48000)
+        normalized_2s = normalize_camera_clip(two_sec)
+        parsed_2s = inspect_pcm_wav(normalized_2s, "two_sec.wav")
+        self.assertEqual((parsed_2s["frame_count"], parsed_2s["duration_ms"], parsed_2s["bytes"]),
+                         (CAMERA_CLIP_FRAMES, 2000, 44 + CAMERA_CLIP_FRAMES * 2))
+        self.assertEqual(normalized_2s, two_sec)
+
+        # Legacy rev <= 12 padding pads short clips to exact 8400 frames (350 ms)
+        legacy = normalize_camera_clip(
+            pcm_wav(), max_frames=LEGACY_CAMERA_CLIP_FRAMES,
+            pad_to_frames=LEGACY_CAMERA_CLIP_FRAMES)
+        parsed_legacy = inspect_pcm_wav(legacy, "legacy.wav")
+        self.assertEqual((parsed_legacy["frame_count"], parsed_legacy["duration_ms"], parsed_legacy["bytes"]),
+                         (LEGACY_CAMERA_CLIP_FRAMES, 350, 44 + LEGACY_CAMERA_CLIP_FRAMES * 2))
+        # Legacy mode rejects > 350 ms clips with actionable upgrade prompt
+        with self.assertRaisesRegex(AudioPackageError, "350 毫秒"):
+            normalize_camera_clip(
+                wav_24k(12000),
+                max_frames=LEGACY_CAMERA_CLIP_FRAMES,
+                pad_to_frames=LEGACY_CAMERA_CLIP_FRAMES)
 
         wav_dir = Path(__file__).resolve().parents[1] / "desktop/macos/默认音频"
         for name in ("coin.wav", "slap.wav", "duck.wav", "beep.wav"):
@@ -278,7 +308,7 @@ class AudioPackageTests(unittest.TestCase):
             self.assertEqual((info["sample_rate"], info["channels"],
                               info["bit_depth"], info["frame_count"],
                               info["duration_ms"]),
-                             (CAMERA_SAMPLE_RATE, 1, 16, CAMERA_CLIP_FRAMES, 350))
+                             (CAMERA_SAMPLE_RATE, 1, 16, LEGACY_CAMERA_CLIP_FRAMES, 350))
             self.assertEqual(normalize_camera_clip(raw), raw)
 
 

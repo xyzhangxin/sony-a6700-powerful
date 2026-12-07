@@ -151,6 +151,8 @@ def build_aftercare(action, report, selected, simulation):
         if identifier == 'exposure' and menu_action == 'unlock' and row.get('installed_revision') == 2:
             path = 'MENU → 设置 → 操作自定义 → 自定义键／转盘设置（视频）'
             expected = '先在「曝光控制类型」选择灵活曝光模式，再为支持的视频键选择光圈、快门速度或 ISO 自动／手动切换并试按。'
+        elif identifier == 'custom_shutter_sound' and updating and before.get(identifier, {}).get('in_place_update'):
+            expected = '原有 1～10 号音频槽完整保留；断电重启生效后即可在「快门声市场」导入并播放最长 2 秒的自定义快门声。'
         if not unchanged:
             changed_ids.add(identifier)
         checks.append(dict(id=identifier, name=row.get('name', identifier), path=path,

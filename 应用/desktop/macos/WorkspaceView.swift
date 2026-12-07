@@ -70,9 +70,18 @@ struct WorkspaceView: View {
             ? model.state?.reinstallation_updates?[identifier] ?? nil
             : model.state?.reinstallation
 
+        let inPlaceUpgrade = !closing && migration == nil && rows.contains(where: { $0.in_place_update == true })
         let alert = NSAlert()
-        alert.messageText = closing ? "确认关闭所选功能？" : "确认更新所选功能？"
-        var message = migration?.message ?? rows.map(\.title).joined(separator: "、")
+        alert.messageText = closing ? "确认关闭所选功能？" : inPlaceUpgrade ? "确认原位无损升级？" : "确认更新所选功能？"
+        var message: String
+        if let migration {
+            message = migration.message
+        } else if inPlaceUpgrade {
+            let prefix = rows.count > 1 ? "将处理：" + rows.map(\.title).joined(separator: "、") + "。\n\n" : ""
+            message = prefix + "将原位升级共享常驻载体至修订 13（支持 10 毫秒～2 秒变长快门声），完整保留相机内原有的 1～10 号自定义音频槽及现有功能设置，无需重新导入音频。完成后请按提示断电重启相机生效。"
+        } else {
+            message = rows.map(\.title).joined(separator: "、")
+        }
         if closing {
             let notices = rows.compactMap(\.close_notice).filter { !$0.isEmpty }
             if !notices.isEmpty { message += "\n\n" + notices.joined(separator: "\n") }
@@ -106,36 +115,55 @@ struct WorkspaceView: View {
                     ForEach(features) { feature in
                         let soundFailure = feature.id == "custom_shutter_sound" && model.customSoundState == "error"
                         let statusText = soundFailure ? "校验失败" : feature.stateText
+                        let visualState = feature.selectionVisual(action)
+                        let selectable = visualState == "selectable"
+                        let isChecked = selectable && feature.selected == true
                         VStack(spacing: 0) {
-                            HStack(spacing: 12) {
-                                Toggle("", isOn: Binding(get: { feature.canSelect(action) && feature.selected == true }, set: {
-                                    model.send("select_feature", extra: ["id": feature.id, "value": $0, "selection_action": action])
-                                })).labelsHidden().toggleStyle(.checkbox).disabled(!feature.canSelect(action))
-                                    .accessibilityLabel("选择功能：" + feature.title)
-                                    .accessibilityHint(statusText + "。" + feature.explanation)
+                            FeatureListRowContainer(selectable: selectable, selected: isChecked, onToggle: {
+                                guard selectable, !model.isBusy else { return }
+                                model.send("select_feature", extra: ["id": feature.id, "value": !isChecked, "selection_action": action])
+                            }) {
                                 HStack(spacing: 12) {
-                                    Image(systemName: feature.icon).font(.system(size: 17)).foregroundColor(UI.accent)
-                                        .frame(width: 32, height: 34).background(UI.accent.opacity(0.045)).cornerRadius(8)
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(feature.title).font(.system(size: 13, weight: .semibold))
-                                        Text(feature.isAvailable ? feature.explanation : (feature.unavailable_reason ?? "开发中，暂不开放")).font(.system(size: 10)).foregroundColor(UI.muted)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        if soundFailure, let reason = model.state?.custom_sound?.reason {
-                                            Text(reason).font(.system(size: 10)).foregroundColor(UI.amber)
-                                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                    Toggle("", isOn: Binding(get: { isChecked }, set: {
+                                        model.send("select_feature", extra: ["id": feature.id, "value": $0, "selection_action": action])
+                                    })).labelsHidden().toggleStyle(BrandCheckboxStyle(visualState: visualState)).disabled(!selectable)
+                                        .accessibilityLabel("选择功能：" + feature.title)
+                                        .accessibilityHint(statusText + "。" + feature.explanation)
+                                    HStack(spacing: 12) {
+                                        Image(systemName: feature.icon).font(.system(size: 17))
+                                            .foregroundColor(visualState == "unavailable" ? UI.muted : UI.accent)
+                                            .frame(width: 32, height: 34)
+                                            .background((visualState == "unavailable" ? UI.muted : UI.accent).opacity(0.055))
+                                            .cornerRadius(8)
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(feature.title).font(.system(size: 13, weight: .semibold))
+                                                .foregroundColor(selectable ? UI.ink : UI.ink.opacity(visualState == "unavailable" ? 0.58 : 0.72))
+                                            Text(feature.isAvailable ? feature.explanation : (feature.unavailable_reason ?? "开发中，暂不开放")).font(.system(size: 10)).foregroundColor(UI.muted)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            if soundFailure, let reason = model.state?.custom_sound?.reason {
+                                                Text(reason).font(.system(size: 10)).foregroundColor(UI.amber)
+                                                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            if let revision = feature.observed_carrier_revision {
+                                                Text("\(feature.carrier_revision_label ?? "机身载体") · 修订 \(revision)").font(.caption).foregroundColor(UI.muted)
+                                            }
+                                            if let note = feature.inspection_note {
+                                                Text(note).font(.caption).foregroundColor(UI.amber)
+                                            }
+                                            if !(feature.requires ?? []).isEmpty {
+                                                Text("需要：" + features.filter { (feature.requires ?? []).contains($0.id) }.map(\.title).joined(separator: "、"))
+                                                    .font(.system(size: 10)).foregroundColor(UI.amber)
+                                            }
                                         }
-                                        if let revision = feature.observed_carrier_revision {
-                                            Text("\(feature.carrier_revision_label ?? "机身载体") · 修订 \(revision)").font(.caption).foregroundColor(UI.muted)
-                                        }
-                                        if let note = feature.inspection_note {
-                                            Text(note).font(.caption).foregroundColor(UI.amber)
-                                        }
-                                        if !(feature.requires ?? []).isEmpty {
-                                            Text("需要：" + features.filter { (feature.requires ?? []).contains($0.id) }.map(\.title).joined(separator: "、"))
-                                                .font(.system(size: 10)).foregroundColor(UI.amber)
-                                        }
+                                        .opacity(visualState == "unavailable" ? 0.55 : (selectable ? 1 : 0.85))
+                                        Spacer(minLength: 8)
                                     }
-                                    Spacer(minLength: 8)
+                                    .padding(.leading, 6)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        guard selectable, !model.isBusy else { return }
+                                        model.send("select_feature", extra: ["id": feature.id, "value": !isChecked, "selection_action": action])
+                                    }
                                     if action == "unlock" && feature.update_available == true {
                                         Button("更新 " + feature.title) {
                                             if feature.id == "ftp" { model.send("update_ftp") }
@@ -144,7 +172,7 @@ struct WorkspaceView: View {
                                         }
                                         .buttonStyle(.bordered).tint(UI.accent).controlSize(.small)
                                         .disabled(model.isBusy)
-                                        .accessibilityHint(feature.id == "ftp" ? "仅更新 FTP" : feature.id == "exposure" ? "仅更新灵活曝光自定义键能力，保留现有按键设置" : "确认关闭并重装相关组合，先核对弹窗中的影响范围")
+                                        .accessibilityHint(feature.id == "ftp" ? "仅更新 FTP" : feature.id == "exposure" ? "仅更新灵活曝光自定义键能力，保留现有按键设置" : feature.in_place_update == true ? "原位无损升级至 2 秒变长快门声，完整保留现有 1～10 号音频槽" : "确认关闭并重装相关组合，先核对弹窗中的影响范围")
                                     }
                                     if feature.id == "custom_shutter_sound" && model.customSoundRecoverable {
                                         recoverCustomSoundButton(disabled: model.isBusy)
@@ -156,8 +184,8 @@ struct WorkspaceView: View {
                                         feature.isAvailable ? statusText : "暂未开放",
                                         color: soundFailure ? UI.amber : feature.state == "enabled" ? UI.accent : UI.muted
                                     )
-                                }.padding(.leading, 6)
-                            }.opacity(feature.isAvailable ? 1 : 0.55).padding(.horizontal, 16).padding(.vertical, 10)
+                                }.padding(.horizontal, 16).padding(.vertical, 10)
+                            }
                             if feature.id == "sound" && !features.contains(where: { $0.id == "custom_shutter_sound" }) {
                                 Divider().padding(.leading, 50)
                                 customSoundFeatureRow
@@ -188,7 +216,7 @@ struct WorkspaceView: View {
             : "十槽自定义快门声功能与「电子快门声音」独立；App 内固件安装／卸载将在后续版本开放。"
         return HStack(spacing: 12) {
             Toggle(isOn: .constant(false)) { EmptyView() }
-                .toggleStyle(.checkbox).labelsHidden().disabled(true).opacity(0.45)
+                .toggleStyle(BrandCheckboxStyle(visualState: state == "enabled" ? "satisfied_enabled" : "unavailable")).labelsHidden().disabled(true)
                 .help("App 内自定义快门声固件安装／卸载将在后续版本开放")
                 .accessibilityLabel("自定义快门声（当前仅支持检查状态与市场导入）")
             Image(systemName: "waveform.path.ecg").font(.system(size: 17)).foregroundColor(UI.accent)
@@ -428,7 +456,7 @@ struct BackupWorkspaceView: View {
                                 Text(backup.features.first(where: { $0.id == feature.id })?.stateText ?? "未知")
                                     .font(.system(size: 10)).foregroundColor(UI.muted)
                             }
-                        }.toggleStyle(.checkbox).accessibilityLabel("恢复功能：" + feature.title)
+                        }.toggleStyle(BrandCheckboxStyle()).accessibilityLabel("恢复功能：" + feature.title)
                     }
                 }.padding(.vertical, 16)
                 Button {

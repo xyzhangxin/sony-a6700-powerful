@@ -95,6 +95,73 @@ def validate_slot_binding(binding, profile_sha256):
     return asdict(binding)
 
 
+def adapt_slot_candidate_for_host(plan, candidate, *, max_duration_ms, pad_legacy_350ms=False):
+    """Enforce live camera host audio duration limits and legacy 350 ms padding.
+
+    Rev 13+ hosts accept variable-length 10 ms - 2000 ms clips without padding.
+    Legacy rev <= 12 hosts reject clips > 350 ms before any write and pad
+    shorter clips to exact 8400 frames (8672 Kind3 bytes) so cold-boot loads
+    continue working without firmware downgrade or silent drop.
+    """
+    from .audio_import import build_audio_import_plan
+    from .audio_packages import (
+        AudioPackageError,
+        CAMERA_CLIP_FRAMES,
+        LEGACY_CAMERA_CLIP_FRAMES,
+        LEGACY_CAMERA_MAX_DURATION_MS,
+        MAX_DURATION_MS,
+        inspect_pcm_wav,
+        normalize_camera_clip,
+    )
+    if max_duration_ms is None or max_duration_ms >= MAX_DURATION_MS:
+        return plan, candidate
+    if max_duration_ms <= LEGACY_CAMERA_MAX_DURATION_MS:
+        if pad_legacy_350ms:
+            try:
+                adapted = normalize_camera_clip(
+                    candidate,
+                    max_frames=LEGACY_CAMERA_CLIP_FRAMES,
+                    pad_to_frames=LEGACY_CAMERA_CLIP_FRAMES,
+                )
+            except AudioPackageError as exc:
+                raise CustomSoundExecutorError(str(exc)) from exc
+            if adapted == candidate:
+                return plan, candidate
+            src_cand = plan['candidate']
+            inspected = inspect_pcm_wav(
+                adapted,
+                src_cand['filename'],
+                title=src_cand['title'],
+                description=src_cand.get('description', ''),
+                tags=src_cand.get('tags', ()),
+            )
+            adapted_plan = build_audio_import_plan(
+                inspected,
+                plan['source'],
+                target_slot=plan['target']['slot'],
+                capability_available=bool(plan['capability']['available']),
+                implementation_ready=bool(plan['capability']['implementation_ready']),
+            )
+            return adapted_plan, adapted
+        # Conservative check without mutating candidate (e.g. synthetic test bindings)
+        try:
+            inspected = inspect_pcm_wav(candidate, plan['candidate']['filename'])
+        except AudioPackageError as exc:
+            raise CustomSoundExecutorError(str(exc)) from exc
+        if inspected['duration_ms'] > LEGACY_CAMERA_MAX_DURATION_MS:
+            raise CustomSoundExecutorError(
+                '当前相机固件为旧版自定义快门声（最长仅支持 350 毫秒），'
+                '无法导入超过 350 毫秒的音频。请先在「功能管理」更新自定义快门声固件并重启相机后再导入。'
+            )
+        return plan, candidate
+    limit_frames = min(CAMERA_CLIP_FRAMES, int(round(max_duration_ms * 24)))
+    try:
+        normalize_camera_clip(candidate, max_frames=limit_frames)
+    except AudioPackageError as exc:
+        raise CustomSoundExecutorError(str(exc)) from exc
+    return plan, candidate
+
+
 def execute_slot_update(backend, plan, update, *, profile_sha256, binding):
     """Journal one fixed import in the caller's locked, authenticated session.
 

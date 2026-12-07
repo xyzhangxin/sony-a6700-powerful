@@ -297,24 +297,28 @@ def run(window, report):
             wav_p = _Path(td) / 'long_beep.wav'
             with _wave.open(str(wav_p), 'wb') as wf:
                 wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(24000)
-                wf.writeframes(b''.join(_struct.pack('<h', int(12000 * _math.sin(2 * _math.pi * 660 * i / 24000))) for i in range(12000)))
+                wf.writeframes(b''.join(_struct.pack('<h', int(12000 * _math.sin(2 * _math.pi * 660 * i / 24000))) for i in range(60000)))
             req = window.audio_market.import_local(wav_p)
             assert isinstance(req, _TrimReq)
-            trimmed = window.audio_market.save_trim(req, 0.05, 0.40)
-            assert trimmed.duration_ms == 350 and trimmed.personal
-            renamed = window.audio_market.rename_personal_sound(trimmed, '烟测自定义快门声')
+            trimmed = window.audio_market.save_trim(req, 0.10, 2.00)
+            assert trimmed.duration_ms == 1900 and trimmed.personal
+            retrim_req = window.audio_market.create_trim_request_for_sound(trimmed)
+            assert retrim_req.is_editing_existing and retrim_req.replace_sound_id == trimmed.id
+            retrimmed = window.audio_market.save_trim(retrim_req, 0.20, 1.40)
+            assert retrimmed.id == trimmed.id and retrimmed.duration_ms == 1200
+            renamed = window.audio_market.rename_personal_sound(retrimmed, '烟测自定义快门声')
             assert renamed.title == '烟测自定义快门声'
             assert window.audio_market.install_demo(renamed, slot=1, replacing=None)
             assert window.audio_market.slots[0].sound.title == '烟测自定义快门声'
-            # Dedup check on existing library containing a bundled UUID
+            # Official default UUIDs in legacy local audio-library must stay official (not uploadable personal duplicates)
             dedup_dir = _Path(td) / 'dup' / '336BFC4B-BBDB-4285-ADDF-353B4D2223F9'
             dedup_dir.mkdir(parents=True)
             (dedup_dir / 'audio.wav').write_bytes(wav_p.read_bytes()[:44 + 8400 * 2])
             (dedup_dir / 'audio.json').write_text(json.dumps({'title': '已存在金币音', 'subtitle': '24000 Hz · 16 位单声道', 'durationMS': 350, 'wavFilename': 'audio.wav'}, ensure_ascii=False), encoding='utf-8')
-            dup_sess = _AMSession(library=_Path(td) / 'dup', favorites_store={'audioMarketFavorites': ['336BFC4B-BBDB-4285-ADDF-353B4D2223F9']})
+            dup_sess = _AMSession(library=_Path(td) / 'dup', favorites_store={'audioMarketFavorites': ['336bfc4b-bbdb-4285-addf-353b4d2223f9']})
             dup_vis = dup_sess.visible_sounds()
-            assert len(dup_vis) == 7 and sum(1 for x in dup_vis if x.id == '336BFC4B-BBDB-4285-ADDF-353B4D2223F9') == 1
-            assert dup_vis[0].title == '已存在金币音'
+            assert len(dup_vis) == 7 and sum(1 for x in dup_vis if x.id.lower() == '336bfc4b-bbdb-4285-addf-353b4d2223f9') == 1
+            assert dup_vis[0].title == '起跳吃金币' and dup_vis[0].is_official and not dup_vis[0].personal
             dup_sess.cleanup()
         # Slot inventory cache preservation, None-backfill and cold-reboot notice
         from market_views import ShutterSoundInstallDialog as _InstallDialog
@@ -353,6 +357,74 @@ def run(window, report):
         window.open_camera_workspace(); app.processEvents()
         assert not window.viewing_market
         checks.append('custom-shutter-sound-market-seven-defaults-trim-dedup-and-demo-install')
+        # Community shutter sounds: counts display, upload dialog validation/publish, favorite sync and withdraw
+        from market_views import CommunityUploadDialog as _UploadDialog
+        window.open_market(); app.processEvents()
+        sample_community = {
+            'status': 'ready',
+            'items': [{
+                'sound_id': '11111111-1111-4111-8111-111111111111',
+                'title': '烟测社区机械声',
+                'description': '短促清脆的社区测试声音',
+                'author': '烟测作者',
+                'tags': ['机械'],
+                'license': 'CC0-1.0',
+                'wav_sha256': 'a' * 64,
+                'duration_ms': 350,
+                'install_count': 12,
+                'favorite_count': 5,
+                'owned': True,
+            }],
+            'builtin_stats': {
+                '336BFC4B-BBDB-4285-ADDF-353B4D2223F9': {'install_count': 88, 'favorite_count': 24},
+            },
+        }
+        window.audio_market.apply_community_catalog(sample_community); app.processEvents()
+        assert len(window.audio_market.community_sounds) == 1
+        assert window.audio_market.counts_for(window.audio_market.community_sounds[0]) == (12, 5)
+        coin_sound = next(s for s in window.audio_market.demo_sounds if s.id.lower() == '336bfc4b-bbdb-4285-addf-353b4d2223f9')
+        assert window.audio_market.counts_for(coin_sound) == (88, 24)
+        card_texts = [lbl.text() for lbl in window.market_widget.grid_container.findChildren(QLabel)]
+        assert any('安装 12' in text and '收藏 5' in text for text in card_texts)
+        assert any('安装 88' in text and '收藏 24' in text for text in card_texts)
+        synced = []
+        window.audio_market.toggle_favorite(window.audio_market.community_sounds[0], sync_cb=lambda sid, fav: synced.append((sid, fav)))
+        assert synced == [('11111111-1111-4111-8111-111111111111', True)]
+        assert window.audio_market.counts_for(window.audio_market.community_sounds[0]) == (12, 6)
+        uploaded_args = []
+        def _fake_upload(**kwargs):
+            uploaded_args.append(kwargs)
+            window.audio_market.apply_uploaded_sound({
+                'sound_id': '22222222-2222-4222-8222-222222222222',
+                'title': kwargs['title'],
+                'description': kwargs['description'],
+                'author': kwargs['author'] or '匿名',
+                'tags': kwargs['tags'],
+                'license': kwargs['license'],
+                'wav_sha256': 'b' * 64,
+                'duration_ms': 350,
+                'install_count': 0,
+                'favorite_count': 0,
+                'owned': True,
+            })
+            kwargs['callback'](True, '')
+        up_ctrl = dict(window._market_controller(), upload_community=_fake_upload)
+        up_dlg = _UploadDialog(window.audio_market, up_ctrl, parent=window)
+        assert not up_dlg.submit_btn.isEnabled()
+        up_dlg.desc_input.setText('上传烟测')
+        up_dlg.author_input.setText('摄影师')
+        up_dlg.tags_input.setText('机械, 复古')
+        up_dlg.agree_check.setChecked(True)
+        assert up_dlg.submit_btn.isEnabled()
+        up_dlg._submit()
+        assert len(uploaded_args) == 1 and any(s.id == '22222222-2222-4222-8222-222222222222' for s in window.audio_market.community_sounds)
+        up_dlg.close()
+        window.audio_market.apply_deleted_community_sound('22222222-2222-4222-8222-222222222222', '烟测自定义快门声')
+        assert all(s.id != '22222222-2222-4222-8222-222222222222' for s in window.audio_market.community_sounds)
+        window.audio_market.category = '全部声音'
+        window.audio_market.community_sounds = []
+        window.open_camera_workspace(); app.processEvents()
+        checks.append('community-shutter-sound-upload-counts-and-withdraw')
         previous_custom_sound = window.state.get('custom_sound')
         orig_feature_state = window._feature_state
         try:

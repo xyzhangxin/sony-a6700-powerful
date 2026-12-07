@@ -263,6 +263,104 @@ class InventoryProtocolTests(unittest.TestCase):
             access.return_value.release_access.assert_called_once()
             lock.__exit__.assert_called_once()
 
+    def test_physical_import_enforces_legacy_350ms_guard_and_rev13_2s_support(self):
+        from a6700_unlock.desktop.physical import PhysicalService
+        from a6700_unlock.custom_sound_binding import assets as binding_assets
+        from a6700_unlock.custom_sound_executor import CustomSoundExecutorError
+        from a6700_unlock.custom_sound_records import build_slot_record, decode_slot_record
+        from a6700_unlock.audio_import import build_audio_import_plan
+        from a6700_unlock.audio_packages import (
+            LEGACY_CAMERA_CLIP_FRAMES,
+            inspect_pcm_wav,
+            normalize_camera_clip,
+        )
+        manifest, _ = binding_assets()
+        legacy_sha = manifest['legacy_hosts']['pin_350ms']['host_sha256']
+        rev13_sha = manifest['pin_host']['host_sha256']
+
+        def wav_24k(frames):
+            import struct
+            payload = b'\x01\x00' * frames
+            return (b'RIFF' + (len(payload) + 36).to_bytes(4, 'little') + b'WAVEfmt '
+                    + struct.pack('<IHHIIHH', 16, 1, 1, 24000, 48000, 2, 16)
+                    + b'data' + len(payload).to_bytes(4, 'little') + payload)
+
+        # 1. Legacy rev <= 12 host MUST block > 350 ms audio before any write
+        wav_1s = wav_24k(24000)
+        plan_1s = build_audio_import_plan(
+            inspect_pcm_wav(wav_1s, 'long.wav'), dict(type='local'),
+            target_slot=2, capability_available=True, implementation_ready=True)
+        backend = Mock(cleanup_status='restored', cleanup_warning=None)
+        service = PhysicalService(backend_factory=lambda: backend)
+        backend.read_custom_sound_binding.return_value = PackageBinding(
+            'custom_shutter_sound', 'ten-slot-legacy', legacy_sha,
+            service.profile.digest, 'c' * 64, 'ILCE-6700', '2.00')
+        with patch('a6700_unlock.operations.device_lock', return_value=MagicMock()), \
+             patch('a6700_unlock.device_access.UsbDeviceAccess') as access, \
+             patch('a6700_unlock.close_setting.verify_pending_settings'):
+            access.return_value.backend.read_custom_sound_identity.return_value = 'c' * 64
+            access.return_value.open_transport.return_value = backend
+            with self.assertRaisesRegex(CustomSoundExecutorError, '350 毫秒'):
+                service.execute_audio_import(plan_1s, wav_1s)
+        backend.run_custom_sound_import.assert_not_called()
+
+        # 2. Legacy rev <= 12 host pads <= 350 ms audio to exact 8400 frames (8672B Kind3)
+        wav_short = normalize_camera_clip(wav_24k(2400))
+        plan_short = build_audio_import_plan(
+            inspect_pcm_wav(wav_short, 'short.wav'), dict(type='local'),
+            target_slot=3, capability_available=True, implementation_ready=True)
+        padded = normalize_camera_clip(
+            wav_short, max_frames=LEGACY_CAMERA_CLIP_FRAMES,
+            pad_to_frames=LEGACY_CAMERA_CLIP_FRAMES)
+        padded_plan = build_audio_import_plan(
+            inspect_pcm_wav(padded, 'short.wav'), dict(type='local'),
+            target_slot=3, capability_available=True, implementation_ready=True)
+        expected_padded_record = build_slot_record(padded_plan['candidate'], padded, 3, 0x30000001)
+        backend2 = Mock(cleanup_status='restored', cleanup_warning=None)
+        backend2.read_custom_sound_slot.side_effect = [None, None, expected_padded_record]
+        backend2.run_custom_sound_import.return_value = dict(status=0)
+        service2 = PhysicalService(backend_factory=lambda: backend2)
+        backend2.read_custom_sound_binding.return_value = PackageBinding(
+            'custom_shutter_sound', 'ten-slot-legacy', legacy_sha,
+            service2.profile.digest, 'c' * 64, 'ILCE-6700', '2.00')
+        with TemporaryDirectory() as journal, \
+             patch('a6700_unlock.package_installation._journal_directory', return_value=Path(journal)), \
+             patch('a6700_unlock.operations.device_lock', return_value=MagicMock()), \
+             patch('a6700_unlock.device_access.UsbDeviceAccess') as access, \
+             patch('a6700_unlock.close_setting.verify_pending_settings'):
+            access.return_value.backend.read_custom_sound_identity.return_value = 'c' * 64
+            access.return_value.open_transport.return_value = backend2
+            res_legacy = service2.execute_audio_import(plan_short, wav_short)
+        self.assertEqual(res_legacy['status'], 'completed')
+        written_record = backend2.run_custom_sound_import.call_args.args[1]
+        decoded = decode_slot_record(written_record, expected_slot=3)
+        self.assertEqual(len(decoded['wav']), 44 + LEGACY_CAMERA_CLIP_FRAMES * 2)
+
+        # 3. Rev 13 host accepts 2000 ms (48000 frames) audio without padding or blocking
+        wav_2s = wav_24k(48000)
+        plan_2s = build_audio_import_plan(
+            inspect_pcm_wav(wav_2s, 'two_sec.wav'), dict(type='local'),
+            target_slot=5, capability_available=True, implementation_ready=True)
+        expected_2s_record = build_slot_record(plan_2s['candidate'], wav_2s, 5, 0x50000001)
+        backend3 = Mock(cleanup_status='restored', cleanup_warning=None)
+        backend3.read_custom_sound_slot.side_effect = [None, None, expected_2s_record]
+        backend3.run_custom_sound_import.return_value = dict(status=0)
+        service3 = PhysicalService(backend_factory=lambda: backend3)
+        backend3.read_custom_sound_binding.return_value = PackageBinding(
+            'custom_shutter_sound', 'ten-slot-2s-variable-20261206', rev13_sha,
+            service3.profile.digest, 'c' * 64, 'ILCE-6700', '2.00')
+        with TemporaryDirectory() as journal, \
+             patch('a6700_unlock.package_installation._journal_directory', return_value=Path(journal)), \
+             patch('a6700_unlock.operations.device_lock', return_value=MagicMock()), \
+             patch('a6700_unlock.device_access.UsbDeviceAccess') as access, \
+             patch('a6700_unlock.close_setting.verify_pending_settings'):
+            access.return_value.backend.read_custom_sound_identity.return_value = 'c' * 64
+            access.return_value.open_transport.return_value = backend3
+            res_rev13 = service3.execute_audio_import(plan_2s, wav_2s)
+        self.assertEqual(res_rev13['status'], 'completed')
+        written_2s = decode_slot_record(backend3.run_custom_sound_import.call_args.args[1], expected_slot=5)
+        self.assertEqual(len(written_2s['wav']), 44 + 48000 * 2)
+
 
 @unittest.skipUnless(AVAILABLE, 'requires unicorn and pyelftools')
 class NativeInventoryTests(unittest.TestCase):

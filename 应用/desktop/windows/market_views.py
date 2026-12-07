@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+import time
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -16,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -31,34 +35,165 @@ from audio_market import (
     trim_waveform,
     validated_camera_target_name,
 )
-from design import ACCENT, AMBER, INK, MUTED, Symbol, button, column, label, line, panel, row, symbol_icon
+from design import ACCENT, AMBER, INK, MUTED, CheckBox, Symbol, attach_tooltip, button, column, label, line, panel, row, symbol_icon
+
+
+class AudioTrimOverviewBar(QWidget):
+    """Compact full-track overview scrubber when zoomed into a long audio file."""
+
+    def __init__(self, duration: float, peaks: list[float], on_scrub, parent=None):
+        super().__init__(parent)
+        self.duration = max(0.01, duration)
+        self.peaks = peaks or [0.2] * 120
+        self.sel_start = 0.0
+        self.sel_end = min(self.duration, CAMERA_CLIP_DURATION)
+        self.view_start = 0.0
+        self.view_end = self.duration
+        self.is_zoomed = False
+        self._on_scrub = on_scrub
+        self._dragging = False
+        self.setFixedHeight(22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_state(self, sel_start: float, sel_end: float, view_start: float, view_end: float, is_zoomed: bool):
+        self.sel_start = sel_start
+        self.sel_end = sel_end
+        self.view_start = view_start
+        self.view_end = view_end
+        self.is_zoomed = is_zoomed
+        self.update()
+
+    def _scrub_at(self, x: float):
+        w = max(1.0, float(self.width()))
+        frac = max(0.0, min(1.0, x / w))
+        self._on_scrub(frac * self.duration)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._scrub_at(float(event.position().x()))
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            self._scrub_at(float(event.position().x()))
+
+    def mouseReleaseEvent(self, event):
+        self._dragging = False
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect()
+        w = float(rect.width())
+        h = float(rect.height())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 12))
+        p.drawRoundedRect(QRectF(0, 0, w, h), 5, 5)
+
+        count = len(self.peaks)
+        bars = min(count, 120)
+        mid_y = h / 2.0
+        p.setPen(QPen(QColor('#95a39e'), 1))
+        for i in range(bars):
+            b0 = (i * count) // bars
+            b1 = max(b0 + 1, ((i + 1) * count) // bars)
+            amp = max(self.peaks[b0:b1])
+            x = (i + 0.5) / bars * w
+            bh = max(1.0, amp * (mid_y - 3.0))
+            p.drawLine(QPointF(x, mid_y - bh), QPointF(x, mid_y + bh))
+
+        if self.is_zoomed:
+            vx0 = (self.view_start / self.duration) * w
+            vx1 = (self.view_end / self.duration) * w
+            p.setPen(QPen(QColor(30, 36, 34, 95), 1))
+            p.setBrush(QColor(30, 36, 34, 24))
+            p.drawRoundedRect(QRectF(vx0, 1, max(10.0, vx1 - vx0), h - 2), 4, 4)
+
+        sx0 = (self.sel_start / self.duration) * w
+        sx1 = (self.sel_end / self.duration) * w
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 94, 79, 165))
+        p.drawRoundedRect(QRectF(sx0, 2, max(3.0, sx1 - sx0), h - 4), 2, 2)
+        p.end()
 
 
 class AudioTrimTimeline(QWidget):
-    """Interactive 64-bar waveform selector with <=350ms trim window."""
+    """Interactive waveform selector supporting 10ms..2000ms trim window, zoom, and playhead."""
 
     def __init__(self, duration: float, peaks: list[float], on_change, parent=None):
         super().__init__(parent)
-        self.duration = max(0.05, duration)
-        self.peaks = peaks or [0.2] * 64
+        self.duration = max(0.01, duration)
+        self.peaks = peaks or [0.2] * 180
         self.start = 0.0
         self.end = min(self.duration, CAMERA_CLIP_DURATION)
+        self.view_start = 0.0
+        self.view_end = self.duration
+        self.playback_fraction: float | None = None
         self._on_change = on_change
         self._drag_mode: str | None = None
         self._drag_origin_x = 0.0
         self._drag_origin_start = self.start
         self._drag_origin_end = self.end
-        self.setMinimumHeight(88)
+        self.setMinimumHeight(94)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
+    @property
+    def _view_span(self) -> float:
+        return max(0.001, self.view_end - self.view_start)
+
+    def set_viewport(self, view_start: float, view_end: float):
+        self.view_start = max(0.0, min(self.duration, view_start))
+        self.view_end = max(self.view_start + 0.001, min(self.duration, view_end))
+        self.update()
+
+    def set_selection(self, start: float, end: float, *, notify: bool = True):
+        min_len = min(0.010, self.duration)
+        max_len = min(CAMERA_CLIP_DURATION, self.duration)
+        s = max(0.0, min(self.duration - min_len, start))
+        e = max(s + min_len, min(self.duration, s + max_len, end))
+        self.start = s
+        self.end = e
+        self.update()
+        if notify:
+            self._on_change(self.start, self.end)
+
+    def set_length(self, seconds: float):
+        min_len = min(0.010, self.duration)
+        max_len = min(CAMERA_CLIP_DURATION, self.duration)
+        clamped = max(min_len, min(max_len, seconds))
+        ns = self.start
+        ne = ns + clamped
+        if ne > self.duration:
+            ne = self.duration
+            ns = max(0.0, ne - clamped)
+        self.set_selection(ns, ne)
+
+    def move_start(self, target: float):
+        min_len = min(0.010, self.duration)
+        max_len = min(CAMERA_CLIP_DURATION, self.duration)
+        lo = max(0.0, self.end - max_len)
+        hi = self.end - min_len
+        self.start = max(lo, min(hi, target))
+        self.update()
+        self._on_change(self.start, self.end)
+
+    def move_end(self, target: float):
+        min_len = min(0.010, self.duration)
+        max_len = min(CAMERA_CLIP_DURATION, self.duration)
+        lo = self.start + min_len
+        hi = min(self.duration, self.start + max_len)
+        self.end = max(lo, min(hi, target))
+        self.update()
+        self._on_change(self.start, self.end)
+
     def _x_to_time(self, x: float) -> float:
-        w = max(1.0, float(self.width() - 16))
-        frac = max(0.0, min(1.0, (x - 8.0) / w))
-        return frac * self.duration
+        w = max(1.0, float(self.width() - 24))
+        frac = max(0.0, min(1.0, (x - 12.0) / w))
+        return self.view_start + frac * self._view_span
 
     def _time_to_x(self, t: float) -> float:
-        w = max(1.0, float(self.width() - 16))
-        return 8.0 + (t / self.duration) * w
+        w = max(1.0, float(self.width() - 24))
+        return 12.0 + ((t - self.view_start) / self._view_span) * w
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
@@ -69,14 +204,17 @@ class AudioTrimTimeline(QWidget):
         self._drag_origin_x = x
         self._drag_origin_start = self.start
         self._drag_origin_end = self.end
-        if abs(x - sx) <= 10:
+        near_start = abs(x - sx) <= 11
+        near_end = abs(x - ex) <= 11
+        if near_start and near_end:
+            self._drag_mode = 'start' if abs(x - sx) <= abs(x - ex) else 'end'
+        elif near_start:
             self._drag_mode = 'start'
-        elif abs(x - ex) <= 10:
+        elif near_end:
             self._drag_mode = 'end'
         elif sx <= x <= ex:
             self._drag_mode = 'window'
         else:
-            # Jump window center to click position.
             length = self.end - self.start
             t = self._x_to_time(x)
             ns = max(0.0, min(self.duration - length, t - length / 2.0))
@@ -92,15 +230,16 @@ class AudioTrimTimeline(QWidget):
         if not self._drag_mode:
             return
         x = float(event.position().x())
-        dx_t = ((x - self._drag_origin_x) / max(1.0, float(self.width() - 16))) * self.duration
-        min_len = min(0.01, self.duration)
+        dx_t = ((x - self._drag_origin_x) / max(1.0, float(self.width() - 24))) * self._view_span
+        min_len = min(0.010, self.duration)
+        max_len = min(CAMERA_CLIP_DURATION, self.duration)
         if self._drag_mode == 'start':
-            lo = max(0.0, self._drag_origin_end - CAMERA_CLIP_DURATION)
+            lo = max(0.0, self._drag_origin_end - max_len)
             hi = self._drag_origin_end - min_len
             self.start = max(lo, min(hi, self._drag_origin_start + dx_t))
         elif self._drag_mode == 'end':
             lo = self._drag_origin_start + min_len
-            hi = min(self.duration, self._drag_origin_start + CAMERA_CLIP_DURATION)
+            hi = min(self.duration, self._drag_origin_start + max_len)
             self.end = max(lo, min(hi, self._drag_origin_end + dx_t))
         else:
             length = self._drag_origin_end - self._drag_origin_start
@@ -120,55 +259,127 @@ class AudioTrimTimeline(QWidget):
         p.setBrush(QColor('#ffffff'))
         p.drawRoundedRect(QRectF(0.5, 0.5, rect.width() - 1, rect.height() - 1), 8, 8)
 
-        sx = self._time_to_x(self.start)
-        ex = self._time_to_x(self.end)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(20, 94, 79, 26))
-        p.drawRect(QRectF(sx, 6, max(4.0, ex - sx), rect.height() - 12))
+        usable_w = max(1.0, float(rect.width() - 24))
+        raw_sx = self._time_to_x(self.start)
+        raw_ex = self._time_to_x(self.end)
+        sx = max(12.0, min(12.0 + usable_w, raw_sx))
+        ex = max(12.0, min(12.0 + usable_w, raw_ex))
+        if ex > sx:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(20, 94, 79, 30))
+            p.drawRect(QRectF(sx, 6, max(2.0, ex - sx), rect.height() - 12))
 
         count = len(self.peaks)
-        usable_w = max(1.0, float(rect.width() - 16))
-        bar_w = max(2.0, usable_w / count - 2.0)
+        start_bin = max(0, min(count - 1, int((self.view_start / self.duration) * count)))
+        end_bin = max(start_bin + 1, min(count, int((self.view_end / self.duration) * count) + 1))
+        vis_bins = end_bin - start_bin
+        bars = min(vis_bins, max(80, int(usable_w / 2.4)))
         mid_y = rect.height() / 2.0
-        max_h = rect.height() - 24.0
-        for idx, amp in enumerate(self.peaks):
-            bx = 8.0 + (idx / count) * usable_w
-            bh = max(4.0, amp * max_h)
-            inside = sx <= bx + bar_w / 2.0 <= ex
-            p.setBrush(QColor(ACCENT if inside else '#c5ceca'))
-            p.drawRoundedRect(QRectF(bx, mid_y - bh / 2.0, bar_w, bh), 1.5, 1.5)
+        max_h = rect.height() - 22.0
+        for idx in range(bars):
+            b0 = start_bin + (idx * vis_bins) // bars
+            b1 = max(b0 + 1, start_bin + ((idx + 1) * vis_bins) // bars)
+            amp = max(self.peaks[b0:min(count, b1)])
+            t = self.view_start + ((idx + 0.5) / bars) * self._view_span
+            bx = 12.0 + ((t - self.view_start) / self._view_span) * usable_w
+            bh = max(3.0, amp * max_h)
+            inside = self.start <= t <= self.end
+            p.setPen(QPen(QColor(ACCENT if inside else '#bcc7c3'), 1.5))
+            p.drawLine(QPointF(bx, mid_y - bh / 2.0), QPointF(bx, mid_y + bh / 2.0))
 
-        p.setPen(QPen(QColor(ACCENT), 2))
-        p.drawLine(QPointF(sx, 6), QPointF(sx, rect.height() - 6))
-        p.drawLine(QPointF(ex, 6), QPointF(ex, rect.height() - 6))
+        if self.playback_fraction is not None:
+            pt = self.start + (self.end - self.start) * max(0.0, min(1.0, self.playback_fraction))
+            px = self._time_to_x(pt)
+            if 12.0 <= px <= 12.0 + usable_w:
+                p.setPen(QPen(QColor(INK), 1.5))
+                p.drawLine(QPointF(px, 6), QPointF(px, rect.height() - 6))
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(ACCENT))
+        if 6.0 <= raw_sx <= rect.width() - 6.0:
+            p.drawRoundedRect(QRectF(raw_sx - 4.0, 6, 8.0, rect.height() - 12), 3, 3)
+        if 6.0 <= raw_ex <= rect.width() - 6.0:
+            p.drawRoundedRect(QRectF(raw_ex - 4.0, 6, 8.0, rect.height() - 12), 3, 3)
         p.end()
 
 
 class AudioTrimDialog(QDialog):
-    """Modal audio clipper for files longer than 350 ms."""
+    """Modal audio clipper supporting 10 ms - 2000 ms clips, presets, fine-tuning, and zoom."""
+
+    DURATION_PRESETS = (
+        ('0.35s', 0.350),
+        ('0.5s', 0.500),
+        ('1.0s', 1.000),
+        ('1.5s', 1.500),
+        ('2.0s', 2.000),
+    )
 
     def __init__(self, session: AudioMarketSession, request: AudioTrimRequest, parent=None):
         super().__init__(parent)
         self.session = session
         self.request = request
         self.saved_sound: MarketSound | None = None
-        self.setWindowTitle('裁剪音频片段')
+        self._can_zoom = request.duration > 4.0
+        self._zoom_span = min(request.duration, 4.0)
+        self._zoomed = request.duration > 6.0
+        self._view_start = 0.0
+        self._play_started_at: float | None = None
+        self._play_duration: float = 0.0
+        self._preset_buttons: list[tuple[float, QPushButton]] = []
+        self._full_btn: QPushButton | None = None
+
+        self.setWindowTitle('重新裁剪音频片段' if request.is_editing_existing else '裁剪音频片段')
         self.setModal(True)
-        self.setFixedWidth(560)
+        self.setFixedWidth(640)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 22)
-        layout.setSpacing(14)
+        layout.setSpacing(12)
 
-        layout.addWidget(label('裁剪音频片段', 'title'))
-        layout.addWidget(label(f'相机槽位单段最长 350 毫秒；「{request.title}」总长 {request.duration:.2f} 秒，请在下方拖动选择区间。', 'muted'))
+        head = row(layout, 10)
+        head.addWidget(label('重新裁剪快门声' if request.is_editing_existing else '裁剪快门声', 'title', False))
+        head.addStretch()
+        head.addWidget(label(f'源文件 {request.duration:.2f} 秒 · 最长可裁 2.00 秒', 'small', False))
+        layout.addWidget(label(request.title, 'body', False))
 
-        peaks = trim_waveform(request.pcm_samples, bins=64)
+        peaks = trim_waveform(request.pcm_samples, bins=1200)
         self.timeline = AudioTrimTimeline(request.duration, peaks, self._on_range_changed, self)
         layout.addWidget(self.timeline)
 
-        self.range_label = label('', 'muted', False)
-        layout.addWidget(self.range_label)
+        self.overview: AudioTrimOverviewBar | None = None
+        self.zoom_btn: QPushButton | None = None
+        if self._can_zoom:
+            zrow = row(layout, 8)
+            self.overview = AudioTrimOverviewBar(request.duration, peaks, self._on_overview_scrub, self)
+            zrow.addWidget(self.overview, 1)
+            self.zoom_btn = button(zrow, '全景' if self._zoomed else '局部放大', self._toggle_zoom, 'compactSecondary')
+            self.zoom_btn.setToolTip('切换完整视图与 4 秒精细裁剪窗口')
+
+        prow = row(layout, 6)
+        prow.addWidget(label('快捷时长', 'small', False))
+        for title, secs in self.DURATION_PRESETS:
+            if secs <= request.duration + 0.005:
+                btn = button(prow, title, lambda s=secs: self._apply_preset(s), 'compactSecondary')
+                self._preset_buttons.append((secs, btn))
+        if request.duration <= CAMERA_CLIP_DURATION + 0.001:
+            self._full_btn = button(prow, '全长', self._select_full, 'compactSecondary')
+        prow.addStretch()
+        self.compat_label = label('', 'small', False)
+        prow.addWidget(self.compat_label)
+
+        frow = row(layout, 12)
+        self.start_label = label('', 'small', False)
+        frow.addWidget(self.start_label)
+        button(frow, '-50ms', lambda: self._step_start(-0.050), 'compactSecondary')
+        button(frow, '+50ms', lambda: self._step_start(0.050), 'compactSecondary')
+        self.end_label = label('', 'small', False)
+        frow.addWidget(self.end_label)
+        button(frow, '-50ms', lambda: self._step_end(-0.050), 'compactSecondary')
+        button(frow, '+50ms', lambda: self._step_end(0.050), 'compactSecondary')
+        frow.addStretch()
+
+        layout.addWidget(label('拖动两端手柄或点击快捷时长选择 10 ms～2.00 s 片段，点击空白处可快速定位。超过 350 ms 需将相机自定义快门声固件更新至最新版。', 'small'))
+
         self.err_label = label('', 'amber')
         self.err_label.hide()
         layout.addWidget(self.err_label)
@@ -177,24 +388,119 @@ class AudioTrimDialog(QDialog):
         self.preview_btn = button(actions, '试听片段', self._toggle_preview, 'secondary')
         actions.addStretch()
         button(actions, '取消', self.reject, 'secondary')
-        self.save_btn = button(actions, '保存并导入', self._save, 'primary')
+        self.save_btn = button(actions, '保存' if request.is_editing_existing else '保存并导入', self._save, 'primary')
+
+        self._playhead_timer = QTimer(self)
+        self._playhead_timer.setInterval(33)
+        self._playhead_timer.timeout.connect(self._tick_playhead)
 
         self.session.changed.connect(self._sync_preview_button)
+        self._sync_viewport()
         self._on_range_changed(self.timeline.start, self.timeline.end)
+
+    def _sync_viewport(self):
+        if self._zoomed and self._can_zoom:
+            vs = max(0.0, min(self.request.duration - self._zoom_span, self._view_start))
+            self._view_start = vs
+            ve = min(self.request.duration, vs + self._zoom_span)
+        else:
+            vs, ve = 0.0, self.request.duration
+        self.timeline.set_viewport(vs, ve)
+        if self.overview is not None:
+            self.overview.set_state(self.timeline.start, self.timeline.end, vs, ve, self._zoomed)
+        if self.zoom_btn is not None:
+            self.zoom_btn.setText('全景' if self._zoomed else '局部放大')
+
+    def _keep_selection_visible(self):
+        if not (self._zoomed and self._can_zoom):
+            return
+        if self.timeline.start < self._view_start or self.timeline.end > self._view_start + self._zoom_span:
+            center = (self.timeline.start + self.timeline.end) / 2.0
+            self._view_start = max(0.0, min(self.request.duration - self._zoom_span, center - self._zoom_span / 2.0))
+        self._sync_viewport()
+
+    def _toggle_zoom(self):
+        self._zoomed = not self._zoomed
+        if self._zoomed:
+            center = (self.timeline.start + self.timeline.end) / 2.0
+            self._view_start = max(0.0, min(self.request.duration - self._zoom_span, center - self._zoom_span / 2.0))
+        self._sync_viewport()
+
+    def _on_overview_scrub(self, target_time: float):
+        if self._zoomed and self._can_zoom:
+            self._view_start = max(0.0, min(self.request.duration - self._zoom_span, target_time - self._zoom_span / 2.0))
+            self._sync_viewport()
+        else:
+            length = self.timeline.end - self.timeline.start
+            ns = max(0.0, min(self.request.duration - length, target_time - length / 2.0))
+            self.timeline.set_selection(ns, ns + length)
+
+    def _apply_preset(self, seconds: float):
+        self.timeline.set_length(seconds)
+        self._keep_selection_visible()
+
+    def _select_full(self):
+        self.timeline.set_selection(0.0, self.request.duration)
+        self._keep_selection_visible()
+
+    def _step_start(self, delta: float):
+        self.timeline.move_start(self.timeline.start + delta)
+        self._keep_selection_visible()
+
+    def _step_end(self, delta: float):
+        self.timeline.move_end(self.timeline.end + delta)
+        self._keep_selection_visible()
 
     def _on_range_changed(self, start: float, end: float):
         if self.session.playing_id == self.request.id:
             self.session.stop_preview()
-        self.range_label.setText(f'起点 {start:.3f} 秒 · 终点 {end:.3f} 秒 · 时长 {(end - start):.3f} 秒')
+        dur_ms = int(round((end - start) * 1000))
+        self.start_label.setText(f'起点 {start:.3f} 秒')
+        self.end_label.setText(f'终点 {end:.3f} 秒')
+        exceeds_legacy = dur_ms > 350
+        self.compat_label.setText(f'已选 {dur_ms} / 2000 ms · {"需新版固件" if exceeds_legacy else "兼容新旧固件"}')
+        self.compat_label.setStyleSheet(f'font-size:11px;font-weight:600;color:{AMBER if exceeds_legacy else ACCENT};')
+        for secs, btn in self._preset_buttons:
+            active = abs((end - start) - secs) <= 0.006
+            btn.setObjectName('compactPrimary' if active else 'compactSecondary')
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        if self._full_btn is not None:
+            is_full = start <= 0.005 and abs(end - self.request.duration) <= 0.005
+            self._full_btn.setObjectName('compactPrimary' if is_full else 'compactSecondary')
+            self._full_btn.style().unpolish(self._full_btn)
+            self._full_btn.style().polish(self._full_btn)
+        if self.overview is not None:
+            self._sync_viewport()
+
+    def _tick_playhead(self):
+        if self.session.playing_id != self.request.id or self._play_started_at is None or self._play_duration <= 0:
+            self._playhead_timer.stop()
+            self.timeline.playback_fraction = None
+            self.timeline.update()
+            return
+        frac = min(1.0, max(0.0, (time.monotonic() - self._play_started_at) / self._play_duration))
+        self.timeline.playback_fraction = frac
+        self.timeline.update()
 
     def _sync_preview_button(self):
         playing = self.session.playing_id == self.request.id
         self.preview_btn.setText('停止试听' if playing else '试听片段')
+        if not playing:
+            self._playhead_timer.stop()
+            self._play_started_at = None
+            self.timeline.playback_fraction = None
+            self.timeline.update()
 
     def _toggle_preview(self):
         try:
             self.err_label.hide()
+            was_playing = self.session.playing_id == self.request.id
             self.session.preview_trim_range(self.request, self.timeline.start, self.timeline.end)
+            if not was_playing and self.session.playing_id == self.request.id:
+                self._play_started_at = time.monotonic()
+                self._play_duration = max(0.05, self.timeline.end - self.timeline.start)
+                self._playhead_timer.start()
         except AudioMarketError as exc:
             self.err_label.setText(str(exc))
             self.err_label.show()
@@ -209,6 +515,7 @@ class AudioTrimDialog(QDialog):
             self.err_label.show()
 
     def done(self, result):
+        self._playhead_timer.stop()
         self.session.stop_preview()
         super().done(result)
 
@@ -282,6 +589,7 @@ class ShutterSoundInstallDialog(QDialog):
         self.demo_installed_slot: int | None = None
         self.prepare_error = ''
         self.slot_buttons: dict[int, QPushButton] = {}
+        self._recorded_install = False
 
         self.setWindowTitle('安装到相机槽位')
         self.setModal(True)
@@ -458,6 +766,11 @@ class ShutterSoundInstallDialog(QDialog):
             self.status_label.setText(msg)
             self.status_label.setStyleSheet(f'color:{INK};font-size:12px;')
         elif self._physical_succeeded():
+            if not self._recorded_install:
+                self._recorded_install = True
+                rec_cb = self.ctrl.get('record_install')
+                if rec_cb is not None:
+                    rec_cb(self.sound)
             ex = self.ctrl['get_audio_execute']()
             target_s = ex.get('target_slot', self.selected_slot)
             fname = trimmed or default_camera_target_name(self.sound)
@@ -558,38 +871,72 @@ class ShutterSoundMarketWidget(QWidget):
         self._tab_buttons: dict[str, QPushButton] = {}
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 18, 28, 14)
-        outer.setSpacing(10)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        head = row(outer, 10)
+        self.status_bar = QFrame()
+        self.status_bar.setObjectName('steps')
+        self.status_card = QVBoxLayout(self.status_bar)
+        self.status_card.setContentsMargins(28, 8, 28, 10)
+        self.status_card.setSpacing(6)
+        self.status_top = row(self.status_card, 10)
+        self.status_reason = label('', 'amber')
+        self.status_card.addWidget(self.status_reason)
+        outer.addWidget(self.status_bar)
+        line(outer)
+
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(28, 18, 28, 14)
+        body_layout.setSpacing(10)
+        outer.addWidget(body, 1)
+
+        head = row(body_layout, 10)
         head.addWidget(label('快门声市场', 'title', False))
         head.addStretch()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText('搜索声音名称或关键词')
-        self.search_input.setMaximumWidth(340)
+        self.search_input.setPlaceholderText('搜索声音名称、作者或关键词')
+        self.search_input.setMaximumWidth(300)
+        self.search_input.setFixedHeight(34)
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setStyleSheet('QLineEdit { background:white; border:1px solid #d8dedc; border-radius:8px; padding:6px 10px; font-size:12px; }')
+        self.search_input.setStyleSheet('QLineEdit { background:white; border:1px solid #d8dedc; border-radius:8px; padding:0 10px; font-size:12px; }')
         self.search_input.textChanged.connect(self._on_query_changed)
         head.addWidget(self.search_input, 1)
-        self.import_btn = button(head, '导入音频', self._on_import_clicked, 'primary')
+        self.upload_btn = button(head, '上传分享', lambda: self._open_upload(None), 'toolbarSecondary')
+        self.upload_btn.setFixedHeight(34)
+        self.upload_btn.setIcon(symbol_icon('upload', 14, ACCENT, 4))
+        self.upload_btn.setIconSize(QSize(18, 14))
+        self.upload_btn.setToolTip('将「我的音频」中的快门声上传分享到社区市场')
+        self.import_btn = button(head, '导入音频', self._on_import_clicked, 'toolbarPrimary')
+        self.import_btn.setFixedHeight(34)
         self.import_btn.setIcon(symbol_icon('download', 14, 'white', 4))
         self.import_btn.setIconSize(QSize(18, 14))
-        self.import_btn.setToolTip('支持 WAV、MP3、M4A、AAC、AIFF、FLAC 和 WMA。超过 350 毫秒时可裁剪后保存。')
+        self.import_btn.setToolTip('支持 WAV、MP3、M4A、AAC、AIFF、FLAC 和 WMA，导入时可试听并裁剪 10 毫秒～2 秒片段。')
 
-        _, self.status_card = panel(outer, padding=12, spacing=6)
-        self.status_top = row(self.status_card, 8)
-        self.status_reason = label('', 'amber')
-        self.status_card.addWidget(self.status_reason)
-
-        tabs = row(outer, 8)
-        for cat in ('全部声音', '收藏', '我的音频'):
+        tabs = row(body_layout, 8)
+        for cat in ('全部声音', '社区分享', '收藏', '我的音频'):
             b = button(tabs, cat, lambda c=cat: self._select_category(c), 'navTab')
             b.setCheckable(True)
+            b.setFixedHeight(30)
             self._tab_buttons[cat] = b
         tabs.addStretch()
+        self.sort_combo = QComboBox()
+        self.sort_combo.setObjectName('marketSortCombo')
+        self.sort_combo.setFixedHeight(28)
+        self.sort_combo.setMinimumWidth(96)
+        self.sort_combo.addItem('安装最多', 'popular')
+        self.sort_combo.addItem('收藏最多', 'favorites')
+        self.sort_combo.addItem('最新发布', 'recent')
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        tabs.addWidget(self.sort_combo)
         self.count_label = label('0 个声音', 'small', False)
         tabs.addWidget(self.count_label)
-        self.refresh_cat_btn = button(tabs, '刷新目录', self.ctrl['refresh_catalog'], 'compactSecondary')
+        self.refresh_cat_btn = button(tabs, '刷新目录', self.ctrl['refresh_catalog'], 'toolbarSubtle')
+        self.refresh_cat_btn.setFixedHeight(28)
+
+        self.notice_label = label('', 'small')
+        self.notice_label.hide()
+        body_layout.addWidget(self.notice_label)
 
         self.grid_scroll = QScrollArea()
         self.grid_scroll.setWidgetResizable(True)
@@ -602,10 +949,10 @@ class ShutterSoundMarketWidget(QWidget):
         self.grid_layout.setColumnStretch(1, 1)
         self.grid_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.grid_scroll.setWidget(self.grid_container)
-        outer.addWidget(self.grid_scroll, 1)
+        body_layout.addWidget(self.grid_scroll, 1)
 
         self.banner_label = label('', 'muted')
-        outer.addWidget(self.banner_label)
+        body_layout.addWidget(self.banner_label)
 
         self.session.changed.connect(self.refresh)
         self.refresh()
@@ -617,6 +964,37 @@ class ShutterSoundMarketWidget(QWidget):
     def _select_category(self, category: str):
         self.session.category = category
         self.refresh()
+
+    def _on_sort_changed(self, _index: int):
+        sort_value = str(self.sort_combo.currentData() or 'popular')
+        if self.session.sort_order != sort_value:
+            self.session.sort_order = sort_value
+            self.refresh()
+            refresh_cb = self.ctrl.get('refresh_community')
+            if refresh_cb is not None:
+                refresh_cb()
+
+    def _open_upload(self, sound: MarketSound | None):
+        dlg = CommunityUploadDialog(
+            self.session,
+            self.ctrl,
+            initial_sound_id=sound.id if sound else None,
+            on_import_local=self._on_import_clicked,
+            parent=self.window(),
+        )
+        dlg.exec()
+
+    def _open_withdraw(self, sound: MarketSound):
+        answer = QMessageBox.question(
+            self,
+            '从社区市场撤回？',
+            f'「{sound.title}」将从社区快门声市场下架并删除云端音频，本地「我的音频」不受影响。',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            cb = self.ctrl.get('delete_community')
+            if cb is not None:
+                cb(sound)
 
     def _on_import_clicked(self):
         filt = '音频文件 (*.wav *.mp3 *.m4a *.aac *.aiff *.aif *.flac *.wma);;所有文件 (*.*)'
@@ -639,6 +1017,17 @@ class ShutterSoundMarketWidget(QWidget):
             self.session.message = ''
             self.refresh()
             return None
+
+    def _open_trim(self, sound: MarketSound):
+        try:
+            req = self.session.create_trim_request_for_sound(sound)
+        except AudioMarketError as exc:
+            self.session.error = str(exc)
+            self.session.message = ''
+            self.refresh()
+            return
+        dlg = AudioTrimDialog(self.session, req, self.window())
+        dlg.exec()
 
     def _open_rename(self, sound: MarketSound):
         dlg = RenameAudioDialog(self.session, sound, self.window())
@@ -696,32 +1085,47 @@ class ShutterSoundMarketWidget(QWidget):
         custom_state = self.ctrl['custom_sound_state']()
         sound_ok = sound_state == 'enabled'
         custom_ok = custom_state == 'enabled'
+        custom_update = bool(self.ctrl.get('custom_sound_update_available', lambda: False)())
+        custom_in_place = bool(self.ctrl.get('custom_sound_in_place_update', lambda: False)())
         state_map = {'enabled': '已解锁', 'disabled': '未解锁', 'partial': '部分解锁', 'error': '校验失败'}
         custom_map = {'enabled': '已解锁', 'disabled': '未安装', 'partial': '部分改动', 'error': '校验失败'}
 
         self.status_top.addWidget(self._status_badge('连接状态：已连接' if connected else '连接状态：未连接', ACCENT if connected else MUTED, '#e8f3ef' if connected else '#f0f2f1'))
         if connected:
             self.status_top.addWidget(self._status_badge('电子快门声音：' + state_map.get(sound_state, '未读取'), ACCENT if sound_ok else AMBER, '#e8f3ef' if sound_ok else '#faf4ed'))
-            self.status_top.addWidget(self._status_badge('自定义快门声：' + custom_map.get(custom_state, '未读取'), ACCENT if custom_ok else (MUTED if custom_state == 'disabled' else AMBER), '#e8f3ef' if custom_ok else '#faf4ed'))
+            if custom_ok and custom_update:
+                self.status_top.addWidget(self._status_badge('自定义快门声：可升级 2 秒', AMBER, '#faf4ed'))
+            else:
+                self.status_top.addWidget(self._status_badge('自定义快门声：' + custom_map.get(custom_state, '未读取'), ACCENT if custom_ok else (MUTED if custom_state == 'disabled' else AMBER), '#e8f3ef' if custom_ok else '#faf4ed'))
         else:
             self.status_top.addWidget(label('功能状态：连接后检查 · 未连接时仅支持试听、收藏和本地音频导入', 'small'))
         self.status_top.addStretch()
 
         if physical and connected:
-            disc = button(self.status_top, '断开相机', self.ctrl['disconnect'], 'compactSecondary', not self.ctrl['is_busy']())
+            disc = button(self.status_top, '断开相机', self.ctrl['disconnect'], 'toolbarSecondary', not self.ctrl['is_busy']())
             disc.setObjectName('marketDisconnectButton')
+            disc.setFixedHeight(30)
         if not connected:
-            btn = button(self.status_top, '连接相机' if physical else '演示连接', self.ctrl['on_connect'], 'primary', not self.ctrl['is_busy']())
+            btn = button(self.status_top, '连接相机' if physical else '演示连接', self.ctrl['on_connect'], 'toolbarPrimary', not self.ctrl['is_busy']())
             btn.setObjectName('marketConnectButton')
+            btn.setFixedHeight(30)
         elif not sound_ok or not custom_ok:
             if sound_ok and self.ctrl.get('custom_sound_recoverable', lambda: False)():
-                rec_btn = button(self.status_top, '无损恢复（保留音频）', self.ctrl['recover_custom_sound'], 'primary', not self.ctrl['is_busy']())
+                rec_btn = button(self.status_top, '无损恢复（保留音频）', self.ctrl['recover_custom_sound'], 'toolbarPrimary', not self.ctrl['is_busy']())
                 rec_btn.setObjectName('marketRecoverCustomSoundButton')
-                button(self.status_top, '去功能管理', self.ctrl['on_go_features'], 'compactSecondary', not self.ctrl['is_busy']())
+                rec_btn.setFixedHeight(30)
+                go_btn = button(self.status_top, '去功能管理', self.ctrl['on_go_features'], 'toolbarSecondary', not self.ctrl['is_busy']())
+                go_btn.setFixedHeight(30)
             else:
-                button(self.status_top, '去功能管理', self.ctrl['on_go_features'], 'primary', not self.ctrl['is_busy']())
+                go_btn = button(self.status_top, '去功能管理', self.ctrl['on_go_features'], 'toolbarPrimary', not self.ctrl['is_busy']())
+                go_btn.setFixedHeight(30)
+        elif custom_update:
+            up_btn = button(self.status_top, '升级至 2 秒固件', self.ctrl['on_go_features'], 'toolbarPrimary', not self.ctrl['is_busy']())
+            up_btn.setObjectName('marketUpgradeCustomSoundButton')
+            up_btn.setFixedHeight(30)
         else:
-            button(self.status_top, '功能管理', self.ctrl['on_go_features'], 'compactSecondary', not self.ctrl['is_busy']())
+            feat_btn = button(self.status_top, '功能管理', self.ctrl['on_go_features'], 'toolbarSecondary', not self.ctrl['is_busy']())
+            feat_btn.setFixedHeight(30)
 
         cleanup = self.ctrl['camera_disconnect_result']() if physical and not connected else None
         if cleanup:
@@ -736,6 +1140,13 @@ class ShutterSoundMarketWidget(QWidget):
             else:
                 self.status_reason.setText(self.ctrl['custom_sound_reason']() or '当前相机未检测到十槽自定义快门声固件，暂不可写入声音槽位。')
             self.status_reason.show()
+        elif connected and sound_ok and custom_ok and custom_update:
+            self.status_reason.setText(
+                '当前相机为旧版自定义快门声固件（最长 350 毫秒）；点击「升级至 2 秒固件」前往「功能管理」点「更新 自定义快门声」，可原位无损升级（完整保留全部 10 槽音频）。'
+                if custom_in_place
+                else '当前相机为较早版本的自定义快门声固件（最长 350 毫秒）；前往「功能管理」可升级至最新 2 秒变长版本。'
+            )
+            self.status_reason.show()
         else:
             self.status_reason.hide()
 
@@ -748,12 +1159,39 @@ class ShutterSoundMarketWidget(QWidget):
 
         if not sounds:
             empty = QWidget()
+            empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             v = QVBoxLayout(empty)
-            v.setContentsMargins(20, 48, 20, 48)
-            v.setSpacing(8)
-            v.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            v.addWidget(label('没有找到匹配的声音' if self.session.query.strip() else ('还没有收藏' if self.session.category == '收藏' else '这里还没有音频'), 'heading'))
-            v.addWidget(label('试试其他名称，或清空搜索。' if self.session.query.strip() else '支持导入 WAV、MP3、M4A 等音频，或到全部声音中试听。', 'muted'))
+            v.setContentsMargins(32, 64, 32, 64)
+            v.setSpacing(10)
+            v.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+            query_text = self.session.query.strip()
+            if query_text:
+                icon_kind = 'search'
+                title_text = '没有找到匹配的声音'
+                desc_text = '试试其他名称或作者关键词，也可以清空搜索查看全部声音。'
+            elif self.session.category == '收藏':
+                icon_kind = 'bookmark'
+                title_text = '还没有收藏'
+                desc_text = '点击声音卡片右上角的收藏按钮，即可将喜欢的快门声收藏到这里。'
+            elif self.session.category == '我的音频':
+                icon_kind = 'waveform'
+                title_text = '还没有本地音频'
+                desc_text = '点击右上角「导入音频」导入 WAV、MP3、M4A 等音频，支持试听并裁剪 10 毫秒～2 秒片段。'
+            else:
+                icon_kind = 'waveform'
+                title_text = '这里还没有音频'
+                desc_text = '支持导入 WAV、MP3、M4A 等音频，或到「全部声音」中试听。'
+            icon_w = Symbol(icon_kind, 38, MUTED, True)
+            v.addWidget(icon_w, 0, Qt.AlignmentFlag.AlignHCenter)
+            t_lbl = label(title_text, 'heading', False)
+            t_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v.addWidget(t_lbl, 0, Qt.AlignmentFlag.AlignHCenter)
+            d_lbl = label(desc_text, 'muted', True)
+            d_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            d_lbl.setMinimumWidth(380)
+            d_lbl.setMaximumWidth(520)
+            d_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.MinimumExpanding)
+            v.addWidget(d_lbl, 0, Qt.AlignmentFlag.AlignHCenter)
             self.grid_layout.addWidget(empty, 0, 0, 1, 2)
             return
 
@@ -761,57 +1199,138 @@ class ShutterSoundMarketWidget(QWidget):
             card = QFrame()
             card.setObjectName('soundCard')
             selected = self.session.selected_sound_id == sound.id
-            card.setStyleSheet(f'QFrame#soundCard {{ background:white; border:1px solid {ACCENT if selected else "#e6e9e8"}; border-radius:10px; }}')
+            card.setStyleSheet(f'QFrame#soundCard {{ background:white; border:1px solid {ACCENT if selected else "#e6e9e8"}; border-radius:11px; }}')
             cv = QVBoxLayout(card)
-            cv.setContentsMargins(12, 10, 12, 10)
-            cv.setSpacing(8)
+            cv.setContentsMargins(0, 0, 0, 0)
+            cv.setSpacing(0)
 
-            top = row(cv, 9)
+            shared_match = self.session.find_duplicate_community_sound(sound) if (sound.personal and not sound.is_official) else None
+            summary = sound.subtitle or ' · '.join(sound.tags) or '24000 Hz · 16 位单声道'
+
+            # Zone 1: Main Body (Play | Title + Badge + Subtitle | Large Favorite + Large Install)
+            body_w = QWidget()
+            top = QHBoxLayout(body_w)
+            top.setContentsMargins(12, 11, 12, 11)
+            top.setSpacing(10)
+
             active = self.session.playing_id == sound.id or self.session.preparing_id == sound.id
             play_btn = button(top, '', lambda s=sound: self.ctrl['preview_sound'](s), 'compactPrimary' if active else 'compactSecondary')
-            play_btn.setFixedSize(34, 34)
+            play_btn.setFixedSize(36, 36)
             play_btn.setIcon(symbol_icon('stop_fill' if active else 'play_fill', 13, 'white' if active else ACCENT))
             play_btn.setIconSize(QSize(13, 13))
-            play_btn.setToolTip('停止试听' if active else '试听')
+            attach_tooltip(play_btn, '停止试听' if active else '试听')
 
-            info = column(top, 2, 1)
+            info = column(top, 3, 1)
+            title_row = row(info, 5)
             tl = label(sound.title, 'body', False)
             tl.setStyleSheet('font-size:13px;font-weight:600;')
-            info.addWidget(tl)
-            info.addWidget(label(f'{sound.duration_ms} 毫秒', 'small', False))
+            tl.setToolTip(sound.title)
+            title_row.addWidget(tl)
+            if sound.is_official:
+                off = label('官方', 'small', False)
+                off.setStyleSheet(f'font-size:9px;font-weight:600;color:{ACCENT};background:#e4f2ed;padding:1px 6px;border-radius:8px;')
+                title_row.addWidget(off)
+            elif sound.is_community and sound.owned:
+                mine = label('我上传的', 'small', False)
+                mine.setStyleSheet(f'font-size:9px;font-weight:600;color:{ACCENT};background:#e8f3ef;padding:1px 6px;border-radius:8px;')
+                title_row.addWidget(mine)
+            elif shared_match is not None:
+                shared = label('已分享', 'small', False)
+                shared.setStyleSheet(f'font-size:9px;font-weight:600;color:{ACCENT};background:#e8f3ef;padding:1px 6px;border-radius:8px;')
+                title_row.addWidget(shared)
+            title_row.addStretch()
 
-            if sound.personal:
-                ren = button(top, '', lambda s=sound: self._open_rename(s), 'iconButton')
-                ren.setFixedSize(28, 28)
-                ren.setIcon(symbol_icon('pencil', 13, MUTED))
-                ren.setIconSize(QSize(13, 13))
-                ren.setToolTip('重命名')
-                tr = button(top, '', lambda s=sound: self._open_delete(s), 'iconButton')
-                tr.setFixedSize(28, 28)
-                tr.setIcon(symbol_icon('trash', 13, MUTED))
-                tr.setIconSize(QSize(13, 13))
-                tr.setToolTip('删除本地音频')
+            sum_lbl = label(summary, 'small', False)
+            sum_lbl.setStyleSheet(f'font-size:11px;color:{MUTED};')
+            sum_lbl.setToolTip(summary)
+            info.addWidget(sum_lbl)
 
             fav = sound.id in self.session.favorites
-            fav_btn = button(top, '', lambda s=sound: self.session.toggle_favorite(s), 'iconButton')
-            fav_btn.setFixedSize(28, 28)
+            fav_btn = button(top, '', lambda s=sound: self.session.toggle_favorite(s, sync_cb=self.ctrl.get('sync_favorite')), 'iconButton')
+            fav_btn.setFixedSize(32, 32)
+            fav_btn.setStyleSheet(
+                f'QPushButton {{ background:{"#e6f2ee" if fav else "#f3f5f4"}; border:0; border-radius:8px; padding:0; }}'
+                f'QPushButton:hover {{ background:#ddece7; }}'
+            )
             fav_btn.setIcon(symbol_icon('bookmark.fill' if fav else 'bookmark', 14, ACCENT if fav else MUTED))
             fav_btn.setIconSize(QSize(14, 14))
-            fav_btn.setToolTip('取消收藏' if fav else '收藏')
+            attach_tooltip(fav_btn, '取消收藏' if fav else '收藏')
 
-            bot = row(cv, 6)
-            summary = sound.subtitle or ' · '.join(sound.tags)
-            sum_lbl = label(summary, 'small', False)
-            bot.addWidget(sum_lbl, 1)
-            inst_btn = button(bot, '安装', lambda s=sound: self._open_install(s), 'compactSecondary', can_install)
-            inst_btn.setToolTip(install_tip)
+            inst_btn = button(top, '安装', lambda s=sound: self._open_install(s), 'compactSecondary', can_install)
+            inst_btn.setFixedHeight(32)
+            inst_btn.setIcon(symbol_icon('download', 12, ACCENT if can_install else '#a0aba7', 4))
+            inst_btn.setIconSize(QSize(16, 12))
+            inst_btn.setStyleSheet(
+                f'QPushButton {{ background:#eaf3f0; color:{ACCENT}; border:1px solid #c6dcd5; border-radius:8px; padding:0 11px; font-size:12px; font-weight:600; }}'
+                f'QPushButton:hover {{ background:{ACCENT}; color:white; border-color:{ACCENT}; }}'
+                f'QPushButton:disabled {{ background:#f2f4f3; color:#a0aba7; border:1px solid #e6eae8; }}'
+            )
+            attach_tooltip(inst_btn, install_tip)
+            cv.addWidget(body_w)
 
+            # Hairline Divider
+            sep = QFrame()
+            sep.setFixedHeight(1)
+            sep.setStyleSheet('background:#eef1f0;border:0;')
+            cv.addWidget(sep)
+
+            # Zone 2: Footer Strip (Duration + Source + Stats | Compact Secondary Management Icons)
+            footer_w = QFrame()
+            footer_w.setFixedHeight(34)
+            footer_w.setStyleSheet('background:#fafbfb;border-bottom-left-radius:10px;border-bottom-right-radius:10px;')
+            bot = QHBoxLayout(footer_w)
+            bot.setContentsMargins(12, 0, 12, 0)
+            bot.setSpacing(6)
+
+            meta_parts = [f'{sound.duration_ms} 毫秒']
+            if sound.is_community or sound.is_official:
+                meta_parts.append(sound.author)
+            elif sound.personal:
+                meta_parts.append('社区同步' if shared_match is not None else '仅本机')
+            counts = self.session.counts_for(sound)
+            if counts is not None:
+                meta_parts.append(f'安装 {counts[0]}')
+                meta_parts.append(f'收藏 {counts[1]}')
+            meta_lbl = label(' · '.join(meta_parts), 'small', False)
+            meta_lbl.setStyleSheet(f'font-size:11px;color:{MUTED};')
+            if counts is not None:
+                meta_lbl.setToolTip(f'已安装 {counts[0]} 次 · 已收藏 {counts[1]} 次')
+            bot.addWidget(meta_lbl, 1)
+
+            def _small_mgmt_btn(icon_kind, tip, callback, *, accent=False):
+                b = button(bot, '', callback, 'iconButton')
+                b.setFixedSize(24, 24)
+                b.setStyleSheet(
+                    f'QPushButton {{ background:{"#eaf3f0" if accent else "#f1f3f2"}; border:0; border-radius:6px; padding:0; }}'
+                    f'QPushButton:hover {{ background:#e2ede9; }}'
+                )
+                b.setIcon(symbol_icon(icon_kind, 11, ACCENT if accent else MUTED))
+                b.setIconSize(QSize(11, 11))
+                attach_tooltip(b, tip)
+                return b
+
+            if sound.personal and not sound.is_official:
+                if shared_match is None:
+                    _small_mgmt_btn('upload', '上传分享到社区市场', lambda s=sound: self._open_upload(s), accent=True)
+                _small_mgmt_btn('scissors', '裁剪音频片段（最长 2 秒）', lambda s=sound: self._open_trim(s))
+                _small_mgmt_btn('pencil', '重命名', lambda s=sound: self._open_rename(s))
+                _small_mgmt_btn('trash', '删除本地音频', lambda s=sound: self._open_delete(s))
+            elif sound.is_community and sound.owned and not sound.is_official:
+                _small_mgmt_btn('trash', '从社区市场撤回', lambda s=sound: self._open_withdraw(s))
+
+            cv.addWidget(footer_w)
             self.grid_layout.addWidget(card, idx // 2, idx % 2)
 
     def refresh(self):
         for cat, btn in self._tab_buttons.items():
             btn.setChecked(self.session.category == cat)
+        self.sort_combo.setVisible(self.session.category in ('全部声音', '社区分享'))
         self.refresh_cat_btn.setEnabled(not self.session.loading_catalog)
+        if self.session.community_notice:
+            self.notice_label.setText(self.session.community_notice)
+            self.notice_label.show()
+        else:
+            self.notice_label.hide()
         self._refresh_status_panel()
         self._refresh_cards()
         if self.session.error:
@@ -824,3 +1343,210 @@ class ShutterSoundMarketWidget(QWidget):
             self.banner_label.show()
         else:
             self.banner_label.hide()
+
+
+class CommunityUploadDialog(QDialog):
+    """Upload a local personal shutter sound to the community marketplace."""
+
+    LICENSES = ('CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT', 'Apache-2.0')
+
+    def __init__(self, session: AudioMarketSession, controller, *, initial_sound_id=None, on_import_local=None, parent=None):
+        super().__init__(parent)
+        self.session = session
+        self.ctrl = controller
+        self._on_import_local = on_import_local
+        self._uploading = False
+        self.setWindowTitle('上传自定义快门声')
+        self.setModal(True)
+        self.setFixedWidth(520)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(12)
+
+        layout.addWidget(label('上传自定义快门声', 'title'))
+        layout.addWidget(label('将已裁剪的 24000 Hz / 16 位单声道快门声分享到社区市场。无需账号，本机会自动保存撤回凭证。', 'muted'))
+
+        self.sound_combo = QComboBox()
+        self.title_input = QLineEdit()
+        self.title_hint = label('', 'small')
+        self.desc_input = QLineEdit()
+        self.author_input = QLineEdit()
+        self.tags_input = QLineEdit()
+        self.license_combo = QComboBox()
+        self.agree_check = CheckBox('我确认该音频不包含侵权或违规内容，同意按所选协议公开分享给所有用户')
+        self.duplicate_notice = label('', 'amber')
+        self.duplicate_notice.setStyleSheet(f'color:{AMBER};background:#faf4ed;border-radius:8px;padding:8px 10px;font-size:11px;')
+        self.duplicate_notice.hide()
+        self.error_label = label('', 'amber')
+        self.error_label.hide()
+
+        if not self.session.personal_sounds:
+            layout.addWidget(label('「我的音频」中还没有可上传的本地快门声。请先导入并裁剪音频后再分享。', 'muted'))
+            actions = row(layout, 10)
+            button(actions, '取消', self.reject, 'secondary')
+            actions.addStretch()
+            button(actions, '先导入本地音频', self._trigger_import, 'primary')
+            return
+
+        pick_row = row(layout, 8)
+        pick_row.addWidget(label('选择音频', 'heading', False))
+        for sound in self.session.personal_sounds:
+            self.sound_combo.addItem(f'{sound.title}（{sound.duration_ms} 毫秒）', sound.id)
+        if initial_sound_id:
+            idx = self.sound_combo.findData(initial_sound_id)
+            if idx >= 0:
+                self.sound_combo.setCurrentIndex(idx)
+        self.sound_combo.currentIndexChanged.connect(self._on_sound_changed)
+        pick_row.addWidget(self.sound_combo, 1)
+        self.preview_btn = button(pick_row, '试听', self._preview_selected, 'compactSecondary')
+        layout.addWidget(self.duplicate_notice)
+
+        title_row = row(layout, 8)
+        title_row.addWidget(label('声音名称', 'heading', False))
+        self.title_input.setPlaceholderText('必填，1～60 字（同时作为默认相机槽位名）')
+        self.title_input.textChanged.connect(lambda _: self._validate())
+        title_row.addWidget(self.title_input, 1)
+        layout.addWidget(self.title_hint)
+
+        desc_row = row(layout, 8)
+        desc_row.addWidget(label('简介', 'heading', False))
+        self.desc_input.setPlaceholderText('选填，简单描述声音特点（最多 200 字）')
+        desc_row.addWidget(self.desc_input, 1)
+
+        author_row = row(layout, 8)
+        author_row.addWidget(label('作者昵称', 'heading', False))
+        self.author_input.setPlaceholderText('选填，留空显示为「匿名」')
+        author_row.addWidget(self.author_input, 1)
+
+        tags_row = row(layout, 8)
+        tags_row.addWidget(label('标签', 'heading', False))
+        self.tags_input.setPlaceholderText('选填，逗号分隔，如：机械, 复古, 清脆（最多 5 个）')
+        self.tags_input.textChanged.connect(lambda _: self._validate())
+        tags_row.addWidget(self.tags_input, 1)
+
+        lic_row = row(layout, 8)
+        lic_row.addWidget(label('共享协议', 'heading', False))
+        for lic in self.LICENSES:
+            self.license_combo.addItem(lic, lic)
+        lic_row.addWidget(self.license_combo)
+        lic_row.addStretch()
+
+        self.agree_check.stateChanged.connect(lambda _: self._validate())
+        layout.addWidget(self.agree_check)
+        layout.addWidget(self.error_label)
+
+        footer = row(layout, 10)
+        self.cancel_btn = button(footer, '取消', self.reject, 'secondary')
+        footer.addStretch()
+        self.submit_btn = button(footer, '发布到市场', self._submit, 'primary')
+
+        self._on_sound_changed()
+        self._validate()
+
+    def _trigger_import(self):
+        self.reject()
+        if self._on_import_local is not None:
+            self._on_import_local()
+
+    def _current_sound(self) -> MarketSound | None:
+        sid = self.sound_combo.currentData()
+        for sound in self.session.personal_sounds:
+            if sound.id == sid:
+                return sound
+        return self.session.personal_sounds[0] if self.session.personal_sounds else None
+
+    def _on_sound_changed(self):
+        sound = self._current_sound()
+        if sound is not None:
+            self.title_input.setText(sound.title)
+        self._validate()
+
+    def _preview_selected(self):
+        sound = self._current_sound()
+        if sound is not None:
+            self.ctrl['preview_sound'](sound)
+
+    def _parsed_tags(self) -> list[str]:
+        raw = self.tags_input.text().replace('，', ',').replace('、', ',')
+        seen = set()
+        out = []
+        for part in raw.split(','):
+            clean = part.strip()
+            if clean and clean.lower() not in seen:
+                seen.add(clean.lower())
+                out.append(clean)
+        return out
+
+    def _validate(self):
+        sound = self._current_sound()
+        duplicate = self.session.find_duplicate_community_sound(sound) if sound is not None else None
+        if duplicate is not None:
+            self.duplicate_notice.setText(f'市场中已存在完全相同的快门声「{duplicate.title}」，请勿重复上传。')
+            self.duplicate_notice.show()
+        else:
+            self.duplicate_notice.hide()
+        trimmed = self.title_input.text().strip()
+        err = None
+        if trimmed:
+            if len(trimmed) > 60:
+                err = '名称不能超过 60 个字符。'
+            else:
+                err = camera_slot_name_error(trimmed)
+        tags = self._parsed_tags()
+        if err:
+            self.title_hint.setText(err)
+            self.title_hint.setStyleSheet(f'color:{AMBER};font-size:10px;')
+        elif len(tags) > 5:
+            self.title_hint.setText('最多填写 5 个标签。')
+            self.title_hint.setStyleSheet(f'color:{AMBER};font-size:10px;')
+        else:
+            self.title_hint.setText('')
+        ok = (
+            not self._uploading
+            and sound is not None
+            and duplicate is None
+            and bool(trimmed)
+            and err is None
+            and len(tags) <= 5
+            and self.agree_check.isChecked()
+        )
+        self.submit_btn.setEnabled(ok)
+
+    def _submit(self):
+        sound = self._current_sound()
+        upload_cb = self.ctrl.get('upload_community')
+        if sound is None or upload_cb is None or self._uploading:
+            return
+        self._uploading = True
+        self.error_label.hide()
+        self.submit_btn.setText('正在上传…')
+        self.submit_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(False)
+
+        def on_done(ok: bool, err: str):
+            self._uploading = False
+            self.cancel_btn.setEnabled(True)
+            self.submit_btn.setText('发布到市场')
+            if ok:
+                self.session.category = '社区分享'
+                self.session.changed.emit()
+                self.accept()
+            else:
+                self.error_label.setText(err or '上传失败，请稍后重试。')
+                self.error_label.show()
+                self._validate()
+
+        upload_cb(
+            sound=sound,
+            title=self.title_input.text().strip(),
+            description=self.desc_input.text().strip(),
+            author=self.author_input.text().strip(),
+            tags=self._parsed_tags(),
+            license=str(self.license_combo.currentData() or 'CC0-1.0'),
+            callback=on_done,
+        )
+
+    def done(self, result):
+        self.session.stop_preview()
+        super().done(result)

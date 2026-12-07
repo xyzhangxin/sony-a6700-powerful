@@ -5,6 +5,17 @@
 #include <stdint.h>
 
 #define CSND_SLOT1_KIND3_BYTES 8672u
+#ifndef CSND_KIND3_MIN_BYTES
+#define CSND_KIND3_MIN_BYTES 32u
+#endif
+#ifndef CSND_KIND3_MAX_BYTES
+#define CSND_KIND3_MAX_BYTES 49568u
+#endif
+
+static inline int csnd_kind3_valid_bytes(size_t bytes) {
+    return bytes >= CSND_KIND3_MIN_BYTES && bytes <= CSND_KIND3_MAX_BYTES &&
+           (bytes % 32u) == 0u;
+}
 
 /* Validate the complete span, not only the address accepted by the native
  * CP translator. Zero means that the span is not usable as an audio buffer. */

@@ -134,7 +134,10 @@ static long bs_pread(long fd,u8 *p,u32 bytes,u64 at){
 #include "host-probe-profile.h"
 
 static int owned_image(long fd, u64 base, u32 profile) {
-    const struct code_guard *guards = profile ? code_guards_v1 : code_guards_v0;
+    const struct code_guard *guards =
+        profile == 0 ? code_guards_v0 :
+        profile == 1 ? code_guards_v1 :
+        profile == 2 ? code_guards_v2 : code_guards_v3;
     u8 code[64];
     for (u32 i = 0; i < 2; ++i) {
         const struct code_guard *guard = guards + i;
@@ -305,8 +308,15 @@ static u32 host_probe(void) {
             break;
         }
     }
-    u64 host_bytes = profile ? HOST_BYTES_V1 : HOST_BYTES_V0;
-    const struct extent *active_fields = profile ? fields_v1 : fields_v0;
+    if (profile > 3) return 8;
+    u64 host_bytes =
+        profile == 0 ? HOST_BYTES_V0 :
+        profile == 1 ? HOST_BYTES_V1 :
+        profile == 2 ? HOST_BYTES_V2 : HOST_BYTES_V3;
+    const struct extent *active_fields =
+        profile == 0 ? fields_v0 :
+        profile == 1 ? fields_v1 :
+        profile == 2 ? fields_v2 : fields_v3;
     if (!matched_receipt || words[6] != APP_BIAS ||
         bs_u64(page + 264) != 6 || bs_u64(page + 272) != EXPECT_STARTUP_STATUS || bs_u64(page + 312) != EXPECT_STARTUP_STATUS ||
         bs_u64(startup) != 0x314c444e554f5343ULL || bs_u64(startup + 8) != 1 ||

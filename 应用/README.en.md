@@ -2,13 +2,13 @@
 
 # Powerful6700
 
-Community translation contributed by [@dentikit](https://github.com/dentikit) in [PR #28](https://github.com/xyzhangxin/sony-a6700-powerful/pull/28), updated for the 0.5.5 release. The [Chinese README](README.md) and [validation record](docs/VALIDATION.md) describe the current implementation and tested limits. Most linked documentation is currently in Chinese.
+Community translation contributed by [@dentikit](https://github.com/dentikit) in [PR #28](https://github.com/xyzhangxin/sony-a6700-powerful/pull/28), updated for the 0.5.6 release. The [Chinese README](README.md) and [validation record](docs/VALIDATION.md) describe the current implementation and tested limits. Most linked documentation is currently in Chinese.
 
 A personal learning record on the Sony A6700's firmware and USB maintenance protocol, with the experimental **Powerful6700** tool. The project is not affiliated with Sony.
 
 Currently targets only the **ILCE-6700 on firmware 2.00**. These operations may affect your warranty and carry a risk of the camera failing to boot and of data loss. Please read the [Disclaimer and Usage Boundaries](docs/声明与使用边界.en.md) first.
 
-The latest published release is available on [GitHub Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest). **The current release is 0.5.5, available for macOS and Windows.**
+The latest published release is available on [GitHub Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest). **The current release is 0.5.6, available for macOS and Windows.**
 
 Powerful6700 provides standalone builds for Apple Silicon Macs running macOS 13 or later and Windows 11 x64. Both use the same core and feature packages and bundle their runtime. Intel Mac builds are not provided. See the [Windows notes](docs/WINDOWS.md).
 

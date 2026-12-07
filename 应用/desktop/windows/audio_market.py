@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
+import hashlib
 import io
 import json
 import math
@@ -25,24 +26,35 @@ if sys.platform == 'win32':
 
 
 CAMERA_SAMPLE_RATE = 24000
-CAMERA_CLIP_DURATION = 0.350
-CAMERA_CLIP_FRAMES = 8400
+CAMERA_CLIP_DURATION = 2.000
+CAMERA_CLIP_FRAMES = 48000
+DEMO_SAMPLE_FRAMES = 8400
 MAX_CAMERA_SLOT_NAME_BYTES = 255
 MAX_IMPORT_BYTES = 20 * 1024 * 1024
 SUPPORTED_IMPORT_EXTS = {'wav', 'mp3', 'm4a', 'aac', 'aiff', 'aif', 'flac', 'wma'}
 
+OFFICIAL_AUTHOR = 'Powerful6700 官方'
+
 BUNDLED_DEFAULT_SOUNDS = (
-    ('coin', '起跳吃金币', 350, '336BFC4B-BBDB-4285-ADDF-353B4D2223F9'),
-    ('slap', '扇巴掌', 350, '9A2DB6E8-7A5F-4D5B-B57E-71323E52122A'),
-    ('duck', '鸭叫', 350, 'D0C80002-0000-4000-8000-000000000002'),
-    ('beep', '嘟嘟', 350, '1C5A4886-53D4-4B3A-BEB2-31025EC74BB0'),
+    ('coin', '起跳吃金币', '经典像素金币提示音（官方内置）', 350, ('官方', '趣味'), '336bfc4b-bbdb-4285-addf-353b4d2223f9'),
+    ('slap', '扇巴掌', '清脆趣味拍击声（官方内置）', 350, ('官方', '趣味'), '9a2db6e8-7a5f-4d5b-b57e-71323e52122a'),
+    ('duck', '鸭叫', '搞怪鸭子叫快门声（官方内置）', 350, ('官方', '趣味'), 'd0c80002-0000-4000-8000-000000000002'),
+    ('beep', '嘟嘟', '简洁明快的电子快门提示音（官方内置）', 350, ('官方', '提示音'), '1c5a4886-53d4-4b3a-beb2-31025ec74bb0'),
 )
 
 DEMO_EXAMPLES = (
-    ('清脆单音', '短促、清晰的拍摄提示', '提示音', 880.0, 0.16, False),
-    ('柔和双音', '两段柔和的确认声', '提示音', 520.0, 0.32, True),
-    ('轻触快门', '低沉短音与快速衰减', '机械感', 160.0, 0.12, False),
+    ('d0c80002-0000-4000-8000-000000000101', '清脆单音', '短促、清晰的拍摄提示（官方示例）', '提示音', 880.0, 0.16, False),
+    ('d0c80002-0000-4000-8000-000000000102', '柔和双音', '两段柔和的确认声（官方示例）', '提示音', 520.0, 0.32, True),
+    ('d0c80002-0000-4000-8000-000000000103', '轻触快门', '低沉短音与快速衰减（官方示例）', '机械感', 160.0, 0.12, False),
 )
+
+OFFICIAL_BUILTIN_IDS = frozenset({
+    *(row[5].lower() for row in BUNDLED_DEFAULT_SOUNDS),
+    *(row[0].lower() for row in DEMO_EXAMPLES),
+    'demo-0',
+    'demo-1',
+    'demo-2',
+})
 
 
 class AudioMarketError(ValueError):
@@ -57,14 +69,35 @@ class MarketSound:
     author: str
     duration_ms: int
     tags: list[str]
-    source_kind: str  # 'sample' | 'personal' | 'catalog'
+    source_kind: str  # 'sample' | 'personal' | 'catalog' | 'community'
     file_path: Path | None = None
     package_id: str | None = None
     sound_id: str | None = None
+    install_count: int | None = None
+    favorite_count: int | None = None
+    owned: bool = False
+    license: str | None = None
+    wav_sha256: str | None = None
 
     @property
     def personal(self) -> bool:
         return self.source_kind == 'personal'
+
+    @property
+    def is_community(self) -> bool:
+        return self.source_kind == 'community'
+
+    @property
+    def is_built_in(self) -> bool:
+        return self.source_kind == 'sample'
+
+    @property
+    def is_official(self) -> bool:
+        return self.is_built_in or self.author == OFFICIAL_AUTHOR or self.id.lower() in OFFICIAL_BUILTIN_IDS
+
+    @property
+    def supports_cloud_stats(self) -> bool:
+        return self.is_community or self.is_built_in
 
 
 @dataclass
@@ -84,10 +117,16 @@ class AudioTrimRequest:
     duration: float
     pcm_samples: list[int] = field(default_factory=list)
     sample_rate: int = CAMERA_SAMPLE_RATE
+    replace_sound_id: str | None = None
+    custom_title: str | None = None
 
     @property
     def title(self) -> str:
-        return self.path.stem
+        return self.custom_title or self.path.stem
+
+    @property
+    def is_editing_existing(self) -> bool:
+        return self.replace_sound_id is not None
 
 
 def bundled_audio_dir() -> Path:
@@ -324,19 +363,16 @@ def decode_audio_file(path: Path) -> tuple[list[int], float]:
     return _decode_media_foundation(path)
 
 
-def trim_waveform(samples: list[int], bins: int = 64) -> list[float]:
+def trim_waveform(samples: list[int], bins: int = 1200) -> list[float]:
     if not samples or bins <= 0:
         return [0.0] * max(1, bins)
-    step = max(1, len(samples) // bins)
+    total = len(samples)
     peaks: list[float] = []
     for i in range(bins):
-        start = min(len(samples), i * step)
-        end = len(samples) if i + 1 == bins else min(len(samples), start + step)
-        if end <= start:
-            peaks.append(0.0)
-        else:
-            peak = max(abs(samples[j]) for j in range(start, end)) / 32768.0
-            peaks.append(min(1.0, peak))
+        start = min(total - 1, (i * total) // bins)
+        end = min(total, max(start + 1, ((i + 1) * total) // bins))
+        peak = max(abs(samples[j]) for j in range(start, end)) / 32768.0
+        peaks.append(min(1.0, peak))
     top = max(peaks) if peaks else 0.0
     return [p / top if top > 0 else 0.0 for p in peaks]
 
@@ -425,16 +461,21 @@ class AudioMarketSession(QObject):
         self.personal_sounds: list[MarketSound] = []
         self.demo_sounds: list[MarketSound] = []
         self.catalog_sounds: list[MarketSound] = []
+        self.community_sounds: list[MarketSound] = []
+        self.builtin_stats: dict[str, dict[str, int]] = {}
         self.favorites: set[str] = self._load_favorites()
         self.slots: list[MarketSlot] = [MarketSlot(id=i) for i in range(1, 11)]
         self.playing_id: str | None = None
         self.preparing_id: str | None = None
         self.loading_catalog = False
+        self.uploading_sound = False
         self.query = ''
         self.category = '全部声音'
+        self.sort_order = 'popular'
         self.selected_sound_id: str | None = None
         self.message = ''
         self.error = ''
+        self.community_notice = ''
         self._play_timer = QTimer(self)
         self._play_timer.setSingleShot(True)
         self._play_timer.timeout.connect(self._on_playback_timeout)
@@ -464,7 +505,7 @@ class AudioMarketSession(QObject):
     def _prepare_samples(self) -> None:
         try:
             audio_dir = bundled_audio_dir()
-            for filename, title, duration_ms, ident in BUNDLED_DEFAULT_SOUNDS:
+            for filename, title, subtitle, duration_ms, tags, ident in BUNDLED_DEFAULT_SOUNDS:
                 wav_path = audio_dir / f'{filename}.wav'
                 if not wav_path.is_file():
                     continue
@@ -472,25 +513,25 @@ class AudioMarketSession(QObject):
                     MarketSound(
                         id=ident,
                         title=title,
-                        subtitle='24000 Hz · 16 位单声道',
-                        author='Powerful6700',
+                        subtitle=subtitle,
+                        author=OFFICIAL_AUTHOR,
                         duration_ms=duration_ms,
-                        tags=['内置'],
+                        tags=list(tags),
                         source_kind='sample',
                         file_path=wav_path,
                     )
                 )
-            for idx, (title, subtitle, tag, freq, duration, double_tone) in enumerate(DEMO_EXAMPLES):
+            for idx, (ident, title, subtitle, tag, freq, duration, double_tone) in enumerate(DEMO_EXAMPLES):
                 url = self._samples_dir / f'demo-{idx}.wav'
                 self._write_demo_sample(url, freq, duration, double_tone)
                 self.demo_sounds.append(
                     MarketSound(
-                        id=f'demo-{idx}',
+                        id=ident,
                         title=title,
                         subtitle=subtitle,
-                        author='Powerful6700 示例音频',
+                        author=OFFICIAL_AUTHOR,
                         duration_ms=int(round(duration * 1000)),
-                        tags=[tag],
+                        tags=['官方', tag],
                         source_kind='sample',
                         file_path=url,
                     )
@@ -501,7 +542,7 @@ class AudioMarketSession(QObject):
     def _write_demo_sample(self, path: Path, freq: float, duration: float, double_tone: bool) -> None:
         frames = int(round(duration * CAMERA_SAMPLE_RATE))
         samples: list[int] = []
-        for i in range(CAMERA_CLIP_FRAMES):
+        for i in range(DEMO_SAMPLE_FRAMES):
             if i >= frames:
                 samples.append(0)
                 continue
@@ -530,6 +571,8 @@ class AudioMarketSession(QObject):
                 uid = str(uuid.UUID(folder.name)).upper()
             except ValueError:
                 continue
+            if uid.lower() in OFFICIAL_BUILTIN_IDS:
+                continue
             meta_file = folder / 'audio.json'
             if not meta_file.is_file():
                 continue
@@ -557,14 +600,178 @@ class AudioMarketSession(QObject):
         entries.sort(key=lambda item: item[0], reverse=True)
         self.personal_sounds = [item[1] for item in entries]
 
+    def local_wav_sha256(self, sound: MarketSound) -> str | None:
+        if sound.file_path is None:
+            return None
+        path = Path(sound.file_path)
+        cache = getattr(self, '_local_wav_digest_cache', None)
+        if cache is None:
+            cache = {}
+            self._local_wav_digest_cache = cache
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        key = str(path)
+        cached = cache.get(key)
+        if cached is not None and cached[0] == st.st_size and cached[1] == st.st_mtime_ns:
+            return cached[2]
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            return None
+        try:
+            from a6700_unlock.audio_packages import AudioPackageError, normalize_camera_clip
+            canonical = normalize_camera_clip(raw)
+        except (ImportError, AudioPackageError):
+            canonical = raw
+        digest = hashlib.sha256(canonical).hexdigest()
+        cache[key] = (st.st_size, st.st_mtime_ns, digest)
+        return digest
+
+    def find_duplicate_community_sound(self, sound: MarketSound) -> MarketSound | None:
+        if not sound.personal:
+            return None
+        local_digest = self.local_wav_sha256(sound)
+        if not local_digest:
+            return None
+        target = local_digest.lower()
+        for item in self.community_sounds:
+            if item.wav_sha256 and item.wav_sha256.lower() == target:
+                return item
+        return None
+
+    def counts_for(self, sound: MarketSound) -> tuple[int, int] | None:
+        if sound.is_community:
+            return (int(sound.install_count or 0), int(sound.favorite_count or 0))
+        if sound.is_built_in:
+            entry = (
+                self.builtin_stats.get(sound.id)
+                or self.builtin_stats.get(sound.id.upper())
+                or self.builtin_stats.get(sound.id.lower())
+                or {}
+            )
+            return (int(entry.get('install_count', 0)), int(entry.get('favorite_count', 0)))
+        if sound.personal:
+            match = self.find_duplicate_community_sound(sound)
+            if match is not None:
+                return (int(match.install_count or 0), int(match.favorite_count or 0))
+        return None
+
+    def _map_community_sound(self, dto: dict) -> MarketSound:
+        desc = str(dto.get('description') or '').strip()
+        author = str(dto.get('author') or '').strip() or '匿名'
+        return MarketSound(
+            id=str(dto['sound_id']),
+            title=str(dto['title']),
+            subtitle=desc or '24000 Hz · 16 位单声道',
+            author=author,
+            duration_ms=int(dto.get('duration_ms', 350)),
+            tags=[str(t) for t in (dto.get('tags') or [])],
+            source_kind='community',
+            sound_id=str(dto['sound_id']),
+            install_count=int(dto.get('install_count', 0)),
+            favorite_count=int(dto.get('favorite_count', 0)),
+            owned=bool(dto.get('owned', False)),
+            license=str(dto.get('license') or 'CC0-1.0'),
+            wav_sha256=str(dto.get('wav_sha256') or ''),
+        )
+
+    def apply_community_catalog(self, result: dict) -> None:
+        self.loading_catalog = False
+        if result.get('status') == 'error':
+            self.community_notice = str(result.get('error') or '社区快门声目录暂时不可用。')
+            self.changed.emit()
+            return
+        self.community_sounds = [self._map_community_sound(item) for item in (result.get('items') or []) if isinstance(item, dict) and item.get('sound_id')]
+        raw_stats = result.get('builtin_stats') or {}
+        if isinstance(raw_stats, dict):
+            self.builtin_stats = {
+                str(k): {
+                    'install_count': int(v.get('install_count', 0)),
+                    'favorite_count': int(v.get('favorite_count', 0)),
+                }
+                for k, v in raw_stats.items()
+                if isinstance(v, dict)
+            }
+        self.community_notice = str(result.get('warning') or '')
+        self.changed.emit()
+
+    def apply_uploaded_sound(self, item: dict) -> MarketSound:
+        published = self._map_community_sound(item)
+        self.community_sounds = [s for s in self.community_sounds if s.id != published.id]
+        self.community_sounds.insert(0, published)
+        self.message = f'「{published.title}」已发布到快门声市场'
+        self.error = ''
+        self.community_notice = ''
+        self.changed.emit()
+        return published
+
+    def apply_deleted_community_sound(self, sound_id: str, title: str) -> None:
+        if self.playing_id == sound_id:
+            self.stop_preview()
+        self.community_sounds = [s for s in self.community_sounds if s.id != sound_id]
+        if self.selected_sound_id == sound_id:
+            self.selected_sound_id = None
+        if sound_id in self.favorites:
+            self.favorites.remove(sound_id)
+            self._save_favorites()
+        for slot in self.slots:
+            if slot.sound and slot.sound.id == sound_id:
+                slot.sound = None
+        self.message = f'已从社区市场撤回「{title}」'
+        self.error = ''
+        self.changed.emit()
+
+    def apply_authoritative_counts(
+        self,
+        sound_id: str,
+        *,
+        installs: int | None = None,
+        favorites: int | None = None,
+    ) -> None:
+        updated = False
+        for sound in self.community_sounds:
+            if sound.id == sound_id:
+                if installs is not None:
+                    sound.install_count = max(0, int(installs))
+                if favorites is not None:
+                    sound.favorite_count = max(0, int(favorites))
+                updated = True
+                break
+        if not updated:
+            entry = dict(self.builtin_stats.get(sound_id) or {'install_count': 0, 'favorite_count': 0})
+            if installs is not None:
+                entry['install_count'] = max(0, int(installs))
+            if favorites is not None:
+                entry['favorite_count'] = max(0, int(favorites))
+            self.builtin_stats[sound_id] = entry
+        self.changed.emit()
+
     def visible_sounds(self) -> list[MarketSound]:
-        personal_ids = {s.id for s in self.personal_sounds}
-        return self.personal_sounds + self.catalog_sounds + [s for s in self.demo_sounds if s.id not in personal_ids]
+        personal_ids = {s.id.lower() for s in self.personal_sounds}
+        community_ids = {s.id.lower() for s in self.community_sounds}
+        return (
+            self.personal_sounds
+            + self.community_sounds
+            + self.catalog_sounds
+            + [s for s in self.demo_sounds if s.id.lower() not in personal_ids and s.id.lower() not in community_ids]
+        )
+
+    def _sort_key(self, sound: MarketSound):
+        counts = self.counts_for(sound)
+        installs = counts[0] if counts else -1
+        favs = counts[1] if counts else -1
+        if self.sort_order == 'favorites':
+            return (favs, installs)
+        return (installs, favs)
 
     def filtered_sounds(self) -> list[MarketSound]:
         text = self.query.strip().lower()
         items: list[MarketSound] = []
         for sound in self.visible_sounds():
+            if self.category == '社区分享' and not (sound.is_community or sound.is_built_in):
+                continue
             if self.category == '收藏' and sound.id not in self.favorites:
                 continue
             if self.category == '我的音频' and not sound.personal:
@@ -574,6 +781,13 @@ class AudioMarketSession(QObject):
                 if text not in hay:
                     continue
             items.append(sound)
+        if self.category == '全部声音' and self.sort_order != 'recent':
+            personal = [s for s in items if s.personal]
+            others = [s for s in items if not s.personal]
+            others.sort(key=self._sort_key, reverse=True)
+            return personal + others
+        if self.category == '社区分享' and self.sort_order != 'recent':
+            items.sort(key=self._sort_key, reverse=True)
         return items
 
     def set_catalog_from_worker(self, packages: list[dict]) -> None:
@@ -603,13 +817,26 @@ class AudioMarketSession(QObject):
     def installed_slots(self, sound: MarketSound) -> list[int]:
         return [slot.id for slot in self.slots if slot.sound and slot.sound.id == sound.id]
 
-    def toggle_favorite(self, sound: MarketSound) -> None:
+    def toggle_favorite(self, sound: MarketSound, sync_cb=None) -> bool:
         if sound.id in self.favorites:
             self.favorites.remove(sound.id)
+            favorited = False
         else:
             self.favorites.add(sound.id)
+            favorited = True
         self._save_favorites()
+        if sound.supports_cloud_stats:
+            delta = 1 if favorited else -1
+            if sound.is_community:
+                sound.favorite_count = max(0, int(sound.favorite_count or 0) + delta)
+            else:
+                entry = dict(self.builtin_stats.get(sound.id) or {'install_count': 0, 'favorite_count': 0})
+                entry['favorite_count'] = max(0, int(entry.get('favorite_count', 0)) + delta)
+                self.builtin_stats[sound.id] = entry
         self.changed.emit()
+        if sound.supports_cloud_stats and sync_cb is not None:
+            sync_cb(sound.id, favorited)
+        return favorited
 
     @property
     def suggested_slot(self) -> int | None:
@@ -636,16 +863,34 @@ class AudioMarketSession(QObject):
         self.changed.emit()
         return True
 
-    def import_local(self, path: Path) -> AudioTrimRequest | MarketSound:
-        """Validate/decode local audio. Returns MarketSound if saved directly, or AudioTrimRequest if >350ms."""
+    def import_local(self, path: Path) -> AudioTrimRequest:
+        """Validate/decode local audio and return an AudioTrimRequest (10 ms - 2000 ms)."""
         samples, duration = decode_audio_file(path)
+        if duration < 0.010 or len(samples) < 240:
+            raise AudioMarketError('音频时长不足 10 毫秒，无法导入。')
         self.stop_preview()
         self.error = ''
         self.message = ''
-        req = AudioTrimRequest(id=str(uuid.uuid4()).upper(), path=path, duration=duration, pcm_samples=samples)
-        if duration > CAMERA_CLIP_DURATION:
-            return req
-        return self.save_trim(req, 0.0, duration)
+        return AudioTrimRequest(id=str(uuid.uuid4()).upper(), path=path, duration=duration, pcm_samples=samples)
+
+    def create_trim_request_for_sound(self, sound: MarketSound) -> AudioTrimRequest:
+        """Open an existing personal sound in the audio trimmer for in-place re-trimming."""
+        if not sound.personal or sound.file_path is None or not sound.file_path.is_file():
+            raise AudioMarketError('仅支持裁剪「我的音频」中的本地音频。')
+        samples, duration = decode_audio_file(sound.file_path)
+        if duration < 0.010 or len(samples) < 240:
+            raise AudioMarketError('音频时长不足 10 毫秒，无法裁剪。')
+        self.stop_preview()
+        self.error = ''
+        self.message = ''
+        return AudioTrimRequest(
+            id=str(uuid.uuid4()).upper(),
+            path=sound.file_path,
+            duration=duration,
+            pcm_samples=samples,
+            replace_sound_id=sound.id,
+            custom_title=sound.title,
+        )
 
     def _slice_clip(self, req: AudioTrimRequest, start: float, end: float, *, pad: bool) -> bytes:
         lo = max(0, min(len(req.pcm_samples), int(round(start * req.sample_rate))))
@@ -653,6 +898,8 @@ class AudioMarketSession(QObject):
         if hi <= lo:
             raise AudioMarketError('请先选择一段音频。')
         clipped = req.pcm_samples[lo:hi][:CAMERA_CLIP_FRAMES]
+        if len(clipped) < 240:
+            raise AudioMarketError('所选片段不足 10 毫秒，请拉长选区后再保存。')
         if not any(s != 0 for s in clipped):
             raise AudioMarketError('所选片段没有声音，请调整起点后重试。')
         if pad and len(clipped) < CAMERA_CLIP_FRAMES:
@@ -660,19 +907,55 @@ class AudioMarketSession(QObject):
         return build_wav_bytes(clipped)
 
     def save_trim(self, req: AudioTrimRequest, start: float, end: float) -> MarketSound:
-        wav_data = self._slice_clip(req, start, end, pad=True)
-        uid = str(uuid.uuid4()).upper()
+        wav_data = self._slice_clip(req, start, end, pad=False)
         title = req.title
+        actual_frames = max(1, (len(wav_data) - 44) // 2)
+        duration_ms = max(10, min(2000, int(round(actual_frames * 1000.0 / CAMERA_SAMPLE_RATE))))
+        meta = {
+            'title': title,
+            'subtitle': '24000 Hz · 16 位单声道',
+            'durationMS': duration_ms,
+            'wavFilename': 'audio.wav',
+        }
+
+        if req.replace_sound_id is not None:
+            uid = str(uuid.UUID(req.replace_sound_id)).upper()
+            folder = self.library / uid
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / 'audio.wav').write_bytes(wav_data)
+            (folder / 'audio.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+            updated = MarketSound(
+                id=uid,
+                title=title,
+                subtitle='24000 Hz · 16 位单声道',
+                author='我的导入',
+                duration_ms=duration_ms,
+                tags=['本地导入'],
+                source_kind='personal',
+                file_path=folder / 'audio.wav',
+            )
+            replaced = False
+            for idx, item in enumerate(self.personal_sounds):
+                if item.id == uid:
+                    self.personal_sounds[idx] = updated
+                    replaced = True
+                    break
+            if not replaced:
+                self.personal_sounds.insert(0, updated)
+            for slot in self.slots:
+                if slot.sound and slot.sound.id == uid:
+                    slot.sound = updated
+            self.selected_sound_id = uid
+            self.message = f'已将「{title}」裁剪为 {duration_ms} 毫秒'
+            self.error = ''
+            self.changed.emit()
+            return updated
+
+        uid = str(uuid.uuid4()).upper()
         folder = self.library / uid
         folder.mkdir(parents=True, exist_ok=True)
         try:
             (folder / 'audio.wav').write_bytes(wav_data)
-            meta = {
-                'title': title,
-                'subtitle': '24000 Hz · 16 位单声道',
-                'durationMS': 350,
-                'wavFilename': 'audio.wav',
-            }
             (folder / 'audio.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
         except OSError:
             shutil.rmtree(folder, ignore_errors=True)
@@ -682,14 +965,14 @@ class AudioMarketSession(QObject):
             title=title,
             subtitle='24000 Hz · 16 位单声道',
             author='我的导入',
-            duration_ms=350,
+            duration_ms=duration_ms,
             tags=['本地导入'],
             source_kind='personal',
             file_path=folder / 'audio.wav',
         )
         self.personal_sounds.insert(0, sound)
         self.selected_sound_id = uid
-        self.message = f'已导入「{title}」（已裁剪为 350 毫秒）' if req.duration > CAMERA_CLIP_DURATION else f'已导入「{title}」'
+        self.message = f'已导入「{title}」（{duration_ms} 毫秒）'
         self.error = ''
         self.changed.emit()
         return sound
@@ -768,7 +1051,7 @@ class AudioMarketSession(QObject):
         self.error = ''
         self.changed.emit()
 
-    def preview(self, sound: MarketSound, worker_preview_cb=None) -> None:
+    def preview(self, sound: MarketSound, worker_preview_cb=None, community_preview_cb=None) -> None:
         was_active = self.playing_id == sound.id or self.preparing_id == sound.id
         self.stop_preview()
         if was_active:
@@ -786,8 +1069,17 @@ class AudioMarketSession(QObject):
             self.changed.emit()
             worker_preview_cb(sound.package_id, sound.sound_id, sound.id)
             return
+        if sound.source_kind == 'community' and community_preview_cb is not None:
+            self.preparing_id = sound.id
+            self.changed.emit()
+            community_preview_cb(sound)
+            return
         self.error = '试听音频不可用。'
         self.changed.emit()
+
+    def play_wav_bytes(self, raw: bytes, sound_id: str, duration_ms: int = 350) -> None:
+        self.preparing_id = None
+        self._play_wav_bytes(raw, sound_id, duration_ms)
 
     def play_catalog_wav_b64(self, b64: str, sound_id: str, duration_ms: int = 350) -> None:
         try:

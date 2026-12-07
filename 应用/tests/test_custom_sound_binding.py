@@ -1,20 +1,28 @@
 import struct
 import unittest
-from a6700_unlock.custom_sound_binding import assets,parse,request
+from a6700_unlock.custom_sound_binding import assets,host_max_audio_duration_ms,parse,request
 from a6700_unlock.device_protocol import DeviceError
 
 class BindingTests(unittest.TestCase):
-    def fixture(self, flag='4'):
+    def fixture(self, flag='4', *, legacy_key=None):
         m,_=assets(); nonce=bytes(range(16)); raw=bytearray(44+16384)
         struct.pack_into('<4sI16sIIQI',raw,0,b'A67B',1,nonce,0,71,0,16384)
-        pin = m.get('pin_host') if isinstance(m.get('pin_host'), dict) and flag in m['pin_host'].get('flags', ()) else None
-        host = pin or m
+        if legacy_key is not None:
+            receipt_hex = m['legacy_receipts'][legacy_key]
+            host = next(
+                p for p in (m.get('legacy_hosts') or {}).values()
+                if legacy_key in p.get('legacy_ids', ())
+            )
+        else:
+            receipt_hex = m['receipts'][flag]
+            pin = m.get('pin_host') if isinstance(m.get('pin_host'), dict) and flag in m['pin_host'].get('flags', ()) else None
+            host = pin or m
         bias,base=0x19000000,0x52000000
         words=[0]*32
         for i,v in {0:1,1:123,2:124,3:1,6:bias,8:100,9:100,10:1,11:0x50000000,12:1,14:37}.items():words[i]=v
         struct.pack_into('<32Q',raw,44,*words)
         raw[300:336]=b'01234567-89ab-cdef-0123-456789abcdef'
-        raw[556+1120:556+1632]=bytes.fromhex(m['receipts'][flag])
+        raw[556+1120:556+1632]=bytes.fromhex(receipt_hex)
         for at,value in [(8,bias),(328,base),(336,host['module_bytes'])]:struct.pack_into('<Q',raw,556+at,value)
         struct.pack_into('<4Q',raw,44+4608,1,2,0,base)
         for sample in range(2):
@@ -37,24 +45,27 @@ class BindingTests(unittest.TestCase):
 
     def test_complete_observation_binds_body_host_profile(self):
         m,n,_=self.fixture()
-        for flag in ('4','5','6','7'):
+        for flag in ('4','5','6','7','12','13','14','15'):
             _,n,r=self.fixture(flag)
             binding=parse(r,n,m,'c'*64,'a'*64)
             self.assertEqual(binding.device_identity_sha256,'c'*64)
-            expected_sha = m['pin_host']['host_sha256'] if flag in ('5','7') else m['host_sha256']
+            expected_sha = m['pin_host']['host_sha256'] if flag in ('5','7','13','15') else m['host_sha256']
             self.assertEqual(binding.package_sha256,expected_sha)
-        # Cross-profile mismatch (Pin receipt with legacy 999424B host reply) must be rejected
+            self.assertEqual(host_max_audio_duration_ms(binding.package_sha256, m), 2000)
+        # Cross-profile mismatch (Pin receipt with non-Pin host reply) must be rejected
         _,n,r4=self.fixture('4')
         cross=bytearray(r4)
         cross[556+1120:556+1632]=bytes.fromhex(m['receipts']['7'])
         with self.assertRaises(DeviceError):
             parse(bytes(cross),n,m,'c'*64,'a'*64)
-        # Rev-6 legacy receipts (1541, 1543) still validate on Profile 0 (999424B host)
-        for legacy_key in ('1541', '1543'):
-            leg=bytearray(r4)
-            leg[556+1120:556+1632]=bytes.fromhex(m['legacy_receipts'][legacy_key])
-            binding=parse(bytes(leg),n,m,'c'*64,'a'*64)
-            self.assertEqual(binding.package_sha256,m['host_sha256'])
+        # Legacy rev <= 12 receipts still validate on their legacy 350ms profiles (non-Pin and Pin)
+        for legacy_key, expected_host_key in (('1541', 'nonpin_350ms'), ('1543', 'nonpin_350ms'),
+                                              ('3076', 'nonpin_350ms'), ('3079', 'pin_350ms'),
+                                              ('3084', 'nonpin_350ms'), ('3087', 'pin_350ms')):
+            _,n,leg=self.fixture(legacy_key=legacy_key)
+            binding=parse(leg,n,m,'c'*64,'a'*64)
+            self.assertEqual(binding.package_sha256,m['legacy_hosts'][expected_host_key]['host_sha256'])
+            self.assertEqual(host_max_audio_duration_ms(binding.package_sha256, m), 350)
         self.assertEqual(request(n)[8:24],n)
 
     def test_missing_loader_endpoint_retains_native_status(self):
@@ -169,11 +180,10 @@ class BindingTests(unittest.TestCase):
         self.assertTrue(exc.diagnostic['autoload_pending_retained'])
 
         # 6b. Rev-5 legacy receipt still validates normal parse without false mismatch
-        legacy_response = bytearray(response)
-        legacy_receipt = bytes.fromhex(manifest['legacy_receipts']['1287'])
-        legacy_response[556 + 1120:556 + 1632] = legacy_receipt
-        parsed_legacy = parse(bytes(legacy_response), nonce, manifest, 'c' * 64, 'a' * 64)
+        _, legacy_nonce, legacy_response = self.fixture(legacy_key='1287')
+        parsed_legacy = parse(legacy_response, legacy_nonce, manifest, 'c' * 64, 'a' * 64)
         self.assertEqual(parsed_legacy.package_id, 'custom_shutter_sound')
+        self.assertEqual(host_max_audio_duration_ms(parsed_legacy.package_sha256, manifest), 350)
 
         # 7. Non-zero non-matching receipt -> carrier-receipt-mismatch
         mismatch = bytearray(response)

@@ -1,7 +1,13 @@
 import SwiftUI
 import AppKit
 @preconcurrency import AVFoundation
+import CryptoKit
 import UniformTypeIdentifiers
+
+struct SoundStats: Decodable, Equatable {
+    let install_count: Int
+    let favorite_count: Int
+}
 
 struct MarketSound: Identifiable {
     let id: String
@@ -11,22 +17,59 @@ struct MarketSound: Identifiable {
     let durationMS: Int
     let tags: [String]
     let source: Source
+    var installCount: Int? = nil
+    var favoriteCount: Int? = nil
+    var owned: Bool = false
+    var license: String? = nil
 
     enum Source {
         case sample(URL)
         case personal(URL)
         case catalog(package: String, sound: String)
+        case community(id: String, sha256: String)
     }
+
+    static let officialAuthor = "Powerful6700 官方"
+    static let officialBuiltInIDs: Set<String> = [
+        "336bfc4b-bbdb-4285-addf-353b4d2223f9",
+        "9a2db6e8-7a5f-4d5b-b57e-71323e52122a",
+        "d0c80002-0000-4000-8000-000000000002",
+        "1c5a4886-53d4-4b3a-beb2-31025ec74bb0",
+        "d0c80002-0000-4000-8000-000000000101",
+        "d0c80002-0000-4000-8000-000000000102",
+        "d0c80002-0000-4000-8000-000000000103",
+        "demo-0",
+        "demo-1",
+        "demo-2",
+    ]
 
     var personal: Bool {
         if case .personal = source { return true }
         return false
     }
 
+    var isCommunity: Bool {
+        if case .community = source { return true }
+        return false
+    }
+
+    var isBuiltIn: Bool {
+        if case .sample = source { return true }
+        return false
+    }
+
+    var isOfficial: Bool {
+        isBuiltIn || author == Self.officialAuthor || Self.officialBuiltInIDs.contains(id.lowercased())
+    }
+
+    var supportsCloudStats: Bool {
+        isCommunity || isBuiltIn
+    }
+
     var fileURL: URL? {
         switch source {
         case .sample(let url), .personal(let url): return url
-        case .catalog: return nil
+        case .catalog, .community: return nil
         }
     }
 }
@@ -35,8 +78,18 @@ struct AudioTrimRequest: Identifiable {
     let id = UUID()
     let url: URL
     let duration: Double
+    let replacingSoundID: String?
+    let customTitle: String?
 
-    var title: String { url.deletingPathExtension().lastPathComponent }
+    init(url: URL, duration: Double, replacingSoundID: String? = nil, customTitle: String? = nil) {
+        self.url = url
+        self.duration = duration
+        self.replacingSoundID = replacingSoundID
+        self.customTitle = customTitle
+    }
+
+    var title: String { customTitle ?? url.deletingPathExtension().lastPathComponent }
+    var isEditingExisting: Bool { replacingSoundID != nil }
 }
 
 struct AudioTrimSelection: Equatable {
@@ -50,20 +103,41 @@ struct AudioTrimSelection: Equatable {
     }
 
     var range: Range<Double> { start..<end }
-    private var minimumLength: Double { min(0.001, duration) }
+    var length: Double { max(0, end - start) }
+    var lengthMS: Int { Int((length * 1000.0).rounded()) }
+    private var minimumLength: Double { min(0.010, duration) }
+    private var maximumLength: Double { min(AudioMarketSession.cameraClipDuration, duration) }
 
     mutating func moveStart(to time: Double) {
-        start = min(end - minimumLength, max(0, end - AudioMarketSession.cameraClipDuration, time))
+        start = min(end - minimumLength, max(0, end - maximumLength, time))
     }
 
     mutating func moveEnd(to time: Double) {
-        end = max(start + minimumLength, min(duration, start + AudioMarketSession.cameraClipDuration, time))
+        end = max(start + minimumLength, min(duration, start + maximumLength, time))
     }
 
     mutating func shift(by delta: Double) {
         let length = end - start
         start = min(max(0, duration - length), max(0, start + delta))
         end = min(duration, start + length)
+    }
+
+    mutating func jumpCenter(to time: Double) {
+        let length = end - start
+        start = min(max(0, duration - length), max(0, time - length / 2))
+        end = min(duration, start + length)
+    }
+
+    mutating func setLength(_ seconds: Double) {
+        let clamped = max(minimumLength, min(maximumLength, seconds))
+        var nextStart = start
+        var nextEnd = nextStart + clamped
+        if nextEnd > duration {
+            nextEnd = duration
+            nextStart = max(0, nextEnd - clamped)
+        }
+        start = nextStart
+        end = nextEnd
     }
 }
 
@@ -78,21 +152,26 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published private(set) var personalSounds: [MarketSound] = []
     @Published private(set) var demoSounds: [MarketSound] = []
     @Published private(set) var catalogSounds: [MarketSound] = []
+    @Published private(set) var communitySounds: [MarketSound] = []
+    @Published private(set) var builtinStats: [String: SoundStats] = [:]
     @Published private(set) var favorites: Set<String> = []
     @Published private(set) var slots = (1...10).map { MarketSlot(id: $0) }
     @Published private(set) var playingID: String?
     @Published private(set) var preparingID: String?
     @Published private(set) var loadingCatalog = false
+    @Published private(set) var uploadingSound = false
     @Published var trimRequest: AudioTrimRequest?
-    nonisolated static let cameraClipDuration = 0.350
+    nonisolated static let cameraClipDuration = 2.000
     private static let cameraSampleRate = 24_000
-    private static let cameraClipFrames = 8_400
+    private static let cameraClipFrames = 48_000
 
     @Published var query = ""
     @Published var category = "全部声音"
+    @Published var sortOrder = "popular"
     @Published var selectedSoundID: String?
     @Published var message = ""
     @Published var error = ""
+    @Published var communityNotice = ""
 
     private struct ImportRecord: Codable {
         let title: String
@@ -104,6 +183,57 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
     private struct Preview: Decodable {
         let status: String
         let wav: Data?
+        let path: String?
+        let error: String?
+    }
+
+    private struct CommunitySoundDTO: Decodable {
+        let sound_id: String
+        let title: String
+        let description: String?
+        let author: String?
+        let tags: [String]?
+        let license: String?
+        let wav_sha256: String
+        let duration_ms: Int
+        let install_count: Int
+        let favorite_count: Int
+        let owned: Bool?
+    }
+
+    private struct CommunityListResult: Decodable {
+        let status: String
+        let items: [CommunitySoundDTO]?
+        let builtin_stats: [String: SoundStats]?
+        let warning: String?
+        let error: String?
+    }
+
+    private struct CommunityUploadResult: Decodable {
+        let status: String
+        let item: CommunitySoundDTO?
+        let error: String?
+    }
+
+    private struct CommunityDeleteResult: Decodable {
+        let status: String
+        let sound_id: String?
+        let error: String?
+    }
+
+    private struct FavoriteSyncResult: Decodable {
+        let status: String
+        let sound_id: String?
+        let favorited: Bool?
+        let favorite_count: Int?
+        let error: String?
+    }
+
+    private struct InstallRecordResult: Decodable {
+        let status: String
+        let sound_id: String?
+        let install_count: Int?
+        let counted: Bool?
         let error: String?
     }
 
@@ -134,9 +264,115 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
         slots.filter { $0.sound?.id == sound.id }.map(\.id)
     }
 
+    func counts(for sound: MarketSound) -> (installs: Int, favorites: Int)? {
+        switch sound.source {
+        case .community:
+            return (sound.installCount ?? 0, sound.favoriteCount ?? 0)
+        case .sample:
+            let stat = builtinStats[sound.id] ?? builtinStats[sound.id.uppercased()] ?? builtinStats[sound.id.lowercased()]
+            return (stat?.install_count ?? 0, stat?.favorite_count ?? 0)
+        case .personal:
+            if let match = duplicateCommunitySound(for: sound) {
+                return (match.installCount ?? 0, match.favoriteCount ?? 0)
+            }
+            return nil
+        case .catalog:
+            return nil
+        }
+    }
+
     func toggleFavorite(_ sound: MarketSound) {
-        if !favorites.insert(sound.id).inserted { favorites.remove(sound.id) }
+        let isNowFavorite: Bool
+        if favorites.insert(sound.id).inserted {
+            isNowFavorite = true
+        } else {
+            favorites.remove(sound.id)
+            isNowFavorite = false
+        }
         defaults.set(favorites.sorted(), forKey: "audioMarketFavorites")
+        guard sound.supportsCloudStats else { return }
+        applyCountDelta(soundID: sound.id, isCommunity: sound.isCommunity, favoriteDelta: isNowFavorite ? 1 : -1)
+        Task {
+            do {
+                let res: FavoriteSyncResult = try await Self.requestAny([
+                    "command": "set_sound_favorite",
+                    "sound_id": sound.id,
+                    "favorited": isNowFavorite,
+                ])
+                if res.status == "ok", let count = res.favorite_count {
+                    applyAuthoritativeCounts(soundID: sound.id, isCommunity: sound.isCommunity,
+                                             installs: nil, favorites: count)
+                }
+            } catch {
+                // Offline or transient sync failure keeps local favorite state intact.
+            }
+        }
+    }
+
+    func recordVerifiedInstall(_ sound: MarketSound, eventID: String? = nil) {
+        guard sound.supportsCloudStats else { return }
+        Task {
+            do {
+                var payload: [String: Any] = [
+                    "command": "record_sound_install",
+                    "sound_id": sound.id,
+                ]
+                if let eventID, !eventID.isEmpty {
+                    payload["event_id"] = eventID
+                }
+                let res: InstallRecordResult = try await Self.requestAny(payload)
+                if res.status == "ok", let count = res.install_count {
+                    applyAuthoritativeCounts(soundID: sound.id, isCommunity: sound.isCommunity,
+                                             installs: count, favorites: nil)
+                }
+            } catch {
+                // Best-effort counter update; never blocks or alters camera write result.
+            }
+        }
+    }
+
+    private func applyCountDelta(soundID: String, isCommunity: Bool, favoriteDelta: Int) {
+        if isCommunity, let idx = communitySounds.firstIndex(where: { $0.id == soundID }) {
+            let current = communitySounds[idx].favoriteCount ?? 0
+            communitySounds[idx].favoriteCount = max(0, current + favoriteDelta)
+        } else if !isCommunity {
+            let old = builtinStats[soundID] ?? SoundStats(install_count: 0, favorite_count: 0)
+            builtinStats[soundID] = SoundStats(
+                install_count: old.install_count,
+                favorite_count: max(0, old.favorite_count + favoriteDelta)
+            )
+        }
+    }
+
+    private func applyAuthoritativeCounts(soundID: String, isCommunity: Bool, installs: Int?, favorites: Int?) {
+        if isCommunity, let idx = communitySounds.firstIndex(where: { $0.id == soundID }) {
+            if let installs { communitySounds[idx].installCount = installs }
+            if let favorites { communitySounds[idx].favoriteCount = favorites }
+        } else if !isCommunity {
+            let old = builtinStats[soundID] ?? SoundStats(install_count: 0, favorite_count: 0)
+            builtinStats[soundID] = SoundStats(
+                install_count: installs ?? old.install_count,
+                favorite_count: favorites ?? old.favorite_count
+            )
+        }
+    }
+
+    private func mapCommunitySound(_ dto: CommunitySoundDTO) -> MarketSound {
+        let desc = (dto.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let author = (dto.author ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return MarketSound(
+            id: dto.sound_id,
+            title: dto.title,
+            subtitle: desc.isEmpty ? "24000 Hz · 16 位单声道" : desc,
+            author: author.isEmpty ? "匿名" : author,
+            durationMS: dto.duration_ms,
+            tags: dto.tags ?? [],
+            source: .community(id: dto.sound_id, sha256: dto.wav_sha256),
+            installCount: dto.install_count,
+            favoriteCount: dto.favorite_count,
+            owned: dto.owned == true,
+            license: dto.license
+        )
     }
 
     func installDemo(_ sound: MarketSound, slot: Int, replacing expectedID: String?) -> Bool {
@@ -156,25 +392,161 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
         guard !loadingCatalog, refresh || !catalogLoaded else { return }
         loadingCatalog = true
         defer { loadingCatalog = false }
+
         do {
-            let catalog: AudioCatalogResult = try await Self.request(["command": "list_audio"])
-            guard catalog.status != "error" else { throw audioError("读取本机市场目录失败。") }
-            catalogSounds = catalog.packages.flatMap { package in
-                package.sounds.map { sound in
-                    MarketSound(id: package.package_id + "/" + sound.sound_id, title: sound.title,
-                                subtitle: sound.description, author: package.author,
-                                durationMS: sound.duration_ms, tags: sound.tags,
-                                source: .catalog(package: package.package_id, sound: sound.sound_id))
+            let catalog: AudioCatalogResult = try await Self.requestAny(["command": "list_audio"])
+            if catalog.status != "error" {
+                catalogSounds = catalog.packages.flatMap { package in
+                    package.sounds.map { sound in
+                        MarketSound(id: package.package_id + "/" + sound.sound_id, title: sound.title,
+                                    subtitle: sound.description, author: package.author,
+                                    durationMS: sound.duration_ms, tags: sound.tags,
+                                    source: .catalog(package: package.package_id, sound: sound.sound_id))
+                    }
                 }
             }
-            catalogLoaded = true
-        } catch { self.error = "市场目录读取失败，可刷新重试。" }
+        } catch {
+            // Signed local catalog is optional when community catalog is available.
+        }
+
+        do {
+            let community: CommunityListResult = try await Self.requestAny([
+                "command": "list_community_sounds",
+                "sort": sortOrder,
+                "limit": 100,
+                "offset": 0,
+            ])
+            if community.status != "error" {
+                communitySounds = (community.items ?? []).map(mapCommunitySound)
+                if let stats = community.builtin_stats {
+                    builtinStats = stats
+                }
+                communityNotice = community.warning ?? ""
+                catalogLoaded = true
+                if error == "市场目录读取失败，可刷新重试。" { error = "" }
+            } else {
+                communityNotice = community.error ?? "社区快门声目录暂时不可用。"
+            }
+        } catch {
+            communityNotice = "暂时无法连接社区快门声服务，当前展示本地与内置声音。"
+        }
+    }
+
+    func prepareCommunitySoundForInstall(_ sound: MarketSound) async throws -> URL {
+        guard case .community(let soundID, let sha256) = sound.source else {
+            throw audioError("音频来源不是社区声音。")
+        }
+        let result: Preview = try await Self.requestAny([
+            "command": "download_community_sound",
+            "sound_id": soundID,
+            "expected_sha256": sha256,
+            "include_wav": false,
+        ])
+        guard result.status == "ready", let path = result.path, !path.isEmpty else {
+            throw audioError(result.error ?? "社区快门声下载或校验失败。")
+        }
+        return URL(fileURLWithPath: path)
+    }
+
+    private var localWavDigestCache: [String: (size: Int64, mtime: TimeInterval, sha256: String)] = [:]
+
+    func localWavSHA256(for sound: MarketSound) -> String? {
+        guard let url = sound.fileURL else { return nil }
+        let key = url.path
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: key),
+           let size = (attrs[.size] as? NSNumber)?.int64Value,
+           let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 {
+            if let cached = localWavDigestCache[key], cached.size == size, cached.mtime == mtime {
+                return cached.sha256
+            }
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            localWavDigestCache[key] = (size: size, mtime: mtime, sha256: digest)
+            return digest
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func duplicateCommunitySound(for sound: MarketSound) -> MarketSound? {
+        guard sound.personal, let localDigest = localWavSHA256(for: sound)?.lowercased() else { return nil }
+        return communitySounds.first { item in
+            if case .community(_, let sha) = item.source {
+                return sha.lowercased() == localDigest
+            }
+            return false
+        }
+    }
+
+    func uploadPersonalSound(
+        _ sound: MarketSound,
+        title: String,
+        description: String,
+        author: String,
+        tags: [String],
+        license: String
+    ) async throws -> MarketSound {
+        guard sound.personal, let url = sound.fileURL else {
+            throw audioError("仅支持上传「我的音频」中的本地快门声。")
+        }
+        if let existing = duplicateCommunitySound(for: sound) {
+            throw audioError("市场中已存在完全相同的快门声「\(existing.title)」，无需重复上传。")
+        }
+        let cleanTitle = try Self.validatedCameraTargetName(title)
+        guard !uploadingSound else {
+            throw audioError("正在上传其他音频，请稍候。")
+        }
+        uploadingSound = true
+        defer { uploadingSound = false }
+        let result: CommunityUploadResult = try await Self.requestAny([
+            "command": "upload_community_sound",
+            "path": url.path,
+            "title": cleanTitle,
+            "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
+            "author": author.trimmingCharacters(in: .whitespacesAndNewlines),
+            "tags": tags,
+            "license": license,
+            "local_id": sound.id,
+        ])
+        guard result.status == "uploaded", let dto = result.item else {
+            throw audioError(result.error ?? "上传失败，请稍后重试。")
+        }
+        let published = mapCommunitySound(dto)
+        communitySounds.removeAll { $0.id == published.id }
+        communitySounds.insert(published, at: 0)
+        message = "「\(published.title)」已发布到快门声市场"
+        error = ""
+        communityNotice = ""
+        return published
+    }
+
+    func deleteCommunitySound(_ sound: MarketSound) async throws {
+        guard case .community(let soundID, _) = sound.source, sound.owned else {
+            throw audioError("仅可撤回当前设备上传的快门声。")
+        }
+        let result: CommunityDeleteResult = try await Self.requestAny([
+            "command": "delete_community_sound",
+            "sound_id": soundID,
+        ])
+        guard result.status == "deleted" else {
+            throw audioError(result.error ?? "撤回失败，请稍后重试。")
+        }
+        if playingID == sound.id { stopPreview() }
+        communitySounds.removeAll { $0.id == sound.id }
+        if selectedSoundID == sound.id { selectedSoundID = nil }
+        favorites.remove(sound.id)
+        defaults.set(favorites.sorted(), forKey: "audioMarketFavorites")
+        for index in slots.indices where slots[index].sound?.id == sound.id {
+            slots[index].sound = nil
+        }
+        message = "已从社区市场撤回「\(sound.title)」"
+        error = ""
     }
 
     func upload() {
         let panel = NSOpenPanel()
         panel.title = "导入自定义快门声"
-        panel.message = "支持 MP3、M4A、AAC、WAV、AIFF、FLAC 和 CAF。超过 350 毫秒时请选择要保留的片段。"
+        panel.message = "支持 MP3、M4A、AAC、WAV、AIFF、FLAC 和 CAF。超过 2 秒时请选择要保留的片段。"
         panel.prompt = "选择音频"
         var allowed: [UTType] = [.wav, .mp3, .mpeg4Audio, .aiff, .audio]
         for identifier in ["public.aac-audio", "org.xiph.flac", "com.apple.coreaudio-format"] {
@@ -192,17 +564,32 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
     func importLocal(_ url: URL) throws {
         let audio = try openImportAudio(url)
         let duration = Double(audio.length) / audio.processingFormat.sampleRate
-        guard duration.isFinite, duration > 0 else {
-            throw audioError("音频时长无效，无法导入。")
+        guard duration.isFinite, duration >= 0.010 else {
+            throw audioError("音频时长不足 10 毫秒或无效，无法导入。")
         }
         stopPreview()
         error = ""
         message = ""
-        let request = AudioTrimRequest(url: url, duration: duration)
-        if duration > Self.cameraClipDuration {
-            trimRequest = request
-        } else {
-            try saveImport(request, range: 0..<duration)
+        trimRequest = AudioTrimRequest(url: url, duration: duration)
+    }
+
+    func openTrim(for sound: MarketSound) {
+        guard sound.personal, let url = sound.fileURL else {
+            error = "仅支持裁剪「我的音频」中的本地音频。"
+            return
+        }
+        do {
+            let audio = try openImportAudio(url)
+            let duration = Double(audio.length) / audio.processingFormat.sampleRate
+            guard duration.isFinite, duration >= 0.010 else {
+                throw audioError("音频时长不足 10 毫秒，无法裁剪。")
+            }
+            stopPreview()
+            error = ""
+            message = ""
+            trimRequest = AudioTrimRequest(url: url, duration: duration, replacingSoundID: sound.id, customTitle: sound.title)
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -308,7 +695,7 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     nonisolated static func trimWaveform(_ url: URL) async throws -> [Float] {
         let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        let binCount = 320
+        let binCount = 1200
         let capacity: AVAudioFrameCount = 8192
         guard audio.length > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: capacity)
@@ -347,11 +734,37 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
     }
 
     private func saveImport(_ request: AudioTrimRequest, range: Range<Double>) throws {
-        let wavData = try cameraClip(request, range: range, pad: true)
-        let id = UUID()
+        let wavData = try cameraClip(request, range: range, pad: false)
+        let frameCount = max(1, (wavData.count - 44) / 2)
+        guard frameCount >= 240 else {
+            throw audioError("所选片段不足 10 毫秒，请拉长选区后再保存。")
+        }
+        let durationMS = max(10, min(2000, Int((Double(frameCount) * 1000.0 / Double(Self.cameraSampleRate)).rounded())))
         let title = request.title
         let record = ImportRecord(title: title, subtitle: "24000 Hz · 16 位单声道",
-                                  durationMS: 350, wavFilename: "audio.wav")
+                                  durationMS: durationMS, wavFilename: "audio.wav")
+
+        if let existingID = request.replacingSoundID, let id = UUID(uuidString: existingID) {
+            let folder = library.appendingPathComponent(id.uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try wavData.write(to: folder.appendingPathComponent("audio.wav"), options: .atomic)
+            try JSONEncoder().encode(record).write(to: folder.appendingPathComponent("audio.json"), options: .atomic)
+            let updated = importedSound(id: id, record: record, folder: folder)
+            if let idx = personalSounds.firstIndex(where: { $0.id == updated.id }) {
+                personalSounds[idx] = updated
+            } else {
+                personalSounds.insert(updated, at: 0)
+            }
+            for idx in slots.indices where slots[idx].sound?.id == updated.id {
+                slots[idx].sound = updated
+            }
+            selectedSoundID = updated.id
+            message = "已将「\(title)」裁剪为 \(durationMS) 毫秒"
+            error = ""
+            return
+        }
+
+        let id = UUID()
         let folder = library.appendingPathComponent(id.uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
@@ -361,10 +774,12 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
-        personalSounds.insert(importedSound(id: id, record: record, folder: folder), at: 0)
+        let created = importedSound(id: id, record: record, folder: folder)
+        personalSounds.insert(created, at: 0)
+        selectedSoundID = created.id
         query = ""
         category = "我的音频"
-        message = "「\(title)」已加入我的音频"
+        message = "「\(title)」已加入我的音频（\(durationMS) 毫秒）"
         error = ""
     }
 
@@ -374,6 +789,7 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
         ) else { return }
         let entries = folders.compactMap { folder -> (Date, MarketSound)? in
             guard let id = UUID(uuidString: folder.lastPathComponent),
+                  !MarketSound.officialBuiltInIDs.contains(id.uuidString.lowercased()),
                   FileManager.default.isReadableFile(atPath: folder.appendingPathComponent("audio.wav").path),
                   let data = try? Data(contentsOf: folder.appendingPathComponent("audio.json")),
                   let record = try? JSONDecoder().decode(ImportRecord.self, from: data) else { return nil }
@@ -557,13 +973,35 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
             preparingID = sound.id
             previewTask = Task {
                 do {
-                    let preview: Preview = try await Self.request([
+                    let preview: Preview = try await Self.requestAny([
                         "command": "preview_audio", "package_id": package, "sound_id": id
                     ])
                     guard !Task.isCancelled else { return }
                     preparingID = nil
                     guard preview.status == "ready", let wav = preview.wav else {
                         throw audioError(preview.error ?? "本机缓存中的试听音频暂不可用。")
+                    }
+                    try play(AVAudioPlayer(data: wav), id: sound.id)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    preparingID = nil
+                    self.error = "试听失败，\(error.localizedDescription)"
+                }
+            }
+        case .community(let soundID, let sha256):
+            preparingID = sound.id
+            previewTask = Task {
+                do {
+                    let preview: Preview = try await Self.requestAny([
+                        "command": "download_community_sound",
+                        "sound_id": soundID,
+                        "expected_sha256": sha256,
+                        "include_wav": true,
+                    ])
+                    guard !Task.isCancelled else { return }
+                    preparingID = nil
+                    guard preview.status == "ready", let wav = preview.wav else {
+                        throw audioError(preview.error ?? "社区快门声试听暂不可用。")
                     }
                     try play(AVAudioPlayer(data: wav), id: sound.id)
                 } catch {
@@ -599,21 +1037,21 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
         }
     }
 
-    private nonisolated static func request<Result: Decodable>(_ payload: [String: String]) async throws -> Result {
-        try await Task.detached(priority: .userInitiated) {
+    private nonisolated static func requestAny<Result: Decodable>(_ payload: [String: Any]) async throws -> Result {
+        let encoded = try JSONSerialization.data(withJSONObject: payload) + Data([10])
+        return try await Task.detached(priority: .userInitiated) {
             let job = try DesktopWorkerMode.audioMarket.makeProcess()
             let request = Pipe()
             let response = Pipe()
             job.standardInput = request
             job.standardOutput = response
             job.standardError = FileHandle.nullDevice
-            let data = try JSONEncoder().encode(payload) + Data([10])
             try job.run()
             defer {
                 try? request.fileHandleForWriting.close()
                 job.waitUntilExit()
             }
-            try request.fileHandleForWriting.write(contentsOf: data)
+            try request.fileHandleForWriting.write(contentsOf: encoded)
             try request.fileHandleForWriting.close()
             let result = response.fileHandleForReading.readDataToEndOfFile()
             return try JSONDecoder().decode(Result.self, from: result)
@@ -631,31 +1069,31 @@ final class AudioMarketSession: NSObject, ObservableObject, AVAudioPlayerDelegat
                 .appendingPathComponent("powerful-audio-market-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             samplesDirectory = folder
-            let bundledSounds = [
-                ("coin", "起跳吃金币", 350, "336BFC4B-BBDB-4285-ADDF-353B4D2223F9"),
-                ("slap", "扇巴掌", 350, "9A2DB6E8-7A5F-4D5B-B57E-71323E52122A"),
-                ("duck", "鸭叫", 350, "D0C80002-0000-4000-8000-000000000002"),
-                ("beep", "嘟嘟", 350, "1C5A4886-53D4-4B3A-BEB2-31025EC74BB0"),
+            let bundledSounds: [(String, String, String, Int, [String], String)] = [
+                ("coin", "起跳吃金币", "经典像素金币提示音（官方内置）", 350, ["官方", "趣味"], "336bfc4b-bbdb-4285-addf-353b4d2223f9"),
+                ("slap", "扇巴掌", "清脆趣味拍击声（官方内置）", 350, ["官方", "趣味"], "9a2db6e8-7a5f-4d5b-b57e-71323e52122a"),
+                ("duck", "鸭叫", "搞怪鸭子叫快门声（官方内置）", 350, ["官方", "趣味"], "d0c80002-0000-4000-8000-000000000002"),
+                ("beep", "嘟嘟", "简洁明快的电子快门提示音（官方内置）", 350, ["官方", "提示音"], "1c5a4886-53d4-4b3a-beb2-31025ec74bb0"),
             ]
-            for (filename, title, duration, id) in bundledSounds {
+            for (filename, title, subtitle, duration, tags, id) in bundledSounds {
                 guard let url = Bundle.main.url(forResource: filename, withExtension: "wav",
                                                 subdirectory: "默认音频") else { continue }
                 demoSounds.append(MarketSound(
-                    id: id, title: title, subtitle: "24000 Hz · 16 位单声道", author: "Powerful6700",
-                    durationMS: duration, tags: ["内置"], source: .sample(url)
+                    id: id, title: title, subtitle: subtitle, author: MarketSound.officialAuthor,
+                    durationMS: duration, tags: tags, source: .sample(url)
                 ))
             }
-            let examples = [
-                ("清脆单音", "短促、清晰的拍摄提示", "提示音", 880.0, 0.16),
-                ("柔和双音", "两段柔和的确认声", "提示音", 520.0, 0.32),
-                ("轻触快门", "低沉短音与快速衰减", "机械感", 160.0, 0.12),
+            let examples: [(String, String, String, String, Double, Double)] = [
+                ("d0c80002-0000-4000-8000-000000000101", "清脆单音", "短促、清晰的拍摄提示（官方示例）", "提示音", 880.0, 0.16),
+                ("d0c80002-0000-4000-8000-000000000102", "柔和双音", "两段柔和的确认声（官方示例）", "提示音", 520.0, 0.32),
+                ("d0c80002-0000-4000-8000-000000000103", "轻触快门", "低沉短音与快速衰减（官方示例）", "机械感", 160.0, 0.12),
             ]
             for (index, item) in examples.enumerated() {
                 let url = folder.appendingPathComponent("demo-\(index).wav")
-                try makeSample(url: url, frequency: item.3, duration: item.4, doubleTone: index == 1)
+                try makeSample(url: url, frequency: item.4, duration: item.5, doubleTone: index == 1)
                 demoSounds.append(MarketSound(
-                    id: "demo-\(index)", title: item.0, subtitle: item.1, author: "Powerful6700 示例音频",
-                    durationMS: Int(item.4 * 1000), tags: [item.2], source: .sample(url)
+                    id: item.0, title: item.1, subtitle: item.2, author: MarketSound.officialAuthor,
+                    durationMS: Int(item.5 * 1000), tags: ["官方", item.3], source: .sample(url)
                 ))
             }
         } catch { self.error = "示例音频准备失败，请尝试导入本地 WAV。" }

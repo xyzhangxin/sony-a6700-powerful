@@ -311,6 +311,7 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(self.events,[])
     def test_new_options_keep_full_cleanup_of_old_retained_cp_and_off_file(self):
         from a6700_unlock.fl23_package import perform_options
+        import contextlib
         import a6700_unlock.fl23_package as module
         import contextlib
         self.package.carriers={1:self.package.carrier,2:b'names',3:b'both'}
@@ -357,6 +358,7 @@ class InspectionCombinationTests(unittest.TestCase):
 
 class IndependentOptionsTests(unittest.TestCase):
     def test_every_independent_transition_preserves_other_flag_and_cp(self):
+        import contextlib
         import contextlib
         import a6700_unlock.fl23_package as module
         import itertools
@@ -670,7 +672,7 @@ class FileRevisionNativeTests(unittest.TestCase):
         self.assertTrue(cine_ei_availability())
         p=Package()
         self.assertEqual(set(p.carriers),set(range(1,16)))
-        self.assertEqual(p.manifest['carrier_revision'],12)
+        self.assertEqual(p.manifest['carrier_revision'],13)
         self.assertEqual(len(p.recipe['entries']),68)
         self.assertIsNotNone(p.menu_ui)
         self.assertEqual(p.menu_ui['manifest']['sector_count'],23)
@@ -707,6 +709,7 @@ class FileRevisionNativeTests(unittest.TestCase):
 
 class RevisionUpdateTests(unittest.TestCase):
     def run_update(self,file_id,*,fail=None,progress=lambda _:None):
+        import contextlib
         import contextlib
         import a6700_unlock.fl23_package as module
         recipe=synthetic();entries=[]
@@ -799,6 +802,7 @@ class RevisionUpdateTests(unittest.TestCase):
 
 class CustomSoundPackageOptionsTests(unittest.TestCase):
     def run_flow(self, *, check_conflicts=False, partial_mode=None):
+        import contextlib
         import contextlib
         import a6700_unlock.fl23_package as module
         from a6700_unlock.custom_sound_capability_package import load_custom_sound_menu_ui_assets
@@ -973,6 +977,7 @@ class CustomSoundPackageOptionsTests(unittest.TestCase):
         self.run_flow(check_conflicts=True)
 
     def test_lossless_custom_sound_recovery_preserves_menu_cp_and_slots(self):
+        import contextlib
         import contextlib
         import a6700_unlock.fl23_package as module
         from a6700_unlock.custom_sound_capability_package import load_custom_sound_menu_ui_assets
@@ -1168,6 +1173,7 @@ class NativeJointLifecycleTests(unittest.TestCase):
 
     def test_v052_upgrade_to_rev7_and_complete_fl23_close_preserving_sound_and_names(self):
         import contextlib
+        import contextlib
         import a6700_unlock.fl23_package as module
         from a6700_unlock.custom_sound_capability_package import load_custom_sound_menu_ui_assets
 
@@ -1320,6 +1326,305 @@ if __name__=='__main__':unittest.main()
 
 
 class RejectionPresentationTests(unittest.TestCase):
+    def test_rev12_to_rev13_custom_sound_in_place_upgrade_all_combinations(self):
+        """All 8 rev=12 custom-sound combinations upgrade in-place without wiping audio or requiring close+reinstall; rev<12 keeps reinstall_required."""
+        import contextlib
+        import a6700_unlock.fl23_package as module
+        from a6700_unlock.reinstallation import plan_reinstallation
+
+        package = module.Package()
+        self.assertEqual(package.manifest['carrier_revision'], 13)
+        masks = list(package.profile.masks())
+        orig_sha = module.sha
+
+        # Construct distinct deterministic sectors per entry & map their digests to recipe hashes
+        sector_by_mode = {}
+        digest_override = {}
+        for idx, (entry, mask) in enumerate(zip(package.profile.entries, masks)):
+            # Unique unmanaged tag outside edits so normalized bytes never collide across entries
+            base = bytearray(512)
+            for pos in range(512):
+                if not (mask[pos // 8] & (1 << (pos % 8))):
+                    base[pos] = (idx + 1) & 0xFF
+                    break
+            norm = bytes(0 if mask[i // 8] & (1 << (i % 8)) else v for i, v in enumerate(base))
+            digest_override[norm] = entry['unmanaged_sha256']
+            for mode in ('disabled', 'enabled'):
+                raw = bytearray(base)
+                for edit in entry['edits']:
+                    val = bytes.fromhex(edit[mode])
+                    raw[edit['offset']:edit['offset'] + len(val)] = val
+                sector_by_mode[(idx, mode)] = bytes(raw)
+                if 'sector_states' in entry:
+                    target_hash = next(h for h, st in entry['sector_states'].items() if st == mode)
+                    digest_override[bytes(raw)] = target_hash
+            if 'sector_states' in entry:
+                prev_hash = next(h for h, st in entry['sector_states'].items() if st == 'previous')
+                raw_prev = bytearray(base)
+                for edit in entry['edits']:
+                    n = len(bytes.fromhex(edit['enabled']))
+                    raw_prev[edit['offset']:edit['offset'] + n] = bytes([0x5A]) * n
+                sector_by_mode[(idx, 'previous')] = bytes(raw_prev)
+                digest_override[bytes(raw_prev)] = prev_hash
+
+        def build_blocks(flags, rev):
+            out = []
+            for idx, entry in enumerate(package.profile.entries):
+                scope = module._entry_scope(entry)
+                if scope in ('cp_fl23', 'native_fl23'):
+                    if not (flags & 1):
+                        mode = 'disabled'
+                    elif rev == 12 and 'sector_states' in entry and any(
+                        h in module._REV12_CUSTOM_SOUND_CP_PREVIOUS_DIGESTS
+                        for h, st in entry['sector_states'].items() if st == 'previous'
+                    ):
+                        mode = 'previous'
+                    elif rev < 12 and 'sector_states' in entry:
+                        mode = 'previous'
+                    else:
+                        mode = 'enabled'
+                else:
+                    mode = 'enabled' if flags else 'disabled'
+                out.append(sector_by_mode[(idx, mode)])
+            return out
+
+        def run_case(flags, rev, *, allow_writes=False):
+            if flags == 0:
+                initial_file_id = 0
+            elif rev == 12 and not (flags & 4):
+                # v0.5.5 non-sound carriers (1,2,3,8,9,10,11) are bit-for-bit identical to rev=13
+                initial_file_id = flags
+            elif rev == 13:
+                initial_file_id = flags
+            else:
+                initial_file_id = (rev << 8) | flags
+            if initial_file_id:
+                self.assertIn(initial_file_id, package.file_specs)
+            unit_specs = package.recipe['cp_units']
+            unit_map = {}
+            units = []
+            for i, spec in enumerate(unit_specs):
+                size = max((e['offset'] + len(bytes.fromhex(e['disabled'])) for e in spec['edits']), default=16)
+                buf_dis = bytearray(size)
+                buf_en = bytearray(size)
+                for e in spec['edits']:
+                    d = bytes.fromhex(e['disabled'])
+                    en = bytes.fromhex(e['enabled'])
+                    buf_dis[e['offset']:e['offset'] + len(d)] = d
+                    buf_en[e['offset']:e['offset'] + len(en)] = en
+                b_dis, b_en = bytes(buf_dis), bytes(buf_en)
+                unit_map[b_dis] = spec['before_sha256']
+                unit_map[b_en] = spec['after_sha256']
+                units.append(b_en if (flags & 1) else b_dis)
+            state = dict(
+                file_id=initial_file_id,
+                blocks=build_blocks(flags, rev),
+                units=units,
+                gen_present=bool(flags & 1),
+                menu_state='enabled' if (flags & 4) else 'disabled',
+                uploaded=[],
+            )
+
+            def fake_sha(data):
+                key = bytes(data)
+                if key in unit_map:
+                    return unit_map[key]
+                if key in digest_override:
+                    return digest_override[key]
+                return orig_sha(data)
+
+            class FakeSession:
+                def __init__(self, pkg, _backend, _invoke, _run):
+                    self.package = pkg
+                    self.directory = _run
+                    self.backend = SimpleNamespace(channel=SimpleNamespace(send=lambda *a: (0, b'')))
+                def blocks(self, before=None, after=None):
+                    if before is not None:
+                        assert state['blocks'] == before
+                        state['blocks'] = list(after)
+                    return list(state['blocks'])
+                def units(self): return list(state['units'])
+                def selection(self): return dict(current=0, mr=[0, 0, 0])
+                def cp_unit(self, spec, new_val=None):
+                    idx = unit_specs.index(spec)
+                    if new_val is not None:
+                        state['units'][idx] = new_val
+                    return state['units'][idx]
+                def ap_values(self): return {}
+                def cine_ei_values(self): return dict(log_shooting=0, movie_keys={})
+                def file(self, op=4, offset=0, data=b'', *, length=0, flags=0):
+                    if op == 5:
+                        return dict(mask=1 if state['file_id'] else 0)
+                    if op in (7, 8):
+                        state['gen_present'] = (op == 7)
+                        return dict(status=0)
+                    if op == 4:
+                        if not state['file_id']:
+                            return dict(present=False, flags=0, revision=0, owned_mask=0)
+                        spec = package.file_specs[state['file_id']]
+                        return dict(present=True, flags=spec['flags'],
+                                    revision=spec['revision'], owned_mask=1)
+                    if op == 1:
+                        state['uploaded'].clear()
+                        return dict(status=0)
+                    if op == 2:
+                        state['uploaded'].append((offset, data))
+                        return dict(status=0)
+                    if op == 3:
+                        total = max(off + len(chunk) for off, chunk in state['uploaded'])
+                        buf = bytearray(total)
+                        for off, chunk in sorted(state['uploaded']):
+                            buf[off:off + len(chunk)] = chunk
+                        assert bytes(buf) == package.carriers[flags]
+                        state['file_id'] = flags
+                        state['uploaded'].clear()
+                        return dict(status=0)
+                    if op == 0:
+                        return dict(data=package.carriers[state['file_id']][offset:offset + length])
+                    raise AssertionError(f'unexpected file op {op}')
+                def inspect_menu_ui(self): return dict(state=state['menu_state'], parts=[])
+                def apply_menu_ui(self, act, prog=None):
+                    if not allow_writes:
+                        raise AssertionError('menu_ui must not be touched during rev12->13 upgrade')
+                    state['menu_state'] = 'enabled' if act == 'unlock' else 'disabled'
+                    return 23
+                def wipe_csnd(self):
+                    if not allow_writes:
+                        raise AssertionError('wipe_csnd must NOT wipe 10 user audio slots during rev12->13 upgrade')
+
+            @contextlib.contextmanager
+            def fake_files(*_, **_kwargs):
+                yield None
+
+            return state, FakeSession, fake_files, fake_sha
+
+        # All 8 rev=12 custom-sound combinations upgrade in-place without close/wipe
+        for flags in (4, 5, 6, 7, 12, 13, 14, 15):
+            with self.subTest(rev=12, flags=flags):
+                state, FakeSession, fake_files, fake_sha = run_case(flags, 12)
+                with tempfile.TemporaryDirectory() as tmp, \
+                     mock.patch.object(module, 'Session', FakeSession), \
+                     mock.patch.object(module, 'service_files', fake_files), \
+                     mock.patch.object(module, 'sha', fake_sha):
+                    ins = module.perform_options(package, None, 'inspect', Path(tmp), lambda _: None)
+                    self.assertEqual(ins['status'], 'inspected', ins)
+                    feats = ins['plan']['features']
+                    cs = next(r for r in feats if r['id'] == 'custom_shutter_sound')
+                    self.assertEqual(cs['state'], 'enabled')
+                    self.assertEqual(cs['observed_carrier_revision'], 12)
+                    self.assertEqual(cs['carrier_revision_label'], '历史载体')
+                    self.assertTrue(cs['update_available'])
+                    self.assertTrue(cs['in_place_update'])
+                    self.assertFalse(cs['reinstall_required'])
+                    # Non-custom-sound features are already identical to rev=13:
+                    # they MUST NOT prompt for update or reinstall!
+                    for other in feats:
+                        if other['id'] == 'custom_shutter_sound':
+                            continue
+                        self.assertFalse(other.get('update_available', False), (flags, other))
+                        self.assertFalse(other.get('reinstall_required', False), (flags, other))
+                        self.assertFalse(other.get('in_place_update', False), (flags, other))
+                        if other['state'] == 'enabled':
+                            self.assertEqual(other.get('carrier_revision_label'), '本版载体', (flags, other))
+                    self.assertIsNone(plan_reinstallation(feats, ['custom_shutter_sound']))
+
+                    up = module.perform_options(package, None, 'unlock', Path(tmp), lambda _: None, ['custom_shutter_sound'])
+                    self.assertEqual(up['status'], 'completed', up)
+                    self.assertTrue(up['verified'])
+                    self.assertTrue(up['package_updated'])
+                    self.assertEqual(state['file_id'], flags)
+                    for idx, entry in enumerate(package.profile.entries):
+                        if 'sector_states' in entry:
+                            expected = 'enabled' if (flags & 1) else 'disabled'
+                            self.assertEqual(state['blocks'][idx], sector_by_mode[(idx, expected)])
+                    cs_after = next(r for r in up['final_features'] if r['id'] == 'custom_shutter_sound')
+                    self.assertFalse(cs_after.get('update_available', False))
+                    self.assertEqual(cs_after['observed_carrier_revision'], 13)
+
+        # All 7 rev=12 NON-custom-sound combinations (e.g. FL23+Cine EI flags=9) show ZERO updates
+        for flags in (1, 2, 3, 8, 9, 10, 11):
+            with self.subTest(rev=12, non_sound_flags=flags):
+                state, FakeSession, fake_files, fake_sha = run_case(flags, 12)
+                with tempfile.TemporaryDirectory() as tmp, \
+                     mock.patch.object(module, 'Session', FakeSession), \
+                     mock.patch.object(module, 'service_files', fake_files), \
+                     mock.patch.object(module, 'sha', fake_sha):
+                    ins = module.perform_options(package, None, 'inspect', Path(tmp), lambda _: None)
+                    self.assertEqual(ins['status'], 'inspected', ins)
+                    feats = ins['plan']['features']
+                    for row in feats:
+                        self.assertFalse(row.get('update_available', False), (flags, row))
+                        self.assertFalse(row.get('reinstall_required', False), (flags, row))
+                        self.assertFalse(row.get('in_place_update', False), (flags, row))
+                        if row['state'] == 'enabled':
+                            self.assertEqual(row.get('carrier_revision_label'), '本版载体', (flags, row))
+                    self.assertIsNone(plan_reinstallation(feats, ['fl23', 'cine_ei']))
+
+        # Any single feature or combination (all 15 subsets, e.g. FL23+Cine EI = 9) installs cleanly from stock
+        # and incremental rev=12 -> rev=13 combination additions work in-place without forcing reinstall
+        bit_to_id = ((1, 'fl23'), (2, 'creative_look_names'), (4, 'custom_shutter_sound'), (8, 'cine_ei'))
+        for target_flags in range(1, 16):
+            chosen = [fid for bit, fid in bit_to_id if target_flags & bit]
+            with self.subTest(stock_to_flags=target_flags, chosen=chosen):
+                state, FakeSession, fake_files, fake_sha = run_case(0, 13, allow_writes=True)
+                with tempfile.TemporaryDirectory() as tmp, \
+                     mock.patch.object(module, 'Session', FakeSession), \
+                     mock.patch.object(module, 'service_files', fake_files), \
+                     mock.patch.object(module, 'sha', fake_sha):
+                    res = module.perform_options(package, None, 'unlock', Path(tmp), lambda _: None, chosen)
+                    self.assertEqual(res['status'], 'completed', res)
+                    self.assertTrue(res['verified'])
+                    self.assertEqual(res['after_flags'], target_flags)
+                    for bit, fid in bit_to_id:
+                        row = next(r for r in res['final_features'] if r['id'] == fid)
+                        self.assertEqual(row['state'], 'enabled' if (target_flags & bit) else 'disabled')
+                        self.assertFalse(row.get('update_available', False))
+
+        # Incremental add on rev=12: FL23 (flags=1, rev=12) + add Cine EI -> FL23+Cine EI (flags=9, rev=13) in-place
+        state, FakeSession, fake_files, fake_sha = run_case(1, 12, allow_writes=True)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(module, 'Session', FakeSession), \
+             mock.patch.object(module, 'service_files', fake_files), \
+             mock.patch.object(module, 'sha', fake_sha):
+            res = module.perform_options(package, None, 'unlock', Path(tmp), lambda _: None, ['cine_ei'])
+            self.assertEqual(res['status'], 'completed', res)
+            self.assertTrue(res['verified'])
+            self.assertEqual(res['after_flags'], 9)
+            by_id = {r['id']: r for r in res['final_features']}
+            self.assertEqual(by_id['fl23']['state'], 'enabled')
+            self.assertEqual(by_id['cine_ei']['state'], 'enabled')
+            self.assertEqual(by_id['creative_look_names']['state'], 'disabled')
+            self.assertEqual(by_id['custom_shutter_sound']['state'], 'disabled')
+
+        # Incremental add on rev=12: FL23+Cine EI (flags=9, v0.5.5 CP) + add custom_shutter_sound -> flags=13 (rev=13 CP+carrier)
+        state, FakeSession, fake_files, fake_sha = run_case(9, 12, allow_writes=True)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(module, 'Session', FakeSession), \
+             mock.patch.object(module, 'service_files', fake_files), \
+             mock.patch.object(module, 'sha', fake_sha):
+            res = module.perform_options(package, None, 'unlock', Path(tmp), lambda _: None, ['custom_shutter_sound'])
+            self.assertEqual(res['status'], 'completed', res)
+            self.assertTrue(res['verified'])
+            self.assertEqual(res['after_flags'], 13)
+            for idx, entry in enumerate(package.profile.entries):
+                if 'sector_states' in entry:
+                    self.assertEqual(state['blocks'][idx], sector_by_mode[(idx, 'enabled')])
+
+        # Older rev=11 still requires explicit close+reinstall migration
+        state, FakeSession, fake_files, fake_sha = run_case(7, 11)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(module, 'Session', FakeSession), \
+             mock.patch.object(module, 'service_files', fake_files), \
+             mock.patch.object(module, 'sha', fake_sha):
+            ins = module.perform_options(package, None, 'inspect', Path(tmp), lambda _: None)
+            self.assertEqual(ins['status'], 'inspected', ins)
+            feats = ins['plan']['features']
+            cs = next(r for r in feats if r['id'] == 'custom_shutter_sound')
+            self.assertTrue(cs['update_available'])
+            self.assertTrue(cs['reinstall_required'])
+            self.assertFalse(cs.get('in_place_update', False))
+            self.assertIsNotNone(plan_reinstallation(feats, ['custom_shutter_sound']))
+
     def test_native_rejection_keeps_scalars_without_exporting_sector_bytes(self):
         from a6700_unlock.fl23_package import _transaction_rejection
         message = str(_transaction_rejection('FL23 固定事务拒绝', dict(

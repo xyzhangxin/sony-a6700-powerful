@@ -10,25 +10,59 @@ struct ShutterSoundMarketView: View {
 
     @State private var renamingSound: MarketSound?
     @State private var deletingSound: MarketSound?
+    @State private var withdrawingSound: MarketSound?
+    @State private var showUploadSheet = false
+    @State private var uploadPreselectedID: String?
     @State private var renameText = ""
     @State private var renameError = ""
 
     private var sounds: [MarketSound] {
-        let personalIDs = Set(session.personalSounds.map(\.id))
-        return session.personalSounds + session.catalogSounds + session.demoSounds.filter {
-            !personalIDs.contains($0.id)
+        let personalIDs = Set(session.personalSounds.map { $0.id.lowercased() })
+        let communityIDs = Set(session.communitySounds.map { $0.id.lowercased() })
+        let base = session.personalSounds + session.communitySounds + session.catalogSounds + session.demoSounds.filter {
+            let key = $0.id.lowercased()
+            return !personalIDs.contains(key) && !communityIDs.contains(key)
         }
+        return base
     }
 
     private var filteredSounds: [MarketSound] {
         let text = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return sounds.filter { sound in
+        let matched = sounds.filter { sound in
             let included = session.category == "全部声音" ||
+                (session.category == "社区分享" && (sound.isCommunity || sound.isBuiltIn)) ||
                 (session.category == "收藏" && session.favorites.contains(sound.id)) ||
                 (session.category == "我的音频" && sound.personal)
             return included && (text.isEmpty ||
-                ([sound.title, sound.subtitle] + sound.tags)
+                ([sound.title, sound.subtitle, sound.author] + sound.tags)
                     .contains { $0.localizedStandardContains(text) })
+        }
+        if session.category == "全部声音" {
+            return matched.sorted { lhs, rhs in
+                if lhs.personal != rhs.personal { return lhs.personal }
+                return compareBySortOrder(lhs, rhs)
+            }
+        }
+        if session.category == "社区分享" {
+            return matched.sorted(by: compareBySortOrder)
+        }
+        return matched
+    }
+
+    private func compareBySortOrder(_ lhs: MarketSound, _ rhs: MarketSound) -> Bool {
+        let lc = session.counts(for: lhs)
+        let rc = session.counts(for: rhs)
+        switch session.sortOrder {
+        case "favorites":
+            let lf = lc?.favorites ?? -1, rf = rc?.favorites ?? -1
+            if lf != rf { return lf > rf }
+            return (lc?.installs ?? -1) > (rc?.installs ?? -1)
+        case "recent":
+            return false
+        default:
+            let li = lc?.installs ?? -1, ri = rc?.installs ?? -1
+            if li != ri { return li > ri }
+            return (lc?.favorites ?? -1) > (rc?.favorites ?? -1)
         }
     }
 
@@ -45,37 +79,86 @@ struct ShutterSoundMarketView: View {
         return "选择目标槽位并写入相机"
     }
 
+    private struct MarketToolbarButtonStyle: ButtonStyle {
+        enum Kind { case primary, secondary, subtle }
+        var kind: Kind
+        var height: CGFloat = 34
+        var horizontalPadding: CGFloat = 14
+        var fontSize: CGFloat = 12.5
+        var cornerRadius: CGFloat = 8
+        @Environment(\.isEnabled) private var enabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            let fg: Color = {
+                switch kind {
+                case .primary: return .white
+                case .secondary: return UI.accent
+                case .subtle: return UI.ink
+                }
+            }()
+            let bg: Color = {
+                switch kind {
+                case .primary:
+                    return UI.accent.opacity(configuration.isPressed ? 0.84 : 1)
+                case .secondary:
+                    return configuration.isPressed ? UI.accent.opacity(0.11) : .white
+                case .subtle:
+                    return configuration.isPressed ? Color.black.opacity(0.05) : .white
+                }
+            }()
+            let stroke: Color = {
+                switch kind {
+                case .primary: return .clear
+                case .secondary: return UI.accent.opacity(0.28)
+                case .subtle: return UI.line
+                }
+            }()
+            configuration.label
+                .font(.system(size: fontSize, weight: kind == .subtle ? .medium : .semibold))
+                .foregroundColor(fg)
+                .padding(.horizontal, horizontalPadding)
+                .frame(height: height)
+                .background(bg, in: RoundedRectangle(cornerRadius: cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(stroke, lineWidth: 1))
+                .opacity(enabled ? 1 : 0.42)
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            cameraStatusPanel
+            Divider()
+
             HStack(spacing: 10) {
-                Text("快门声市场").font(.system(size: 21, weight: .bold))
-                Spacer(minLength: 20)
-                searchField.frame(maxWidth: 360)
+                Text("快门声市场").font(.system(size: 22, weight: .bold))
+                Spacer(minLength: 16)
+                searchField.frame(maxWidth: 300)
+                Button {
+                    uploadPreselectedID = session.personalSounds.first?.id
+                    showUploadSheet = true
+                } label: {
+                    Label("上传分享", systemImage: "arrow.up.circle")
+                }
+                .buttonStyle(MarketToolbarButtonStyle(kind: .secondary, height: 34, horizontalPadding: 14, fontSize: 12.5, cornerRadius: 8))
+                .help("将本地裁剪好的快门声上传分享到社区市场")
                 Button { session.upload() } label: {
                     Label("导入音频", systemImage: "square.and.arrow.down")
-                }.buttonStyle(PrimaryStyle())
-                    .help("支持 MP3、M4A、AAC、WAV、AIFF、FLAC 和 CAF。超过 350 毫秒时可裁剪后保存。")
-            }.padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 6)
-
-            cameraStatusPanel
-                .padding(.horizontal, 24)
-                .padding(.vertical, 8)
-
-            HStack(spacing: 7) {
-                ForEach(["全部声音", "收藏", "我的音频"], id: \.self) { item in
-                    Button { session.category = item } label: {
-                        Text(item).font(.system(size: 12, weight: session.category == item ? .semibold : .regular))
-                            .padding(.horizontal, 13).padding(.vertical, 8)
-                            .foregroundColor(session.category == item ? UI.accent : UI.muted)
-                            .background(session.category == item ? UI.accent.opacity(0.09) : .clear)
-                            .cornerRadius(7)
-                    }.buttonStyle(.plain)
                 }
-                Spacer()
-                Text("\(filteredSounds.count) 个声音").font(.system(size: 11)).foregroundColor(UI.muted)
-                Button("刷新目录") { Task { await session.loadCatalog(refresh: true) } }
-                    .disabled(session.loadingCatalog)
-            }.padding(.horizontal, 24).padding(.vertical, 6)
+                .buttonStyle(MarketToolbarButtonStyle(kind: .primary, height: 34, horizontalPadding: 15, fontSize: 12.5, cornerRadius: 8))
+                .help("支持 MP3、M4A、AAC、WAV、AIFF、FLAC 和 CAF，导入时可试听并裁剪 10 毫秒～2 秒片段。")
+            }.padding(.horizontal, 28).padding(.top, 18).padding(.bottom, 8)
+
+            categoryBar
+            if !session.communityNotice.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "wifi.slash").accessibilityHidden(true)
+                    Text(session.communityNotice)
+                }
+                .font(.system(size: 11)).foregroundColor(UI.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.bottom, 4)
+            }
 
             ScrollView {
                 if session.loadingCatalog && filteredSounds.isEmpty {
@@ -83,20 +166,20 @@ struct ShutterSoundMarketView: View {
                 } else if filteredSounds.isEmpty {
                     emptyState
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 268), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 292), spacing: 10)], spacing: 10) {
                         ForEach(filteredSounds) { sound in soundCard(sound) }
-                    }.padding(.horizontal, 24).padding(.vertical, 6).padding(.bottom, 12)
+                    }.padding(.horizontal, 28).padding(.vertical, 6).padding(.bottom, 12)
                 }
             }
 
             if !session.error.isEmpty {
                 Label(session.error, systemImage: "exclamationmark.circle")
                     .font(.system(size: 12)).foregroundColor(UI.amber)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.vertical, 10)
             } else if !session.message.isEmpty {
                 Label(session.message, systemImage: "checkmark.circle.fill")
                     .font(.system(size: 12)).foregroundColor(UI.accent)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.vertical, 10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -106,8 +189,27 @@ struct ShutterSoundMarketView: View {
         .sheet(item: $renamingSound) { sound in
             audioRenameSheet(for: sound)
         }
+        .sheet(isPresented: $showUploadSheet) {
+            CommunityUploadSheet(session: session, initialSoundID: uploadPreselectedID) {
+                showUploadSheet = false
+            }
+        }
         .sheet(item: $session.trimRequest) { request in
             AudioTrimSheet(session: session, request: request)
+        }
+        .alert("从社区市场撤回？", isPresented: Binding(
+            get: { withdrawingSound != nil },
+            set: { if !$0 { withdrawingSound = nil } }
+        ), presenting: withdrawingSound) { sound in
+            Button("确认撤回", role: .destructive) {
+                Task {
+                    do { try await session.deleteCommunitySound(sound) }
+                    catch { session.error = error.localizedDescription }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { sound in
+            Text("「\(sound.title)」将从社区快门声市场下架并删除云端音频，本地「我的音频」不受影响。")
         }
         .alert("删除本地音频？", isPresented: Binding(
             get: { deletingSound != nil },
@@ -121,6 +223,64 @@ struct ShutterSoundMarketView: View {
         } message: { sound in
             Text("「\(sound.title)」将从「我的音频」移到废纸篓。")
         }
+    }
+
+    private var sortOrderTitle: String {
+        switch session.sortOrder {
+        case "favorites": return "收藏最多"
+        case "recent": return "最新发布"
+        default: return "安装最多"
+        }
+    }
+
+    private var categoryBar: some View {
+        HStack(spacing: 8) {
+            ForEach(["全部声音", "社区分享", "收藏", "我的音频"], id: \.self) { item in
+                let selected = session.category == item
+                Button { session.category = item } label: {
+                    Text(item)
+                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                        .padding(.horizontal, 13)
+                        .frame(height: 30)
+                        .foregroundColor(selected ? UI.accent : UI.muted)
+                        .background(selected ? UI.accent.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                }.buttonStyle(.plain)
+            }
+            Spacer()
+            if session.category == "全部声音" || session.category == "社区分享" {
+                Menu {
+                    Button("安装最多") { session.sortOrder = "popular" }
+                    Button("收藏最多") { session.sortOrder = "favorites" }
+                    Button("最新发布") { session.sortOrder = "recent" }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(sortOrderTitle)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(UI.ink)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(UI.muted)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(UI.line, lineWidth: 1))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("排序方式：" + sortOrderTitle)
+                .onChange(of: session.sortOrder) { _ in
+                    Task { await session.loadCatalog(refresh: true) }
+                }
+            }
+            Text("\(filteredSounds.count) 个声音").font(.system(size: 11)).foregroundColor(UI.muted)
+            Button { Task { await session.loadCatalog(refresh: true) } } label: {
+                Label("刷新目录", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(MarketToolbarButtonStyle(kind: .subtle, height: 28, horizontalPadding: 10, fontSize: 11.5, cornerRadius: 7))
+            .disabled(session.loadingCatalog)
+        }.padding(.horizontal, 28).padding(.vertical, 6)
     }
 
     private func audioRenameSheet(for sound: MarketSound) -> some View {
@@ -179,46 +339,62 @@ struct ShutterSoundMarketView: View {
                         tint: soundUnlocked ? UI.accent : UI.amber
                     )
                     statusBadge(
-                        icon: customUnlocked ? "waveform.circle.fill" : "waveform",
-                        text: "自定义快门声：" + customLabel(model.customSoundState),
-                        tint: customUnlocked ? UI.accent : (model.customSoundState == "disabled" ? UI.muted : UI.amber)
+                        icon: customUnlocked ? (model.customSoundUpdateAvailable ? "arrow.up.circle.fill" : "waveform.circle.fill") : "waveform",
+                        text: "自定义快门声：" + (customUnlocked && model.customSoundUpdateAvailable ? "可升级 2 秒" : customLabel(model.customSoundState)),
+                        tint: customUnlocked ? (model.customSoundUpdateAvailable ? UI.amber : UI.accent) : (model.customSoundState == "disabled" ? UI.muted : UI.amber)
                     )
                 } else {
                     Text("功能状态：连接后检查 · 未连接时仅支持试听、收藏和本地音频导入")
-                        .font(.system(size: 11)).foregroundColor(UI.muted)
+                        .font(.system(size: 11.5)).foregroundColor(UI.muted)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 10)
                 if physical && connected {
-                    CameraDisconnectControl(model: model)
+                    CameraDisconnectControl(model: model, toolbarHeight: 30)
                 }
                 if !connected {
                     Button(physical ? "连接相机" : "演示连接", action: onConnect)
-                        .buttonStyle(PrimaryStyle())
+                        .buttonStyle(MarketToolbarButtonStyle(kind: .primary, height: 30, horizontalPadding: 14, fontSize: 12, cornerRadius: 7))
                         .disabled(model.cameraOperationActive)
                 } else if !soundUnlocked || !customUnlocked {
                     if soundUnlocked && model.customSoundRecoverable {
                         Button("无损恢复（保留音频）") {
                             model.send("recover_custom_sound")
                         }
-                        .buttonStyle(PrimaryStyle())
+                        .buttonStyle(MarketToolbarButtonStyle(kind: .primary, height: 30, horizontalPadding: 14, fontSize: 12, cornerRadius: 7))
                         .disabled(model.isBusy)
                         Button("去功能管理", action: onGoToFeatures)
-                            .buttonStyle(.bordered).controlSize(.small)
+                            .buttonStyle(MarketToolbarButtonStyle(kind: .secondary, height: 30, horizontalPadding: 12, fontSize: 12, cornerRadius: 7))
                             .disabled(model.isBusy)
                     } else {
                         Button("去功能管理", action: onGoToFeatures)
-                            .buttonStyle(PrimaryStyle())
+                            .buttonStyle(MarketToolbarButtonStyle(kind: .primary, height: 30, horizontalPadding: 14, fontSize: 12, cornerRadius: 7))
                             .disabled(model.isBusy)
                     }
+                } else if model.customSoundUpdateAvailable {
+                    Button("升级至 2 秒固件", action: onGoToFeatures)
+                        .buttonStyle(MarketToolbarButtonStyle(kind: .primary, height: 30, horizontalPadding: 14, fontSize: 12, cornerRadius: 7))
+                        .disabled(model.isBusy)
                 } else {
                     Button("功能管理", action: onGoToFeatures)
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .buttonStyle(MarketToolbarButtonStyle(kind: .secondary, height: 30, horizontalPadding: 12, fontSize: 12, cornerRadius: 7))
                         .disabled(model.isBusy)
                 }
             }
 
             if physical && !connected && model.state?.camera_disconnect != nil {
                 CameraDisconnectControl(model: model, showsAction: false)
+            }
+
+            if connected && soundUnlocked && customUnlocked && model.customSoundUpdateAvailable {
+                Label(
+                    model.customSoundInPlaceUpdate
+                        ? "当前相机为旧版自定义快门声固件（最长 350 毫秒）；点击「升级至 2 秒固件」前往「功能管理」点「更新 自定义快门声」，可原位无损升级（完整保留全部 10 槽音频）。"
+                        : "当前相机为较早版本的自定义快门声固件（最长 350 毫秒）；前往「功能管理」可升级至最新 2 秒变长版本。",
+                    systemImage: "arrow.up.circle"
+                )
+                .font(.system(size: 11)).foregroundColor(UI.amber)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             if connected && (!soundUnlocked || !customUnlocked) {
@@ -237,9 +413,10 @@ struct ShutterSoundMarketView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(12)
-        .background(.white, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(UI.line))
+        .padding(.horizontal, 28)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white)
     }
 
     private func statusBadge(icon: String, text: String, tint: Color) -> some View {
@@ -271,26 +448,37 @@ struct ShutterSoundMarketView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundColor(UI.muted).accessibilityHidden(true)
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundColor(UI.muted).accessibilityHidden(true)
             TextField("搜索声音名称或关键词", text: $session.query).textFieldStyle(.plain)
                 .accessibilityLabel("搜索音频市场")
             if !session.query.isEmpty {
                 Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).foregroundColor(UI.muted).accessibilityLabel("清空搜索")
             }
-        }.font(.system(size: 13)).padding(.horizontal, 10).frame(height: 36)
+        }.font(.system(size: 12.5)).padding(.horizontal, 11).frame(height: 34)
             .background(.white, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(UI.line))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(UI.line, lineWidth: 1))
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: session.query.isEmpty ? "waveform" : "magnifyingglass")
+        let queryEmpty = session.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let icon: String = !queryEmpty ? "magnifyingglass" : (session.category == "收藏" ? "bookmark" : "waveform")
+        let title: String = !queryEmpty ? "没有找到匹配的声音" :
+            session.category == "收藏" ? "还没有收藏" :
+            session.category == "我的音频" ? "还没有本地音频" : "这里还没有音频"
+        let desc: String = !queryEmpty ? "试试其他名称或作者关键词，也可以清空搜索查看全部声音。" :
+            session.category == "收藏" ? "点击声音卡片右上角的收藏按钮，即可将喜欢的快门声收藏到这里。" :
+            session.category == "我的音频" ? "点击右上角「导入音频」导入 MP3、M4A、WAV 等音频，支持试听并裁剪 10 毫秒～2 秒片段。" :
+            "支持导入 MP3、M4A、WAV 等 2 秒以内音频，或到「全部声音」中试听。"
+        return VStack(spacing: 12) {
+            Image(systemName: icon)
                 .font(.system(size: 30)).foregroundColor(UI.muted)
-            Text(session.query.isEmpty ? (session.category == "收藏" ? "还没有收藏" : "这里还没有音频") : "没有找到匹配的声音")
+            Text(title)
                 .font(.system(size: 16, weight: .semibold))
-            Text(session.query.isEmpty ? "支持导入 MP3、M4A、WAV 等 2 秒以内音频，或到全部声音中试听。" : "试试其他名称，或清空搜索。")
+            Text(desc)
                 .font(.system(size: 12)).foregroundColor(UI.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
         }.frame(maxWidth: .infinity).padding(.vertical, 62)
     }
 
@@ -298,77 +486,212 @@ struct ShutterSoundMarketView: View {
         let active = session.playingID == sound.id || session.preparingID == sound.id
         let favorite = session.favorites.contains(sound.id)
         let selected = session.selectedSoundID == sound.id
+        let sharedMatch = (sound.personal && !sound.isOfficial) ? session.duplicateCommunitySound(for: sound) : nil
         let summary = sound.subtitle.isEmpty ? sound.tags.joined(separator: " · ") : sound.subtitle
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
+        let sourceLabel: String = {
+            if sound.isCommunity || sound.isOfficial { return sound.author }
+            if sound.personal { return sharedMatch != nil ? "社区同步" : "仅本机" }
+            return sound.author
+        }()
+        return VStack(alignment: .leading, spacing: 0) {
+            // Zone 1: Main Body (Play | Title + Badge + Subtitle | Large Favorite + Large Install)
+            HStack(spacing: 10) {
                 Button { session.preview(sound) } label: {
                     Image(systemName: active ? "stop.fill" : "play.fill")
                         .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
                         .foregroundColor(active ? .white : UI.accent)
                         .background(active ? UI.accent : UI.accent.opacity(0.09),
                                     in: RoundedRectangle(cornerRadius: 9))
                         .contentShape(Rectangle())
                 }.buttonStyle(.borderless)
-                    .help(active ? "停止试听" : "试听")
+                    .instantTooltip(active ? "停止试听" : "试听")
                     .accessibilityLabel((active ? "停止试听：" : "试听：") + sound.title)
+
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(sound.title).font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1).help(sound.title)
-                    Text("\(sound.durationMS) 毫秒").font(.system(size: 11).monospacedDigit())
+                    HStack(spacing: 5) {
+                        Text(sound.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(1)
+                            .help(sound.title)
+                        if sound.isOfficial {
+                            Text("官方")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(UI.accent)
+                                .padding(.horizontal, 5.5).padding(.vertical, 1.5)
+                                .background(UI.accent.opacity(0.12), in: Capsule())
+                                .fixedSize()
+                        } else if sound.isCommunity && sound.owned && !sound.isOfficial {
+                            Text("我上传的")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(UI.accent)
+                                .padding(.horizontal, 5.5).padding(.vertical, 1.5)
+                                .background(UI.accent.opacity(0.1), in: Capsule())
+                                .fixedSize()
+                        } else if sharedMatch != nil {
+                            Text("已分享")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(UI.accent)
+                                .padding(.horizontal, 5.5).padding(.vertical, 1.5)
+                                .background(UI.accent.opacity(0.1), in: Capsule())
+                                .fixedSize()
+                        }
+                    }
+                    Text(summary)
+                        .font(.system(size: 11))
                         .foregroundColor(UI.muted)
+                        .lineLimit(1)
+                        .help(summary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if sound.personal {
-                    Button {
-                        renameText = sound.title
-                        renameError = ""
-                        renamingSound = sound
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(UI.muted)
-                            .frame(width: 29, height: 29)
-                            .background(Color.black.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
+
+                HStack(spacing: 6) {
+                    Button { session.toggleFavorite(sound) } label: {
+                        Image(systemName: favorite ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(favorite ? UI.accent : UI.muted)
+                            .frame(width: 32, height: 32)
+                            .background(favorite ? UI.accent.opacity(0.12) : Color.black.opacity(0.038),
+                                        in: RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
                     }.buttonStyle(.borderless)
-                        .help("重命名")
-                        .accessibilityLabel("重命名：" + sound.title)
-                    Button { deletingSound = sound } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(UI.muted)
-                            .frame(width: 29, height: 29)
-                            .background(Color.black.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.borderless)
-                        .help("删除本地音频")
-                        .accessibilityLabel("删除：" + sound.title)
-                }
-                Button { session.toggleFavorite(sound) } label: {
-                    Image(systemName: favorite ? "bookmark.fill" : "bookmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(favorite ? UI.accent : UI.muted)
-                        .frame(width: 29, height: 29)
-                        .background(favorite ? UI.accent.opacity(0.12) : Color.black.opacity(0.035),
+                        .instantTooltip(favorite ? "取消收藏" : "收藏")
+                        .accessibilityLabel((favorite ? "取消收藏：" : "收藏：") + sound.title)
+
+                    Button { onInstall(sound) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("安装")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundColor(canInstall ? UI.accent : UI.muted.opacity(0.65))
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(canInstall ? UI.accent.opacity(0.09) : Color.black.opacity(0.038),
                                     in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                }.buttonStyle(.borderless)
-                    .help(favorite ? "取消收藏" : "收藏")
-                    .accessibilityLabel((favorite ? "取消收藏：" : "收藏：") + sound.title)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(canInstall ? UI.accent.opacity(0.22) : Color.black.opacity(0.06), lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                        .fixedSize()
+                        .disabled(!canInstall)
+                        .instantTooltip(installDisabledReason)
+                        .accessibilityLabel("安装到相机：" + sound.title)
+                }
             }
-            HStack(spacing: 6) {
-                Text(summary).font(.system(size: 11)).foregroundColor(UI.muted)
-                    .lineLimit(1).help(summary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("安装") { onInstall(sound) }
-                    .buttonStyle(.bordered).controlSize(.small).tint(UI.accent)
-                    .fixedSize().disabled(!canInstall)
-                    .help(installDisabledReason)
-                    .accessibilityLabel("安装到相机：" + sound.title)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+
+            // Hairline Divider
+            Rectangle()
+                .fill(Color.black.opacity(0.055))
+                .frame(height: 1)
+
+            // Zone 2: Footer Strip (Duration + Source + Stats | Compact Secondary Management Icons)
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Text("\(sound.durationMS) 毫秒")
+                        .font(.system(size: 11).monospacedDigit())
+                        .fixedSize()
+                    if !sourceLabel.isEmpty {
+                        Text(sourceLabel)
+                            .font(.system(size: 11))
+                            .lineLimit(1)
+                            .help(sourceLabel)
+                    }
+                    if let stats = session.counts(for: sound) {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: "arrow.down.circle").font(.system(size: 10))
+                            Text("\(stats.installs)").monospacedDigit()
+                        }
+                        .fixedSize()
+                        .instantTooltip("已安装 \(stats.installs) 次")
+                        HStack(spacing: 2.5) {
+                            Image(systemName: "bookmark").font(.system(size: 10))
+                            Text("\(stats.favorites)").monospacedDigit()
+                        }
+                        .fixedSize()
+                        .instantTooltip("已收藏 \(stats.favorites) 次")
+                    }
+                }
+                .font(.system(size: 11))
+                .foregroundColor(UI.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if sound.personal && !sound.isOfficial {
+                    HStack(spacing: 4) {
+                        if sharedMatch == nil {
+                            Button {
+                                uploadPreselectedID = sound.id
+                                showUploadSheet = true
+                            } label: {
+                                Image(systemName: "arrow.up.circle")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(UI.accent)
+                                    .frame(width: 24, height: 24)
+                                    .background(UI.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.borderless)
+                                .instantTooltip("上传分享到社区市场")
+                                .accessibilityLabel("上传分享：" + sound.title)
+                        }
+                        Button { session.openTrim(for: sound) } label: {
+                            Image(systemName: "scissors")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(UI.muted)
+                                .frame(width: 24, height: 24)
+                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.borderless)
+                            .instantTooltip("裁剪音频片段（最长 2 秒）")
+                            .accessibilityLabel("裁剪：" + sound.title)
+                        Button {
+                            renameText = sound.title
+                            renameError = ""
+                            renamingSound = sound
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(UI.muted)
+                                .frame(width: 24, height: 24)
+                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.borderless)
+                            .instantTooltip("重命名")
+                            .accessibilityLabel("重命名：" + sound.title)
+                        Button { deletingSound = sound } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(UI.muted)
+                                .frame(width: 24, height: 24)
+                                .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.borderless)
+                            .instantTooltip("删除本地音频")
+                            .accessibilityLabel("删除：" + sound.title)
+                    }
+                } else if sound.isCommunity && sound.owned && !sound.isOfficial {
+                    Button { withdrawingSound = sound } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(UI.muted)
+                            .frame(width: 24, height: 24)
+                            .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.borderless)
+                        .instantTooltip("从社区市场撤回")
+                        .accessibilityLabel("撤回：" + sound.title)
+                }
             }
-        }.padding(10)
-            .background(.white, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? UI.accent : UI.line))
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(Color.black.opacity(0.018))
+        }
+        .background(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? UI.accent : UI.line))
     }
 }
 
@@ -377,20 +700,60 @@ private struct AudioTrimSheet: View {
     let request: AudioTrimRequest
     @State private var selection: AudioTrimSelection
     @State private var peaks: [Float] = []
+    @State private var zoomed = false
+    @State private var viewStart = 0.0
     @State private var error = ""
+
+    private static let durationPresets: [(label: String, seconds: Double)] = [
+        ("0.35s", 0.350),
+        ("0.5s", 0.500),
+        ("1.0s", 1.000),
+        ("1.5s", 1.500),
+        ("2.0s", 2.000),
+    ]
 
     init(session: AudioMarketSession, request: AudioTrimRequest) {
         self.session = session
         self.request = request
         _selection = State(initialValue: AudioTrimSelection(duration: request.duration))
+        _zoomed = State(initialValue: request.duration > 6.0)
     }
 
     private var playing: Bool { session.playingID == request.id.uuidString }
+    private var canZoom: Bool { request.duration > 4.0 }
+    private var zoomSpan: Double { min(request.duration, 4.0) }
+    private var viewRange: Range<Double> {
+        guard zoomed && canZoom else { return 0..<request.duration }
+        let clampedStart = min(max(0, viewStart), max(0, request.duration - zoomSpan))
+        return clampedStart..<min(request.duration, clampedStart + zoomSpan)
+    }
+
+    private func centerViewportOnSelection() {
+        guard zoomed && canZoom else { return }
+        let center = (selection.start + selection.end) / 2
+        viewStart = min(max(0, center - zoomSpan / 2), max(0, request.duration - zoomSpan))
+    }
+
+    private func keepSelectionVisible() {
+        guard zoomed && canZoom else { return }
+        if selection.start < viewRange.lowerBound || selection.end > viewRange.upperBound {
+            centerViewportOnSelection()
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("裁剪快门声").font(.system(size: 20, weight: .bold))
+        let lenMS = selection.lengthMS
+        let exceedsLegacy = lenMS > 350
+        return VStack(alignment: .leading, spacing: 13) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(request.isEditingExisting ? "重新裁剪快门声" : "裁剪快门声")
+                    .font(.system(size: 20, weight: .bold))
+                Spacer()
+                Text(String(format: "源文件 %.2f 秒 · 最长可裁 2.00 秒", request.duration))
+                    .font(.system(size: 11)).foregroundColor(UI.muted).monospacedDigit()
+            }
             Text(request.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+
             HStack(spacing: 12) {
                 Button {
                     if playing { session.stopPreview() }
@@ -406,20 +769,91 @@ private struct AudioTrimSheet: View {
                 .help(playing ? "停止试听" : "试听选区")
                 .accessibilityLabel(playing ? "停止试听" : "试听选区")
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !playing)) { _ in
-                    AudioTrimTimeline(selection: $selection, peaks: peaks,
-                                      progress: session.trimPlaybackFraction(request))
+                    AudioTrimTimeline(
+                        selection: $selection,
+                        peaks: peaks,
+                        viewRange: viewRange,
+                        progress: session.trimPlaybackFraction(request)
+                    )
                 }
                 .frame(height: 96)
             }
-            HStack {
-                Text("起点 \(time(selection.start))")
-                Text("终点 \(time(selection.end))")
-                Spacer()
-                Text("已选 \(Int(((selection.end - selection.start) * 1000).rounded())) / 350 ms")
-                    .foregroundColor(UI.accent)
+
+            if canZoom {
+                HStack(spacing: 10) {
+                    AudioTrimOverviewBar(
+                        duration: request.duration,
+                        selection: selection,
+                        viewRange: viewRange,
+                        peaks: peaks,
+                        isZoomed: zoomed
+                    ) { targetTime in
+                        if zoomed {
+                            viewStart = min(max(0, targetTime - zoomSpan / 2), max(0, request.duration - zoomSpan))
+                        } else {
+                            selection.jumpCenter(to: targetTime)
+                        }
+                    }
+                    .frame(height: 22)
+                    Button {
+                        zoomed.toggle()
+                        if zoomed { centerViewportOnSelection() }
+                    } label: {
+                        Label(zoomed ? "全景" : "局部放大", systemImage: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .help(zoomed ? "切回完整音频视图" : "放大到 4 秒窗口精细裁剪")
+                }
             }
-            .font(.system(size: 12)).monospacedDigit()
-            Text("拖动两端调整起止点，拖动选区可整体移动。")
+
+            HStack(spacing: 6) {
+                Text("快捷时长").font(.system(size: 11, weight: .semibold)).foregroundColor(UI.muted)
+                ForEach(Self.durationPresets, id: \.seconds) { preset in
+                    if preset.seconds <= request.duration + 0.005 {
+                        let active = abs(selection.length - preset.seconds) <= 0.006
+                        Button(preset.label) {
+                            selection.setLength(preset.seconds)
+                            keepSelectionVisible()
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .tint(active ? UI.accent : nil)
+                    }
+                }
+                if request.duration <= AudioMarketSession.cameraClipDuration + 0.001 {
+                    let isFull = selection.start <= 0.005 && abs(selection.end - request.duration) <= 0.005
+                    Button("全长") {
+                        selection.moveStart(to: 0)
+                        selection.moveEnd(to: request.duration)
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .tint(isFull ? UI.accent : nil)
+                }
+                Spacer()
+                Text(exceedsLegacy ? "已选 \(lenMS) / 2000 ms · 需新版固件" : "已选 \(lenMS) / 2000 ms · 兼容新旧固件")
+                    .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                    .foregroundColor(exceedsLegacy ? UI.amber : UI.accent)
+            }
+
+            HStack(spacing: 14) {
+                HStack(spacing: 4) {
+                    Text("起点 \(time(selection.start))").font(.system(size: 12)).monospacedDigit()
+                    Button("-50ms") { selection.moveStart(to: selection.start - 0.050); keepSelectionVisible() }
+                        .buttonStyle(.bordered).controlSize(.mini)
+                    Button("+50ms") { selection.moveStart(to: selection.start + 0.050); keepSelectionVisible() }
+                        .buttonStyle(.bordered).controlSize(.mini)
+                }
+                HStack(spacing: 4) {
+                    Text("终点 \(time(selection.end))").font(.system(size: 12)).monospacedDigit()
+                    Button("-50ms") { selection.moveEnd(to: selection.end - 0.050); keepSelectionVisible() }
+                        .buttonStyle(.bordered).controlSize(.mini)
+                    Button("+50ms") { selection.moveEnd(to: selection.end + 0.050); keepSelectionVisible() }
+                        .buttonStyle(.bordered).controlSize(.mini)
+                }
+                Spacer()
+            }
+
+            Text("拖动两端手柄或点击快捷时长调整 10 ms～2.00 s 片段，点击空白处可快速定位。超过 350 ms 需将相机自定义快门声固件更新至最新版。")
                 .font(.system(size: 11)).foregroundColor(UI.muted)
             if !error.isEmpty {
                 Text(error).font(.system(size: 12)).foregroundColor(UI.amber).textSelection(.enabled)
@@ -436,7 +870,7 @@ private struct AudioTrimSheet: View {
             .controlSize(.large)
         }
         .padding(24)
-        .frame(width: 600)
+        .frame(width: 640)
         .task(id: request.id) {
             do { peaks = try await AudioMarketSession.trimWaveform(request.url) }
             catch is CancellationError {}
@@ -455,9 +889,71 @@ private struct AudioTrimSheet: View {
     }
 }
 
+private struct AudioTrimOverviewBar: View {
+    let duration: Double
+    let selection: AudioTrimSelection
+    let viewRange: Range<Double>
+    let peaks: [Float]
+    let isZoomed: Bool
+    let onScrub: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = max(1, proxy.size.width)
+            let h = proxy.size.height
+            let selLeft = w * selection.start / max(0.001, duration)
+            let selRight = w * selection.end / max(0.001, duration)
+            let vpLeft = w * viewRange.lowerBound / max(0.001, duration)
+            let vpRight = w * viewRange.upperBound / max(0.001, duration)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.045))
+                Canvas { context, size in
+                    guard !peaks.isEmpty else { return }
+                    let mid = size.height / 2
+                    let step = max(1, peaks.count / 120)
+                    var path = Path()
+                    var idx = 0
+                    while idx < peaks.count {
+                        let end = min(peaks.count, idx + step)
+                        let peak = peaks[idx..<end].max() ?? 0
+                        let x = size.width * (Double(idx) + Double(step) * 0.5) / Double(peaks.count)
+                        let amp = max(0.8, CGFloat(peak) * (mid - 3))
+                        path.move(to: CGPoint(x: x, y: mid - amp))
+                        path.addLine(to: CGPoint(x: x, y: mid + amp))
+                        idx += step
+                    }
+                    context.stroke(path, with: .color(UI.muted.opacity(0.42)), lineWidth: 1)
+                }.allowsHitTesting(false)
+                if isZoomed {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(UI.ink.opacity(0.09))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(UI.ink.opacity(0.35), lineWidth: 1))
+                        .frame(width: max(10, vpRight - vpLeft), height: h - 2)
+                        .position(x: (vpLeft + vpRight) / 2, y: h / 2)
+                        .allowsHitTesting(false)
+                }
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(UI.accent.opacity(0.65))
+                    .frame(width: max(3, selRight - selLeft), height: h - 4)
+                    .position(x: (selLeft + selRight) / 2, y: h / 2)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let frac = min(1, max(0, value.location.x / w))
+                        onScrub(frac * duration)
+                    }
+            )
+        }
+    }
+}
+
 private struct AudioTrimTimeline: View {
     @Binding var selection: AudioTrimSelection
     let peaks: [Float]
+    let viewRange: Range<Double>
     let progress: Double?
     @State private var dragOrigin: AudioTrimSelection?
     private let inset: CGFloat = 22
@@ -468,50 +964,89 @@ private struct AudioTrimTimeline: View {
         GeometryReader { proxy in
             let width = max(1, proxy.size.width - 2 * inset)
             let height = proxy.size.height
-            let left = inset + width * selection.start / selection.duration
-            let right = inset + width * selection.end / selection.duration
+            let span = max(0.001, viewRange.upperBound - viewRange.lowerBound)
+            let rawLeft = inset + width * (selection.start - viewRange.lowerBound) / span
+            let rawRight = inset + width * (selection.end - viewRange.lowerBound) / span
+            let left = min(inset + width, max(inset, rawLeft))
+            let right = min(inset + width, max(inset, rawRight))
+            let showStartHandle = rawLeft >= inset - 6 && rawLeft <= inset + width + 6
+            let showEndHandle = rawRight >= inset - 6 && rawRight <= inset + width + 6
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8).fill(UI.accent.opacity(0.055))
-                Rectangle()
-                    .fill(UI.accent.opacity(0.18))
-                    .frame(width: right - left, height: height - 6)
-                    .position(x: (left + right) / 2, y: height / 2)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onEnded { value in
+                                guard abs(value.translation.width) < 4 else { return }
+                                let frac = min(1, max(0, (value.location.x - inset) / width))
+                                let target = viewRange.lowerBound + frac * span
+                                selection.jumpCenter(to: target)
+                            }
+                    )
+                if right > left {
+                    Rectangle()
+                        .fill(UI.accent.opacity(0.18))
+                        .frame(width: max(2, right - left), height: height - 6)
+                        .position(x: (left + right) / 2, y: height / 2)
+                        .allowsHitTesting(false)
+                }
                 Canvas { context, size in
+                    guard !peaks.isEmpty else { return }
                     let middle = size.height / 2
+                    let totalDur = max(0.001, selection.duration)
+                    let startBin = max(0, min(peaks.count - 1, Int(floor(viewRange.lowerBound / totalDur * Double(peaks.count)))))
+                    let endBin = max(startBin + 1, min(peaks.count, Int(ceil(viewRange.upperBound / totalDur * Double(peaks.count)))))
+                    let visibleBins = endBin - startBin
+                    let barCount = min(visibleBins, max(80, Int(width / 2)))
                     var selected = Path()
                     var unselected = Path()
-                    for (index, peak) in peaks.enumerated() {
-                        let x = inset + width * (Double(index) + 0.5) / Double(peaks.count)
+                    for bar in 0..<barCount {
+                        let b0 = startBin + (bar * visibleBins) / barCount
+                        let b1 = max(b0 + 1, startBin + ((bar + 1) * visibleBins) / barCount)
+                        var peak: Float = 0
+                        for b in b0..<min(peaks.count, b1) { peak = max(peak, peaks[b]) }
+                        let t = viewRange.lowerBound + (Double(bar) + 0.5) / Double(barCount) * span
+                        let x = inset + width * (t - viewRange.lowerBound) / span
                         let amplitude = max(0.6, CGFloat(peak) * (middle - 10))
                         let top = CGPoint(x: x, y: middle - amplitude)
                         let bottom = CGPoint(x: x, y: middle + amplitude)
-                        if x >= left && x <= right {
+                        if t >= selection.start && t <= selection.end {
                             selected.move(to: top); selected.addLine(to: bottom)
                         } else {
                             unselected.move(to: top); unselected.addLine(to: bottom)
                         }
                     }
-                    context.stroke(unselected, with: .color(UI.muted.opacity(0.48)), lineWidth: 1)
-                    context.stroke(selected, with: .color(UI.accent), lineWidth: 1)
+                    context.stroke(unselected, with: .color(UI.muted.opacity(0.48)), lineWidth: 1.2)
+                    context.stroke(selected, with: .color(UI.accent), lineWidth: 1.2)
                 }.allowsHitTesting(false)
                 if let progress {
-                    Rectangle().fill(UI.ink)
-                        .frame(width: 1, height: height - 8)
-                        .position(x: left + (right - left) * progress, y: height / 2)
-                        .allowsHitTesting(false)
+                    let playTime = selection.start + (selection.end - selection.start) * progress
+                    let playX = inset + width * (playTime - viewRange.lowerBound) / span
+                    if playX >= inset && playX <= inset + width {
+                        Rectangle().fill(UI.ink)
+                            .frame(width: 1.5, height: height - 8)
+                            .position(x: playX, y: height / 2)
+                            .allowsHitTesting(false)
+                    }
                 }
-                Rectangle().fill(.clear).contentShape(Rectangle())
-                    .frame(width: right - left, height: height)
-                    .position(x: (left + right) / 2, y: height / 2)
-                    .gesture(drag(.region, width: width))
-                    .accessibilityHidden(true)
-                handle(.start, width: width).position(x: left - 10.5, y: height / 2)
-                handle(.end, width: width).position(x: right + 10.5, y: height / 2)
+                if right > left {
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .frame(width: max(8, right - left), height: height)
+                        .position(x: (left + right) / 2, y: height / 2)
+                        .gesture(drag(.region, width: width, span: span))
+                        .accessibilityHidden(true)
+                }
+                if showStartHandle {
+                    handle(.start, width: width, span: span).position(x: left - 10.5, y: height / 2)
+                }
+                if showEndHandle {
+                    handle(.end, width: width, span: span).position(x: right + 10.5, y: height / 2)
+                }
             }
         }
     }
 
-    private func handle(_ part: DragPart, width: CGFloat) -> some View {
+    private func handle(_ part: DragPart, width: CGFloat, span: Double) -> some View {
         let isStart = part == .start
         return RoundedRectangle(cornerRadius: 3)
             .fill(UI.accent)
@@ -519,7 +1054,7 @@ private struct AudioTrimTimeline: View {
             .overlay { Capsule().fill(.white.opacity(0.75)).frame(width: 2, height: 15) }
             .frame(width: 21, height: 92, alignment: isStart ? .trailing : .leading)
             .contentShape(Rectangle())
-            .gesture(drag(part, width: width))
+            .gesture(drag(part, width: width, span: span))
             .accessibilityLabel(isStart ? "选区起点" : "选区终点")
             .accessibilityValue(String(format: "%.3f 秒", isStart ? selection.start : selection.end))
             .accessibilityAdjustableAction { direction in
@@ -529,12 +1064,12 @@ private struct AudioTrimTimeline: View {
             }
     }
 
-    private func drag(_ part: DragPart, width: CGFloat) -> some Gesture {
+    private func drag(_ part: DragPart, width: CGFloat, span: Double) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
             .onChanged { value in
                 if dragOrigin == nil { dragOrigin = selection }
                 guard var origin = dragOrigin else { return }
-                let delta = value.translation.width / width * origin.duration
+                let delta = value.translation.width / width * span
                 switch part {
                 case .start: origin.moveStart(to: origin.start + delta)
                 case .end: origin.moveEnd(to: origin.end + delta)
@@ -558,6 +1093,8 @@ struct ShutterSoundInstallView: View {
     @State private var targetNameInput: String
     @State private var installPrepareError = ""
     @State private var demoInstalledSlot: Int?
+    @State private var downloadingCommunity = false
+    @State private var recordedInstall = false
 
     init(session: AudioMarketSession, model: PreviewModel, sound: MarketSound, physical: Bool,
          onClose: @escaping () -> Void) {
@@ -605,7 +1142,7 @@ struct ShutterSoundInstallView: View {
     }
 
     private var inFlight: Bool {
-        model.audioImportFlowActive || model.audioPlanBusy || model.audioConfirmationBusy || model.audioExecuteBusy
+        downloadingCommunity || model.audioImportFlowActive || model.audioPlanBusy || model.audioConfirmationBusy || model.audioExecuteBusy
     }
 
     private var canRenameTargetFile: Bool {
@@ -714,7 +1251,7 @@ struct ShutterSoundInstallView: View {
             if inFlight {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(model.audioImportFlowMessage.isEmpty ? "正在执行声音导入…" : model.audioImportFlowMessage)
+                    Text(downloadingCommunity ? "正在下载并校验社区快门声…" : (model.audioImportFlowMessage.isEmpty ? "正在执行声音导入…" : model.audioImportFlowMessage))
                         .font(.system(size: 12)).foregroundColor(UI.ink)
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -784,6 +1321,12 @@ struct ShutterSoundInstallView: View {
                 selectedSlot = empty
             }
         }
+        .onChange(of: physicalSucceeded) { ok in
+            if ok && !recordedInstall {
+                recordedInstall = true
+                session.recordVerifiedInstall(sound, eventID: model.state?.operation_id)
+            }
+        }
         .onDisappear { session.stopPreview() }
     }
 
@@ -849,7 +1392,21 @@ struct ShutterSoundInstallView: View {
                 let validatedName = canRenameTargetFile
                     ? try AudioMarketSession.validatedCameraTargetName(trimmedTargetName)
                     : nil
-                model.startMarketSoundImport(sound, slot: selectedSlot, targetName: validatedName)
+                if case .community = sound.source {
+                    downloadingCommunity = true
+                    Task {
+                        do {
+                            let localURL = try await session.prepareCommunitySoundForInstall(sound)
+                            downloadingCommunity = false
+                            model.startMarketSoundImport(sound, slot: selectedSlot, targetName: validatedName, resolvedLocalURL: localURL)
+                        } catch {
+                            downloadingCommunity = false
+                            installPrepareError = error.localizedDescription
+                        }
+                    }
+                } else {
+                    model.startMarketSoundImport(sound, slot: selectedSlot, targetName: validatedName)
+                }
             } catch {
                 installPrepareError = error.localizedDescription
             }
@@ -869,5 +1426,218 @@ struct ShutterSoundInstallView: View {
                 demoInstalledSlot = selectedSlot
             }
         }
+    }
+}
+
+private struct CommunityUploadSheet: View {
+    @ObservedObject var session: AudioMarketSession
+    let initialSoundID: String?
+    let onClose: () -> Void
+
+    @State private var selectedID: String = ""
+    @State private var title: String = ""
+    @State private var descriptionText: String = ""
+    @State private var author: String = ""
+    @State private var tagsText: String = ""
+    @State private var license: String = "CC0-1.0"
+    @State private var agreed = false
+    @State private var uploadError = ""
+
+    private let licenses = ["CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0"]
+
+    private var selectedSound: MarketSound? {
+        session.personalSounds.first(where: { $0.id == selectedID }) ?? session.personalSounds.first
+    }
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var titleError: String? {
+        guard !trimmedTitle.isEmpty else { return nil }
+        if trimmedTitle.count > 60 { return "名称不能超过 60 个字符。" }
+        return AudioMarketSession.cameraSlotNameError(trimmedTitle)
+    }
+
+    private var parsedTags: [String] {
+        let parts = tagsText
+            .replacingOccurrences(of: "，", with: ",")
+            .replacingOccurrences(of: "、", with: ",")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var seen = Set<String>()
+        var out: [String] = []
+        for tag in parts {
+            let key = tag.lowercased()
+            if !seen.contains(key) {
+                seen.insert(key)
+                out.append(tag)
+            }
+        }
+        return out
+    }
+
+    private var duplicateInMarket: MarketSound? {
+        selectedSound.flatMap { session.duplicateCommunitySound(for: $0) }
+    }
+
+    private var canSubmit: Bool {
+        selectedSound != nil && duplicateInMarket == nil && !trimmedTitle.isEmpty && titleError == nil && parsedTags.count <= 5 && agreed && !session.uploadingSound
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("上传自定义快门声").font(.system(size: 19, weight: .bold))
+            Text("将已裁剪的 24000 Hz / 16 位单声道快门声分享到社区市场。无需账号，本机会自动保存撤回凭证。")
+                .font(.system(size: 12)).foregroundColor(UI.muted)
+
+            if session.personalSounds.isEmpty {
+                VStack(spacing: 10) {
+                    Text("「我的音频」中还没有可上传的本地快门声")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("请先导入并裁剪一段音频（支持 MP3、M4A、WAV 等，最长 2 秒），保存后再上传分享。")
+                        .font(.system(size: 11)).foregroundColor(UI.muted)
+                        .multilineTextAlignment(.center)
+                    Button("先导入本地音频") {
+                        onClose()
+                        DispatchQueue.main.async { session.upload() }
+                    }.buttonStyle(PrimaryStyle())
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                HStack(spacing: 8) {
+                    Text("选择音频").font(.system(size: 12, weight: .semibold)).frame(width: 68, alignment: .leading)
+                    Picker("选择音频", selection: $selectedID) {
+                        ForEach(session.personalSounds) { item in
+                            Text("\(item.title)（\(item.durationMS) 毫秒）").tag(item.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .onChange(of: selectedID) { newID in
+                        if let found = session.personalSounds.first(where: { $0.id == newID }) {
+                            title = found.title
+                        }
+                    }
+                    if let sound = selectedSound {
+                        let playing = session.playingID == sound.id
+                        Button { session.preview(sound) } label: {
+                            Label(playing ? "停止" : "试听", systemImage: playing ? "stop.fill" : "play.fill")
+                        }.buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                if let dup = duplicateInMarket {
+                    Label("市场中已存在完全相同的快门声「\(dup.title)」，请勿重复上传。", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11)).foregroundColor(UI.amber)
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(UI.amber.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("声音名称").font(.system(size: 12, weight: .semibold)).frame(width: 68, alignment: .leading)
+                        TextField("必填，1～60 字（将同时作为默认相机槽位名）", text: $title)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    if let err = titleError {
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10)).foregroundColor(UI.amber).padding(.leading, 76)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text("简介").font(.system(size: 12, weight: .semibold)).frame(width: 68, alignment: .leading)
+                    TextField("选填，简单描述声音特点（最多 200 字）", text: $descriptionText)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                HStack(spacing: 8) {
+                    Text("作者昵称").font(.system(size: 12, weight: .semibold)).frame(width: 68, alignment: .leading)
+                    TextField("选填，留空显示为「匿名」", text: $author)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("标签").font(.system(size: 12, weight: .semibold)).frame(width: 68, alignment: .leading)
+                        TextField("选填，逗号分隔，如：机械, 复古, 清脆（最多 5 个）", text: $tagsText)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    if parsedTags.count > 5 {
+                        Label("最多填写 5 个标签。", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10)).foregroundColor(UI.amber).padding(.leading, 76)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text("共享协议").font(.system(size: 12, weight: .semibold)).frame(width: 68, alignment: .leading)
+                    Picker("共享协议", selection: $license) {
+                        ForEach(licenses, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                    Spacer()
+                }
+
+                Toggle("我确认该音频不包含侵权或违规内容，同意按所选协议公开分享给所有用户", isOn: $agreed)
+                    .toggleStyle(BrandCheckboxStyle())
+                    .font(.system(size: 11))
+            }
+
+            if !uploadError.isEmpty {
+                Label(uploadError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11)).foregroundColor(UI.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Button("取消") { onClose() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(session.uploadingSound)
+                Spacer()
+                if !session.personalSounds.isEmpty {
+                    Button {
+                        guard let sound = selectedSound else { return }
+                        uploadError = ""
+                        Task {
+                            do {
+                                _ = try await session.uploadPersonalSound(
+                                    sound,
+                                    title: trimmedTitle,
+                                    description: descriptionText,
+                                    author: author,
+                                    tags: parsedTags,
+                                    license: license
+                                )
+                                session.category = "社区分享"
+                                onClose()
+                            } catch {
+                                uploadError = error.localizedDescription
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if session.uploadingSound { ProgressView().controlSize(.small) }
+                            Text(session.uploadingSound ? "正在上传…" : "发布到市场")
+                        }
+                    }
+                    .buttonStyle(PrimaryStyle())
+                    .disabled(!canSubmit)
+                }
+            }.padding(.top, 4)
+        }
+        .padding(24)
+        .frame(width: 520)
+        .foregroundColor(UI.ink)
+        .onAppear {
+            let chosen = session.personalSounds.first(where: { $0.id == initialSoundID }) ?? session.personalSounds.first
+            if let chosen {
+                selectedID = chosen.id
+                title = chosen.title
+            }
+        }
+        .onDisappear { session.stopPreview() }
     }
 }

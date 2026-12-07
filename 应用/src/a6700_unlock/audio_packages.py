@@ -390,10 +390,13 @@ def inspect_pcm_wav(data, filename, *, title=None, description="", tags=()):
 
 
 CAMERA_SAMPLE_RATE = 24000
-# The camera worker allocates exactly one 350 ms Kind3 table per slot
-# (8400 samples -> 271 frames -> 8672 bytes) and silently leaves any other
-# length unloaded at cold boot. Every slot WAV is normalized to this shape.
-CAMERA_CLIP_FRAMES = 8400
+# Rev 13+ camera worker supports variable-length Kind3 audio up to 2.00 s
+# (48000 samples -> 1549 frames -> 49568 bytes). Legacy rev <= 12 workers
+# allocate exactly one 350 ms Kind3 table per slot (8400 samples -> 271 frames
+# -> 8672 bytes).
+LEGACY_CAMERA_CLIP_FRAMES = 8400
+LEGACY_CAMERA_MAX_DURATION_MS = 350
+CAMERA_CLIP_FRAMES = 48000
 
 
 def _pcm_payload(data):
@@ -414,11 +417,13 @@ def _camera_wav(samples):
             + b"data" + struct.pack("<I", len(payload)) + payload)
 
 
-def normalize_camera_clip(data):
-    """Return the exact 24 kHz mono 16-bit 350 ms WAV a camera slot can load.
+def normalize_camera_clip(data, *, max_frames=CAMERA_CLIP_FRAMES, pad_to_frames=None):
+    """Return canonical 24 kHz mono 16-bit PCM WAV for camera slot import.
 
-    Shorter clips are padded with trailing silence; longer clips are rejected
-    instead of being silently cut. Applies to local, bundled and market audio.
+    By default preserves actual clip duration up to 2.00 s (48000 frames)
+    without padding trailing silence. For legacy rev <= 12 hosts, callers can
+    pass ``max_frames=LEGACY_CAMERA_CLIP_FRAMES, pad_to_frames=LEGACY_CAMERA_CLIP_FRAMES``
+    to block > 350 ms audio and pad shorter clips to exact 8400 frames.
     """
     if not isinstance(data, bytes) or not data:
         raise AudioPackageError("音频内容无效")
@@ -427,11 +432,18 @@ def normalize_camera_clip(data):
     frames = parsed["frame_count"]
     target = frames if rate == CAMERA_SAMPLE_RATE else max(
         1, round(frames * CAMERA_SAMPLE_RATE / rate))
-    if target > CAMERA_CLIP_FRAMES + 1:
-        raise AudioPackageError("相机槽位音频最长 350 毫秒，请先裁剪后再导入。")
+    if target > max_frames + 1:
+        if max_frames <= LEGACY_CAMERA_CLIP_FRAMES:
+            raise AudioPackageError(
+                "当前相机固件为旧版自定义快门声（最长仅支持 350 毫秒），"
+                "无法导入超过 350 毫秒的音频。请先在「功能管理」更新自定义快门声固件并重启相机后再导入。"
+            )
+        raise AudioPackageError("相机槽位音频最长 2 秒，请先裁剪后再导入。")
+    target = min(target, max_frames)
     payload = _pcm_payload(data)
     if rate == CAMERA_SAMPLE_RATE and channels == 1 and bits == 16:
-        if frames == CAMERA_CLIP_FRAMES and len(data) == 44 + CAMERA_CLIP_FRAMES * 2:
+        expected_frames = pad_to_frames if pad_to_frames is not None else min(frames, max_frames)
+        if frames == expected_frames and len(data) == 44 + expected_frames * 2:
             return data
         samples = list(struct.unpack(f"<{frames}h", payload[:frames * 2]))
     else:
@@ -454,8 +466,9 @@ def normalize_camera_clip(data):
             fraction = position - left if left < last else 0.0
             value = mono[left] * (1.0 - fraction) + mono[right] * fraction
             samples.append(max(-32768, min(32767, int(round(value * 32767.0)))))
-    samples = samples[:CAMERA_CLIP_FRAMES]
-    samples += [0] * (CAMERA_CLIP_FRAMES - len(samples))
+    samples = samples[:max_frames]
+    if pad_to_frames is not None and len(samples) < pad_to_frames:
+        samples += [0] * (pad_to_frames - len(samples))
     return _camera_wav(samples)
 
 

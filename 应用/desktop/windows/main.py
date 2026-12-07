@@ -6,9 +6,10 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 if not getattr(sys,'frozen',False):
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src'))
-from PySide6.QtCore import QSettings, QTimer, QUrl, Qt
+from PySide6.QtCore import QSettings, QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout
+from a6700_unlock.shutter_sound_market import ShutterSoundMarketClient, ShutterSoundMarketError
 from audio_market import AudioMarketSession
 from client import ServiceClient
 from design import STYLE, ACCENT, FEATURES, Symbol, label
@@ -32,8 +33,26 @@ https://zadig.akeo.ie/
 不要关闭驱动签名或 Windows 安全保护。'''
 
 
+class _MarketTask(QThread):
+    done = Signal(object, str)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self):
+        try:
+            res = self._fn()
+            self.done.emit(res, '')
+        except (ShutterSoundMarketError, OSError, ValueError) as exc:
+            self.done.emit(None, str(exc))
+        except Exception:
+            self.done.emit(None, '社区快门声服务请求失败。')
+
+
 class Window(Views,QMainWindow):
-    def __init__(self,demo=False, *, enable_usage_session=True, audio_library=None, audio_favorites=None):
+    def __init__(self,demo=False, *, enable_usage_session=True, audio_library=None, audio_favorites=None,
+                 market_client=None, enable_community_market=True):
         super().__init__()
         self.setWindowTitle('Powerful6700')
         self.resize(1060,770);self.setMinimumSize(980,720)
@@ -46,6 +65,10 @@ class Window(Views,QMainWindow):
         self.update_preferences = QSettings('Powerful6700', 'ApplicationUpdates')
         self.checked_app_at_startup = False
         self.enable_usage_session = enable_usage_session
+        self.enable_community_market = enable_community_market
+        self._market_client = market_client
+        self._market_threads: list[_MarketTask] = []
+        self._community_loaded = False
         self.app_update_request = None
         self.manual_app_update = False
         self.app_release = None
@@ -165,11 +188,124 @@ class Window(Views,QMainWindow):
             return '当前相机未解锁自定义快门声'
         return '选择相机槽位 1～10 写入当前声音'
 
+    def _get_market_client(self):
+        if self._market_client is None:
+            self._market_client = ShutterSoundMarketClient()
+        return self._market_client
+
+    def _run_market_task(self, fn, on_done):
+        task = _MarketTask(fn, self)
+        self._market_threads.append(task)
+
+        def finish(result, err):
+            if task in self._market_threads:
+                self._market_threads.remove(task)
+            task.deleteLater()
+            if not self.closing:
+                on_done(result, err)
+
+        task.done.connect(finish)
+        task.start()
+
+    def refresh_community_catalog(self):
+        if not self.enable_community_market:
+            return
+        sort_order = self.audio_market.sort_order
+        self.audio_market.loading_catalog = True
+        self.audio_market.changed.emit()
+
+        def work():
+            return self._get_market_client().list_sounds(sort=sort_order, limit=100, offset=0)
+
+        def finish(result, err):
+            self._community_loaded = True
+            if isinstance(result, dict):
+                self.audio_market.apply_community_catalog(result)
+            else:
+                self.audio_market.apply_community_catalog({'status': 'error', 'error': err})
+
+        self._run_market_task(work, finish)
+
+    def _upload_community_sound(self, *, sound, title, description, author, tags, license, callback):
+        if not self.enable_community_market:
+            callback(False, '当前处于离线自检模式，未连接社区服务。')
+            return
+        if not sound.personal or sound.file_path is None:
+            callback(False, '仅支持上传「我的音频」中的本地快门声。')
+            return
+        self.audio_market.uploading_sound = True
+
+        def work():
+            return self._get_market_client().upload_sound(
+                path=sound.file_path,
+                title=title,
+                description=description,
+                author=author,
+                tags=tags,
+                license=license,
+                local_id=sound.id,
+            )
+
+        def finish(result, err):
+            self.audio_market.uploading_sound = False
+            if isinstance(result, dict) and result.get('status') == 'uploaded' and isinstance(result.get('item'), dict):
+                self.audio_market.apply_uploaded_sound(result['item'])
+                callback(True, '')
+            else:
+                callback(False, err or '上传失败，请稍后重试。')
+
+        self._run_market_task(work, finish)
+
+    def _delete_community_sound(self, sound):
+        if not self.enable_community_market or not sound.is_community or not sound.owned:
+            return
+
+        def work():
+            return self._get_market_client().delete_uploaded_sound(sound.id)
+
+        def finish(result, err):
+            if isinstance(result, dict) and result.get('status') == 'deleted':
+                self.audio_market.apply_deleted_community_sound(sound.id, sound.title)
+            else:
+                self.audio_market.error = err or '撤回失败，请稍后重试。'
+                self.audio_market.changed.emit()
+
+        self._run_market_task(work, finish)
+
+    def _sync_sound_favorite(self, sound_id, favorited):
+        if not self.enable_community_market:
+            return
+
+        def work():
+            return self._get_market_client().set_favorite(sound_id, favorited)
+
+        def finish(result, _err):
+            if isinstance(result, dict) and result.get('status') == 'ok' and 'favorite_count' in result:
+                self.audio_market.apply_authoritative_counts(sound_id, favorites=result['favorite_count'])
+
+        self._run_market_task(work, finish)
+
+    def _record_verified_sound_install(self, sound):
+        if not self.enable_community_market or not self.physical or not sound.supports_cloud_stats:
+            return
+        event_id = self.state.get('operation_id')
+
+        def work():
+            return self._get_market_client().record_install(sound.id, event_id=event_id)
+
+        def finish(result, _err):
+            if isinstance(result, dict) and result.get('status') == 'ok' and 'install_count' in result:
+                self.audio_market.apply_authoritative_counts(sound.id, installs=result['install_count'])
+
+        self._run_market_task(work, finish)
+
     def open_market(self):
         if self.camera_operation_active():
             return
         self.return_to_market_after_connect = False
         self.viewing_market = True
+        if not self._community_loaded and self.enable_community_market:
+            self.refresh_community_catalog()
         self.ensure_audio_slots_loaded()
         self.refresh_chrome(self._current_phase())
 
@@ -188,6 +324,8 @@ class Window(Views,QMainWindow):
         self.render()
 
     def refresh_audio_catalog(self):
+        if self.enable_community_market:
+            self.refresh_community_catalog()
         if not (self.physical and self.client.alive()) or self.inflight or self.state.get('busy'):
             return
         if self._catalog_update_inflight:
@@ -247,6 +385,31 @@ class Window(Views,QMainWindow):
             extra.update(source='local', path=str(sound.file_path))
         elif sound.source_kind == 'catalog':
             extra.update(source='market', package_id=sound.package_id, sound_id=sound.sound_id)
+        elif sound.source_kind == 'community':
+            self.audio_import_flow_message = '正在下载并校验社区快门声…'
+
+            def work():
+                return self._get_market_client().download_sound(
+                    sound.id,
+                    expected_sha256=sound.wav_sha256 or None,
+                )
+
+            def finish(result, err):
+                if not self.audio_import_flow_active or self.audio_import_flow_slot != slot:
+                    return
+                if isinstance(result, dict) and result.get('status') == 'ready' and result.get('path'):
+                    self.audio_import_flow_message = f'正在校验音频并生成槽位 {slot} 导入计划…'
+                    extra.update(source='local', path=str(result['path']))
+                    self.send_audio_import('plan_audio_import', **extra)
+                else:
+                    self.audio_import_flow_active = False
+                    self.audio_import_flow_message = ''
+                    self.audio_error_text = err or '社区快门声下载或校验失败。'
+                if hasattr(self, 'market_widget') and self.market_widget is not None:
+                    self.market_widget.notify_install_state()
+
+            self._run_market_task(work, finish)
+            return
         else:
             self.audio_import_flow_active = False
             self.audio_import_flow_message = ''
@@ -272,7 +435,26 @@ class Window(Views,QMainWindow):
             self._pending_preview_request = (request_id, full_id)
             self.client.send('preview_audio', package_id=pkg_id, sound_id=snd_id, request_id=request_id)
 
-        self.audio_market.preview(sound, worker_preview_cb=fetch_catalog)
+        def fetch_community(snd):
+            def work():
+                return self._get_market_client().download_sound(
+                    snd.id,
+                    expected_sha256=snd.wav_sha256 or None,
+                )
+
+            def finish(result, err):
+                if self.audio_market.preparing_id != snd.id:
+                    return
+                if isinstance(result, dict) and result.get('status') == 'ready' and result.get('wav_bytes'):
+                    self.audio_market.play_wav_bytes(result['wav_bytes'], snd.id, snd.duration_ms)
+                else:
+                    self.audio_market.preparing_id = None
+                    self.audio_market.error = err or '社区快门声试听暂不可用。'
+                    self.audio_market.changed.emit()
+
+            self._run_market_task(work, finish)
+
+        self.audio_market.preview(sound, worker_preview_cb=fetch_catalog, community_preview_cb=fetch_community)
 
     def _market_controller(self):
         return {
@@ -282,6 +464,14 @@ class Window(Views,QMainWindow):
             'electronic_sound_state': lambda: self._feature_state('sound'),
             'custom_sound_state': self._custom_sound_state,
             'custom_sound_recoverable': self._custom_sound_recoverable,
+            'custom_sound_update_available': lambda: any(
+                f.get('id') == 'custom_shutter_sound' and f.get('update_available')
+                for f in self.state.get('features', [])
+            ),
+            'custom_sound_in_place_update': lambda: any(
+                f.get('id') == 'custom_shutter_sound' and f.get('in_place_update')
+                for f in self.state.get('features', [])
+            ),
             'custom_sound_reason': lambda: (self.state.get('custom_sound') or {}).get('reason', ''),
             'recover_custom_sound': lambda: self.command('recover_custom_sound'),
             'camera_disconnect_result': lambda: self.state.get('camera_disconnect'),
@@ -297,6 +487,11 @@ class Window(Views,QMainWindow):
             'on_go_features': self.open_camera_workspace,
             'disconnect': lambda: self.command('disconnect_camera'),
             'refresh_catalog': self.refresh_audio_catalog,
+            'refresh_community': self.refresh_community_catalog,
+            'upload_community': self._upload_community_sound,
+            'delete_community': self._delete_community_sound,
+            'sync_favorite': self._sync_sound_favorite,
+            'record_install': self._record_verified_sound_install,
             'refresh_slots': self.refresh_audio_slots,
             'ensure_slots_loaded': self.ensure_audio_slots_loaded,
             'reset_import_flow': self.reset_audio_import_flow,
@@ -773,6 +968,8 @@ class Window(Views,QMainWindow):
             event.ignore(); return
         if self.client.alive():
             self.closing = True; self.mode.setEnabled(False); self.command('shutdown'); event.ignore(); return
+        for task in list(self._market_threads):
+            task.wait(1500)
         self.audio_market.cleanup()
         event.accept()
 
@@ -791,6 +988,7 @@ def main():
         window = Window(
             args.demo or args.offline_self_test,
             enable_usage_session=not args.offline_self_test,
+            enable_community_market=not args.offline_self_test,
             audio_library=(Path(smoke_dir.name) / 'audio-library') if smoke_dir else None,
             audio_favorites={} if args.offline_self_test else None,
         )

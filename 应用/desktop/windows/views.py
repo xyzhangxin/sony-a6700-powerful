@@ -10,8 +10,8 @@ from PySide6.QtWidgets import (QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridL
 from a6700_unlock import __version__
 from a6700_unlock.notice import operation_notice
 from importlib.resources import files
-from design import (label,button,panel,line,row,column,pill,Segments,Symbol,CheckBox,
-                    ACCENT,INK,MUTED,AMBER,FEATURES,ActivityIndicator,symbol_icon)
+from design import (label,button,panel,line,row,column,pill,Segments,Symbol,CheckBox,FeatureRowFrame,
+                    attach_tooltip,ACCENT,INK,MUTED,AMBER,FEATURES,ActivityIndicator,symbol_icon)
 from market_views import ShutterSoundMarketWidget
 
 
@@ -58,14 +58,14 @@ class Views:
         self.dismiss_app_update_button = button(h, '稍后', self.dismiss_app_update, 'quiet')
         self.dismiss_app_update()
         self.demo_button=button(h,'',self.demo_settings,'iconButton');self.demo_button.setFixedSize(28,28)
-        self.demo_button.setAccessibleName('演示设置');self.demo_button.setToolTip('演示场景与连接设置')
+        self.demo_button.setAccessibleName('演示设置');attach_tooltip(self.demo_button,'演示场景与连接设置')
         demo_icon=Symbol('sliders',18);demo_icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         d=QHBoxLayout(self.demo_button);d.setContentsMargins(5,5,5,5);d.addWidget(demo_icon)
         self.feedback_button=button(h,'意见反馈',self.show_feedback,'link');self.feedback_button.setAccessibleName('意见反馈');self.feedback_button.setToolTip('填写问题和图片，按需采集并上传相机日志');self.feedback_button.setIcon(symbol_icon('bubble',14,ACCENT));self.feedback_button.setIconSize(QSize(14,14))
         self.mode_symbol=Symbol('cable',15);h.addWidget(self.mode_symbol)
         self.mode_status=label('相机模式','accent',False);self.mode_status.setStyleSheet('font-size:11px; font-weight:600;');h.addWidget(self.mode_status)
         self.mode_segments=Segments([(1,'演示'),(0,'相机')],self.mode.currentIndex(),self.mode.setCurrentIndex);self.mode_segments.setFixedWidth(122);h.addWidget(self.mode_segments)
-        help_button=button(h,'',self.help_menu,'iconButton');help_button.setFixedSize(28,28);help_button.setAccessibleName('帮助与版本')
+        help_button=button(h,'',self.help_menu,'iconButton');help_button.setFixedSize(28,28);help_button.setAccessibleName('帮助与版本');attach_tooltip(help_button,'帮助与版本')
         self.update_dot=QWidget(help_button);self.update_dot.setFixedSize(8,8)
         self.update_dot.setStyleSheet('background:#e5484d;border-radius:4px;')
         self.update_dot.move(18,2);self.update_dot.hide();self.update_dot.setToolTip('相机功能包已更新')
@@ -133,6 +133,7 @@ class Views:
             self.market_tab.setEnabled(not self.camera_operation_active())
         if hasattr(self, 'market_widget'):
             self.step_frame.setVisible(not self.viewing_market)
+            self._header_sep.setVisible(not self.viewing_market)
             self.scroll.setVisible(not self.viewing_market)
             self.footer_host.setVisible(not self.viewing_market)
             self.return_market_banner.setVisible((not self.viewing_market) and self.return_to_market_after_connect)
@@ -375,6 +376,18 @@ class Views:
         self.action = action
         self.command('select', mode='none', selection_action=action)
 
+    def feature_selection_visual(self, feature):
+        visuals = feature.get('selection_visuals')
+        if isinstance(visuals, dict) and self.action in visuals:
+            return visuals[self.action]
+        if not feature.get('available', True):
+            return 'unavailable'
+        if self.feature_selectable(feature):
+            return 'selectable'
+        if self.action == 'unlock' and feature.get('state') == 'enabled':
+            return 'satisfied_enabled'
+        return 'satisfied_disabled'
+
     def feature_selectable(self, feature):
         if 'selectable_actions' in feature:
             return self.action in feature['selectable_actions']
@@ -427,7 +440,7 @@ class Views:
         state_lbl = {'enabled': '已解锁', 'partial': '部分改动', 'error': '校验失败'}.get(state, '未安装')
         reason = custom.get('reason') or '十槽自定义快门声功能与「电子快门声音」独立；可在快门声市场查看状态或导入音频。'
         w = QWidget(); r = QHBoxLayout(w); r.setContentsMargins(16, 12, 16, 12); r.setSpacing(12)
-        check = CheckBox(); check.setEnabled(False)
+        check = CheckBox(selection_visual='satisfied_enabled' if state == 'enabled' else 'unavailable'); check.setEnabled(False)
         check.setAccessibleName('自定义快门声（当前仅支持检查状态与市场导入）'); r.addWidget(check)
         r.addWidget(Symbol('waveform', 34, ACCENT if state == 'enabled' else '#9cafa7', True))
         text = column(r, 5, 1)
@@ -492,12 +505,23 @@ class Views:
         by_id = {item['id']: item for item in features}
         for i,f in enumerate(features):
             if i:line(listbox)
-            w=QWidget();r=QHBoxLayout(w);r.setContentsMargins(16,12,16,12);r.setSpacing(12)
-            check=CheckBox();check.setChecked(self.feature_selectable(f) and f.get('selected',False));check.setEnabled(self.feature_selectable(f));check.setAccessibleName('选择功能：'+f['name'])
-            check.toggled.connect(lambda v,ident=f['id']:self.command('select_feature',id=ident,value=v,selection_action=self.action));r.addWidget(check)
+            visual = self.feature_selection_visual(f)
+            selectable = visual == 'selectable'
+            is_checked = selectable and f.get('selected', False)
+            check = CheckBox(selection_visual=visual)
+            check.setChecked(is_checked)
+            check.setEnabled(selectable)
+            check.setAccessibleName('选择功能：'+f['name'])
+            check.toggled.connect(lambda v,ident=f['id']:self.command('select_feature',id=ident,value=v,selection_action=self.action))
+            w = FeatureRowFrame(selectable=selectable, selected=is_checked, checkbox=check)
+            r = QHBoxLayout(w); r.setContentsMargins(16, 12, 16, 12); r.setSpacing(12)
+            r.addWidget(check)
             name,explanation,icon=FEATURES.get(f['id'],(f['name'],'按当前适配管理此功能','layers'))
-            r.addWidget(Symbol(icon,34,ACCENT if f.get('available',True) else '#9cafa7',True));text=column(r,5,1)
-            heading=label(name);heading.setStyleSheet('font-size:13px;font-weight:600;'+('color:#9da7a1;' if not f.get('available',True) else ''));text.addWidget(heading)
+            icon_color = ACCENT if visual != 'unavailable' else '#9cafa7'
+            r.addWidget(Symbol(icon,34,icon_color,True));text=column(r,5,1)
+            heading=label(name)
+            title_color = '' if selectable else ('color:#9da7a1;' if visual == 'unavailable' else 'color:#52615e;')
+            heading.setStyleSheet('font-size:13px;font-weight:600;'+title_color);text.addWidget(heading)
             text.addWidget(label(explanation if f.get('available',True) else f.get('unavailable_reason',explanation),'small'))
             reqs = f.get('requires') or []
             if reqs:
@@ -529,7 +553,7 @@ class Views:
                 update.setStyleSheet('background:#f0f2f1;border:1px solid #dde3e0;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:500;')
                 update.setCursor(Qt.CursorShape.PointingHandCursor)
                 update.setEnabled(not self.camera_operation_active())
-                update.setToolTip('仅更新 FTP' if f['id'] == 'ftp' else '仅更新灵活曝光自定义键能力，保留现有按键设置' if f['id'] == 'exposure' else '确认关闭并重装相关组合，先核对弹窗中的影响范围')
+                update.setToolTip('仅更新 FTP' if f['id'] == 'ftp' else '仅更新灵活曝光自定义键能力，保留现有按键设置' if f['id'] == 'exposure' else '原位无损升级至 2 秒变长快门声（修订 13），完整保留现有 1～10 号音频槽' if f.get('in_place_update') else '确认关闭并重装相关组合，先核对弹窗中的影响范围')
                 update.clicked.connect(lambda _=False, command=direct_command, fid=f['id']: self.command(command) if command else self.confirm_write('unlock', fl23_update=True, feature_id=fid))
                 action_buttons.append(update)
             if f['id'] == 'custom_shutter_sound':

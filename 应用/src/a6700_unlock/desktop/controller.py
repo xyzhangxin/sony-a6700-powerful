@@ -788,6 +788,14 @@ class DesktopController:
             reinstall = migration(self.selected_features, record_error=True) if self.compatible else None
             updates = {row['id']: migration([row['id']]) for row in self.features if row.get('update_available')}
             selectable = {action: self._selectable_feature_ids(action) for action in ('unlock', 'close')}
+            def selection_visual(row, action):
+                if row.get('available', True) is False:
+                    return 'unavailable'
+                if row['id'] in selectable[action]:
+                    return 'selectable'
+                if action == 'unlock' and row.get('state') == 'enabled':
+                    return 'satisfied_enabled'
+                return 'satisfied_disabled'
             return deepcopy(dict(api_version=API_VERSION, capabilities=protocol_capabilities(self.mode),
                 operation_id=self.operation_id, core_version=CORE_VERSION,
                 profile_sha256=self.service.profile.digest,
@@ -800,6 +808,7 @@ class DesktopController:
                 ready=prepared['ready'] and self.notice_acknowledged, compatible=self.compatible, connected=connected,
                 features=[dict(row, selected=row['id'] in self.selected_features,
                                selectable_actions=[action for action, ids in selectable.items() if row['id'] in ids],
+                               selection_visuals={action: selection_visual(row, action) for action in ('unlock', 'close')},
                                requires=next((f.get('requires', []) for f in
                                    self._feature_definitions() if f['id'] == row['id']), []))
                           for row in self.features],

@@ -18,7 +18,11 @@ class NativeBindingTests(unittest.TestCase):
     def machine(self, manifest, binary, receipt, profile):
         from unicorn.arm64_const import UC_ARM64_REG_X30, UC_ARM64_REG_SP, UC_ARM64_REG_X0
         from elftools.elf.elffile import ELFFile
-        _, nonce, raw = binding_tests.BindingTests().fixture('5' if profile else '4')
+        fixture_key = {0: '3076', 1: '3077', 2: '4', 3: '5'}[profile]
+        _, nonce, raw = binding_tests.BindingTests().fixture(
+            fixture_key if profile >= 2 else '4',
+            legacy_key=fixture_key if profile < 2 else None,
+        )
         raw = bytearray(raw)
         raw[556 + 1120:556 + 1632] = bytes.fromhex(receipt)
         struct.pack_into('<Qq', raw, 556 + 264, 6, 0)
@@ -87,12 +91,22 @@ class NativeBindingTests(unittest.TestCase):
         manifest, binary = assets()
         header = (ROOT / 'src/a6700_unlock/native/custom-sound-binding/host-probe-profile.h').read_text()
         line = next(x for x in header.splitlines() if 'host_receipts[' in x)
-        table = {bytes(map(int, a.split(','))).hex():int(p) for a,p in re.findall(r'\{\{([0-9,]+)\},([01])\}', line)}
+        table = {bytes(map(int, a.split(','))).hex():int(p) for a,p in re.findall(r'\{\{([0-9,]+)\},([0-3])\}', line)}
+        legacy_nonpin = (manifest.get('legacy_hosts') or {}).get('nonpin_350ms')
+        legacy_pin = (manifest.get('legacy_hosts') or {}).get('pin_350ms')
         for group in ('receipts', 'legacy_receipts'):
             for key, receipt in manifest[group].items():
                 with self.subTest(group=group, key=key):
                     host = _matched_host_profile(manifest, receipt)
-                    profile = int(host is manifest.get('pin_host'))
+                    if host is legacy_nonpin:
+                        profile = 0
+                    elif host is legacy_pin:
+                        profile = 1
+                    elif host is manifest:
+                        profile = 2
+                    else:
+                        self.assertIs(host, manifest.get('pin_host'))
+                        profile = 3
                     self.assertEqual(table[receipt], profile)
                     status, result, nonce, calls = self.machine(manifest, binary, receipt, profile)
                     self.assertEqual(status, 0)

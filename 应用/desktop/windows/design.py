@@ -1,8 +1,8 @@
 """Qt presentation tokens matching macOS DesignSystem.swift; no device logic."""
-from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtCore import Qt, QEvent, QObject, QPoint, QRectF, QPointF, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen, QPainterPath, QFont, QPixmap
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QWidget, QLabel, QFrame, QPushButton, QHBoxLayout, QVBoxLayout, QSizePolicy
+from PySide6.QtWidgets import QApplication, QWidget, QLabel, QFrame, QPushButton, QHBoxLayout, QVBoxLayout, QSizePolicy
 
 INK='#1f2b2b'
 ACCENT='#145e4f'
@@ -54,15 +54,34 @@ QPushButton#compactPrimary:hover { background:#1e6b5b; }
 QPushButton#compactPrimary:disabled { color:#f8faf9; background:#a9c2bb; }
 QPushButton#compactDanger { background:#ad3833; color:white; border:0; border-radius:6px; padding:5px 12px; font-size:11px; font-weight:600; }
 QPushButton#compactDanger:hover { background:#972e29; }
+QPushButton#toolbarPrimary, QPushButton#marketConnectButton, QPushButton#marketRecoverCustomSoundButton, QPushButton#marketUpgradeCustomSoundButton { background:#145e4f; color:white; border:0; border-radius:8px; padding:0 15px; font-size:12px; font-weight:600; }
+QPushButton#toolbarPrimary:hover, QPushButton#marketConnectButton:hover, QPushButton#marketRecoverCustomSoundButton:hover, QPushButton#marketUpgradeCustomSoundButton:hover { background:#1e6b5b; }
+QPushButton#toolbarPrimary:disabled, QPushButton#marketConnectButton:disabled, QPushButton#marketRecoverCustomSoundButton:disabled, QPushButton#marketUpgradeCustomSoundButton:disabled { color:#f8faf9; background:#a9c2bb; }
+QPushButton#toolbarSecondary, QPushButton#marketDisconnectButton { background:white; color:#145e4f; border:1px solid #c5d8d2; border-radius:8px; padding:0 14px; font-size:12px; font-weight:600; }
+QPushButton#toolbarSecondary:hover, QPushButton#marketDisconnectButton:hover { background:#edf3f1; border-color:#a9c6bd; }
+QPushButton#toolbarSecondary:disabled, QPushButton#marketDisconnectButton:disabled { color:#aab1ae; background:#f4f6f5; border-color:#e6e9e8; }
+QPushButton#toolbarSubtle { background:white; color:#1f2b2b; border:1px solid #dde3e0; border-radius:7px; padding:0 10px; font-size:11px; font-weight:500; }
+QPushButton#toolbarSubtle:hover { background:#edf3f1; border-color:#c5d8d2; }
+QPushButton#toolbarSubtle:disabled { color:#aab1ae; background:#f4f6f5; border-color:#e6e9e8; }
+QComboBox#marketSortCombo { background:white; color:#1f2b2b; border:1px solid #dde3e0; border-radius:7px; padding:0 10px; font-size:11px; font-weight:500; }
+QComboBox#marketSortCombo:hover { border-color:#c5d8d2; }
+QComboBox#marketSortCombo::drop-down { border:0; width:20px; }
+QComboBox#marketSortCombo QAbstractItemView { background:white; border:1px solid #dde3e0; selection-background-color:#edf3f1; selection-color:#145e4f; }
 QPushButton#navTab, QPushButton#marketNavTab { background:transparent; color:#145e4f; border:0; border-radius:6px; padding:6px 12px; font-size:13px; font-weight:500; }
 QPushButton#navTab:hover, QPushButton#marketNavTab:hover { background:#f2f6f4; }
 QPushButton#navTab:checked, QPushButton#marketNavTab:checked { background:#edf3f1; font-weight:600; }
 QPushButton#navTab:disabled, QPushButton#marketNavTab:disabled { color:#aab1ae; }
 QCheckBox { spacing:9px; font-size:12px; }
 QCheckBox:disabled { color:#a0a9a4; }
-QCheckBox::indicator { width:15px; height:15px; border:1px solid #cbd1cd; border-radius:4px; background:#edf0ee; }
-QCheckBox::indicator:checked { background:#145e4f; border:1px solid #145e4f; image:none; }
-QCheckBox::indicator:disabled { background:#f0f2f1; border:1px solid #e6e9e8; }
+QCheckBox::indicator { width:16px; height:16px; border:1.5px solid #7b8d87; border-radius:4px; background:#ffffff; }
+QCheckBox::indicator:hover { border-color:#145e4f; background:#f4faf7; }
+QCheckBox::indicator:checked { background:#145e4f; border:1.5px solid #145e4f; image:none; }
+QCheckBox::indicator:checked:hover { background:#1e6b5b; border-color:#1e6b5b; }
+QCheckBox::indicator:disabled { background:#f1f3f2; border:1px solid #e4e8e6; }
+QCheckBox::indicator:checked:disabled { background:#b3c7c1; border:1.5px solid #b3c7c1; }
+QFrame#featureRow { background:transparent; }
+QFrame#featureRow[selectable="true"]:hover { background:#f7faf9; }
+QFrame#featureRow[selected="true"] { background:#f3f9f6; }
 QScrollArea { border:0; }
 QScrollBar:vertical { background:transparent; width:7px; margin:2px 0; }
 QScrollBar::handle:vertical { background:#c9d0cc; min-height:30px; border-radius:3px; }
@@ -275,6 +294,12 @@ def draw_symbol(p,kind,color,stroke=1.65,fill=None):
     elif k=='download':
         ln(12,3,12,15);path([(7.5,10.5),(12,15),(16.5,10.5)])
         path([(4,15),(4,20),(20,20),(20,15)])
+    elif k=='upload':
+        ln(12,15,12,3);path([(7.5,7.5),(12,3),(16.5,7.5)])
+        path([(4,15),(4,20),(20,20),(20,15)])
+    elif k=='scissors':
+        p.drawEllipse(QRectF(3.2,4.2,5.6,5.6));p.drawEllipse(QRectF(3.2,14.2,5.6,5.6))
+        ln(8.4,8.6,20.5,17.2);ln(8.4,15.4,20.5,6.8)
     else:
         p.drawRoundedRect(QRectF(3,3,18,18),3,3);ln(7,8,17,8);ln(7,12,17,12);ln(7,16,14,16)
 
@@ -336,14 +361,157 @@ def symbol_icon(kind,size=16,color=ACCENT,pad_right=0):
 from PySide6.QtWidgets import QCheckBox, QStyle, QStyleOptionButton
 
 class CheckBox(QCheckBox):
+    def __init__(self, *args, selection_visual: str = 'selectable', **kwargs):
+        super().__init__(*args, **kwargs)
+        self.selection_visual = selection_visual
+        if selection_visual == 'selectable':
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
     def paintEvent(self,event):
         super().paintEvent(event)
-        if self.isChecked():
-            opt=QStyleOptionButton();self.initStyleOption(opt)
-            r=self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator,opt,self)
+        opt=QStyleOptionButton();self.initStyleOption(opt)
+        r=self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator,opt,self)
+        if not self.isEnabled() and self.selection_visual == 'satisfied_enabled':
             p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor('white'),1.6,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
-            q=QPainterPath(QPointF(r.x()+3.5,r.y()+8));q.lineTo(r.x()+6.5,r.y()+11);q.lineTo(r.x()+12,r.y()+4.5);p.drawPath(q)
+            p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor('#eaf4f0'))
+            p.drawRoundedRect(QRectF(r),4.5,4.5)
+            p.setPen(QPen(QColor('#6b9b8c'),1.65,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            q=QPainterPath(QPointF(r.x()+3.5,r.y()+8.5));q.lineTo(r.x()+6.8,r.y()+11.8);q.lineTo(r.x()+12.5,r.y()+4.8);p.drawPath(q)
+            p.end()
+            return
+        if self.isChecked():
+            p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor('white'),1.65,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+            q=QPainterPath(QPointF(r.x()+3.5,r.y()+8.5));q.lineTo(r.x()+6.8,r.y()+11.8);q.lineTo(r.x()+12.5,r.y()+4.8);p.drawPath(q)
+            p.end()
+
+
+class FeatureRowFrame(QFrame):
+    """Cross-platform selectable feature row matching macOS FeatureListRowContainer."""
+
+    def __init__(self, *, selectable: bool, selected: bool, checkbox: CheckBox, parent=None):
+        super().__init__(parent)
+        self._selectable = selectable
+        self._checkbox = checkbox
+        self.setObjectName('featureRow')
+        self.setProperty('selectable', 'true' if selectable else 'false')
+        self.setProperty('selected', 'true' if selected else 'false')
+        if selectable:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event):
+        if self._selectable and event.button() == Qt.MouseButton.LeftButton and self._checkbox.isEnabled():
+            child = self.childAt(event.position().toPoint())
+            cur = child
+            while cur is not None and cur is not self:
+                if isinstance(cur, (QPushButton, QCheckBox)):
+                    super().mouseReleaseEvent(event)
+                    return
+                cur = cur.parentWidget()
+            self._checkbox.toggle()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+class _InstantTooltipBubble(QLabel):
+    """Floating frameless dark-pill tooltip mirroring macOS HoverTooltipController."""
+
+    _instance: '_InstantTooltipBubble | None' = None
+
+    @classmethod
+    def shared(cls) -> '_InstantTooltipBubble':
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    def __init__(self):
+        super().__init__(
+            None,
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setStyleSheet(
+            'QLabel { background:#1f2b2b; color:white; border-radius:6px;'
+            ' padding:5px 9px; font-size:11px; font-weight:500; }'
+        )
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._show_pending)
+        self._pending_widget: QWidget | None = None
+        self._pending_text: str = ''
+
+    def schedule(self, widget: QWidget, text: str):
+        clean = (text or '').strip()
+        if not clean:
+            self.hide_for(widget)
+            return
+        self._pending_widget = widget
+        self._pending_text = clean
+        delay = 30 if self.isVisible() else 120
+        self._timer.start(delay)
+
+    def hide_for(self, widget: QWidget | None = None):
+        if widget is not None and self._pending_widget is not None and self._pending_widget is not widget:
+            return
+        self._timer.stop()
+        self._pending_widget = None
+        self.hide()
+
+    def _show_pending(self):
+        w = self._pending_widget
+        if w is None or not w.isVisible():
+            self.hide()
+            return
+        self.setText(self._pending_text)
+        self.adjustSize()
+        top_left = w.mapToGlobal(QPoint(0, 0))
+        x = top_left.x() + (w.width() - self.width()) // 2
+        y = top_left.y() - self.height() - 6
+        screen = QApplication.screenAt(top_left) or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            x = max(avail.left() + 8, min(avail.right() - self.width() - 8, x))
+            if y < avail.top() + 6:
+                y = top_left.y() + w.height() + 6
+        self.move(x, y)
+        self.show()
+
+
+class _InstantTooltipFilter(QObject):
+    def __init__(self, target: QWidget):
+        super().__init__(target)
+        self._target = target
+
+    def eventFilter(self, obj, event):
+        et = event.type()
+        if et == QEvent.Type.Enter:
+            _InstantTooltipBubble.shared().schedule(self._target, self._target.toolTip())
+        elif et in (
+            QEvent.Type.Leave,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.Hide,
+            QEvent.Type.WindowDeactivate,
+            QEvent.Type.Destroy,
+        ):
+            _InstantTooltipBubble.shared().hide_for(self._target)
+        elif et == QEvent.Type.ToolTip:
+            return True
+        return False
+
+
+def attach_tooltip(widget: QWidget, text: str) -> QWidget:
+    """Attach an instant hover pill tooltip (still keeping widget.toolTip() for a11y/tests)."""
+    widget.setToolTip(text)
+    if not getattr(widget, '_instant_tooltip_filter', None):
+        flt = _InstantTooltipFilter(widget)
+        widget._instant_tooltip_filter = flt
+        widget.installEventFilter(flt)
+    return widget
 
 from PySide6.QtCore import QTimer
 

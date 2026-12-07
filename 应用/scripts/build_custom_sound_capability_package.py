@@ -17,8 +17,8 @@ ROOT_INPUT = DESTINATION / "root-input/a6700-2.00.json"
 ROOT_INPUT_LOGICAL_PATH = "release/src/a6700_unlock/data/a6700-2.00.json"
 ROOT_INPUT_SHA256 = "d6b5eddabe1f05bd5f3069563dde6b9a4eee6800006d162fccfc8fec9951d698"
 RECOVERY_PLAN = PROJECT_ROOT / "output/运行/快门声音/十槽固定编号/static-menu/recovery-coverage/chunk-01/plan.json"
-HOST_ELF_SHA256 = "799c133ff8fdf5ff0f095fcdec92f6c0ea03c68e0112a8288836ac244d7a2d0a"
-HOST_PACKAGE_SHA256 = "222953c7b0d286ca7726912c638da75dcd49a2b3d197bef2c586cd9f3ac65efe"
+HOST_ELF_SHA256 = "6c4ff436c40826274ab8cb8803992ba05398be89b084fa381f80a083f628ea42"
+HOST_PACKAGE_SHA256 = "403caee3442f7faa04d822db9f75b096dd26c1ee5c467a2b93037528e8ca22b1"
 
 
 def sha(data: bytes) -> str:

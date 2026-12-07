@@ -134,17 +134,26 @@ class DesktopUpdateTests(unittest.TestCase):
             loaded, data = service.prepare_audio_import_execution(plan['digest'])
             self.assertEqual(loaded['target']['slot'],10)
             self.assertEqual(data,normalize_camera_clip(pcm_wav()))
-            self.assertEqual(loaded['candidate']['duration_ms'],350)
+            self.assertEqual(loaded['candidate']['duration_ms'],1)
             self.assertEqual(loaded['candidate']['sample_rate'],24000)
-            self.assertEqual(loaded['candidate']['bytes'],44+8400*2)
-            over_long = Path(folder)/'over350ms.wav'
+            self.assertEqual(loaded['candidate']['bytes'],46)
+            one_sec = Path(folder)/'one_sec.wav'
             import struct
-            long_payload = b'\x01\x00' * 12000
+            one_sec_payload = b'\x01\x00' * 24000
+            one_sec.write_bytes(
+                b'RIFF' + (len(one_sec_payload) + 36).to_bytes(4, 'little') + b'WAVEfmt '
+                + struct.pack('<IHHIIHH', 16, 1, 1, 24000, 48000, 2, 16)
+                + b'data' + len(one_sec_payload).to_bytes(4, 'little') + one_sec_payload)
+            plan_1s = service.plan_audio_import('local', path=str(one_sec), target_slot=3)
+            self.assertEqual(plan_1s['candidate']['duration_ms'], 1000)
+            self.assertEqual(plan_1s['candidate']['bytes'], 44 + 24000 * 2)
+            over_long = Path(folder)/'over2s.wav'
+            long_payload = b'\x01\x00' * 49000
             over_long.write_bytes(
                 b'RIFF' + (len(long_payload) + 36).to_bytes(4, 'little') + b'WAVEfmt '
                 + struct.pack('<IHHIIHH', 16, 1, 1, 24000, 48000, 2, 16)
                 + b'data' + len(long_payload).to_bytes(4, 'little') + long_payload)
-            with self.assertRaisesRegex(ValueError, '350 毫秒'):
+            with self.assertRaisesRegex(ValueError, '时长超过限制|最长 2 秒'):
                 service.plan_audio_import('local', path=str(over_long), target_slot=3)
             with self.assertRaises(ValueError):
                 service.plan_audio_import('local',path=str(path),target_slot=0)

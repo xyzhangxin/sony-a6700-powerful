@@ -23,6 +23,26 @@ from .host_diagnostics import observe_exception
 
 sha=lambda data:hashlib.sha256(data).hexdigest()
 
+
+def _feature_target_revision(feature_id: str, carrier_target: int) -> int:
+    """Return the minimum carrier revision where `feature_id` matches the packaged code.
+
+    Revision 13 only upgraded custom_shutter_sound (2-second variable-length audio);
+    fl23, creative_look_names, and cine_ei are bit-for-bit identical to revision 12.
+    """
+    if carrier_target == 13 and feature_id != 'custom_shutter_sound':
+        return 12
+    return carrier_target
+
+
+# Exact v0.5.5 (rev=12) CP sector preimages for entries 17..19, which only changed in
+# rev=13 to support 2-second variable-length custom shutter sound. FL23 itself is unchanged.
+_REV12_CUSTOM_SOUND_CP_PREVIOUS_DIGESTS = frozenset((
+    '056f0f6420c45fa1c26e4e6f11633236da7896f0afc48e63f8a6645055b9ff09',
+    '29975fed94a355ccb5269814f0946aeca821779875686a611b1b26a20104bd0f',
+    'f768952300865bbfb264fbe8c42d8ca5a68596ac3a143dd50fa988cc053fbeb1',
+))
+
 # These exact carriers publish FL23's menu lookups before the custom sound
 # stage compares them with its factory preimages. Keep them recognizable so
 # a device already running one can close either feature using the same tool.
@@ -119,7 +139,7 @@ class Package:
                         raise DeviceError(failure)
         revision=self.manifest.get('carrier_revision',1)
         legacy=self.manifest.get('legacy_carriers',{})
-        if type(revision) is not int or not 1<=revision<=12:
+        if type(revision) is not int or not 1<=revision<=13:
             raise DeviceError('FL23 功能包版本清单不匹配')
         if legacy:
             if revision<2:raise DeviceError('FL23 功能包版本清单不匹配')
@@ -128,7 +148,7 @@ class Package:
                          for f,data in self.carriers.items()}
         for ident,row in legacy.items():
             numeric=int(ident)
-            expected_flags=(numeric&7) if numeric>=256 else (numeric&3)
+            expected_flags=(numeric&15) if numeric>=256 else (numeric&3)
             expected_rev=(numeric>>8) if numeric>=256 else 1
             if (row.get('flags')!=expected_flags or row.get('revision')!=expected_rev or
                     not 1<=expected_rev<revision or
@@ -196,6 +216,7 @@ def plan_blocks(package,sectors,action):
     resident_states=[];native_states=[];cp_states=[];cp_gamma_states=[];cp_native_only_states=[]
     after=[];changes=0
     cp_update_pending=False
+    fl23_cp_update_pending=False
     for row,raw,mask in zip(package.profile.entries,sectors,package.profile.masks()):
         normalized=bytes(0 if mask[i//8]&(1<<(i%8)) else v for i,v in enumerate(raw))
         if sha(normalized)!=row['unmanaged_sha256']:raise DeviceError('FL23 非目标内容发生变化')
@@ -204,10 +225,14 @@ def plan_blocks(package,sectors,action):
         native_only=bool(row.get('native_only'))
         sector_state=None
         if 'sector_states' in row:
-            sector_state=row['sector_states'].get(sha(raw))
+            raw_digest=sha(raw)
+            sector_state=row['sector_states'].get(raw_digest)
             if sector_state not in ('disabled','enabled','previous'):
                 raise DeviceError('FL23 当前扇区与已验证的完整版本不匹配')
-            cp_update_pending |= sector_state=='previous'
+            if sector_state=='previous':
+                cp_update_pending=True
+                if raw_digest not in _REV12_CUSTOM_SOUND_CP_PREVIOUS_DIGESTS:
+                    fl23_cp_update_pending=True
         for edit in row['edits']:
             at=edit['offset'];old=bytes.fromhex(edit['disabled']);new=bytes.fromhex(edit['enabled']);actual=raw[at:at+len(old)]
             allowed=(old,new,*(bytes.fromhex(v) for v in edit.get('legacy',[])))
@@ -241,6 +266,7 @@ def plan_blocks(package,sectors,action):
         cp=combined(cp_states),
         cp_legacy_gamma=cp_legacy_gamma,
         cp_update_pending=cp_update_pending,
+        fl23_cp_update_pending=fl23_cp_update_pending,
         changed_bytes=changes,
     ),after
 
@@ -663,10 +689,12 @@ def inspect(session):
         if flags & 1 and state == 'partial' and unit_original and fl23_blocks_enabled and detail['startup'] == 'enabled':
             row['reinstallable'] = True
             row['inspection_note'] = '已识别载体与原始 CP 参数组合，可确认后关闭并重装本版。'
-    target=getattr(session.package,'manifest',{}).get('carrier_revision',1)
+    carrier_target=getattr(session.package,'manifest',{}).get('carrier_revision',1)
+    fl23_target=_feature_target_revision('fl23', carrier_target)
     installed=file.get('revision',1) if enabled else 0 if disabled else None
-    update_available=enabled and (installed<target or detail['cp_update_pending'])
-    row.update(installed_revision=installed,target_revision=target,
+    update_available=enabled and (installed<fl23_target or bool(detail.get('fl23_cp_update_pending')))
+    row.update(installed_revision=installed,target_revision=fl23_target,
+        carrier_target_revision=carrier_target,
         update_available=update_available,
         update_state=('available' if update_available else 'current') if enabled else 'uninstalled' if disabled else 'unknown')
     return row,detail,before,units,file,selected
@@ -920,20 +948,38 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                               state=detail['custom_sound_state'],available=True))
         if has_cine_ei:
             items.append(dict(id='cine_ei',name=FEATURES[3]['name'],state=detail['cine_ei_state'],available=True))
+        carrier_target = getattr(package, 'manifest', {}).get('carrier_revision', 1)
         revision = detail.get('observed_carrier_revision')
-        if revision:
-            for item in items:
-                if bits[item['id']] & detail['flags']:
-                    item['observed_carrier_revision'] = revision
-                    item['carrier_revision_label'] = ('历史载体' if revision < row['target_revision'] else
-                                                      '本版载体' if revision == row['target_revision'] else '机身载体')
-        target = getattr(package, 'manifest', {}).get('carrier_revision', 1)
+        in_place_rev12_sound_upgrade = bool(
+            carrier_target == 13
+            and revision == 12
+            and (detail['flags'] & 4)
+            and all(item['state'] in ('enabled', 'disabled') for item in items)
+            and detail.get('startup') == 'enabled'
+        )
         for item in items:
-            item['reinstall_required'] = bool(
-                item.get('reinstallable') or
-                (item['state'] == 'enabled' and revision and revision < target))
-            if item['reinstall_required']:
+            item_target = _feature_target_revision(item['id'], carrier_target)
+            if revision and (bits[item['id']] & detail['flags']):
+                item['observed_carrier_revision'] = revision
+                item['target_revision'] = item_target
+                item['carrier_revision_label'] = (
+                    '历史载体' if revision < item_target else
+                    '本版载体' if revision <= carrier_target else '机身载体'
+                )
+            if item['id'] == 'custom_shutter_sound' and in_place_rev12_sound_upgrade and item['state'] == 'enabled':
+                item['reinstall_required'] = False
+                item['in_place_update'] = True
                 item['update_available'] = True
+                item['inspection_note'] = '可原位无损升级至 2 秒变长快门声（修订 13），完整保留现有 1～10 号音频槽。'
+            else:
+                needs_reinstall = bool(
+                    item.get('reinstallable') or
+                    (item['state'] == 'enabled' and revision and revision < item_target)
+                )
+                item['reinstall_required'] = needs_reinstall
+                item['in_place_update'] = False
+                if needs_reinstall:
+                    item['update_available'] = True
         return items
     try:
         with service_files(backend,run,trace=trace) as invoke:
@@ -1060,7 +1106,8 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                 final,fd,_,final_units,final_file,_=inspect(session);final_rows=rows(final,fd)
                 if fd['flags']!=current or fd.get('custom_sound_state')!='enabled':
                     raise DeviceError('无损恢复后功能包最终状态不一致')
-                if repair_update and (final_file.get('revision',1)<target_rev or final.get('update_available')):
+                if repair_update and (final_file.get('revision',1)<target_rev or final.get('update_available')
+                                      or any(r.get('update_available') for r in final_rows if r['id'] == 'custom_shutter_sound')):
                     raise DeviceError('自定义快门声升级独立回读未通过')
                 if final_units!=units:raise DeviceError('无损恢复改变了原有 CP 参数')
                 result.update(status='completed',verified=True,final_features=final_rows,restart_required=True,
@@ -1076,7 +1123,10 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                 installed_rev=file.get('revision',1)
                 repair_update=action=='unlock' and (
                     (bool(target&1) and row.get('update_available',False)) or
-                    (bool(target) and file['present'] and installed_rev<target_rev and any(bits[f]&current for f in selected))
+                    (bool(target) and file['present'] and any(
+                        (bits[f]&current) and installed_rev<_feature_target_revision(f, target_rev)
+                        for f in selected
+                    ))
                 )
                 if target==current and not legacy_close and not repair_update and not menu_needs_work:
                     result.update(status='no-op',verified=True,final_features=observed)
@@ -1157,7 +1207,9 @@ def perform_options(package,backend,action,directory,progress,features=None,*,va
                     final,fd,_,final_units,_,_=inspect(session);final_rows=rows(final,fd)
                     if fd['flags']!=target or any(r['state']!=('enabled' if target&bits[r['id']] else 'disabled') for r in final_rows):
                         raise DeviceError('功能包组合最终状态不一致')
-                    if repair_update and final.get('update_available'):raise DeviceError('FL23 修复包版本独立回读未通过')
+                    if repair_update and (final.get('update_available')
+                                          or any(r.get('update_available') for r in final_rows if r['id'] in selected)):
+                        raise DeviceError('功能包升级版本独立回读未通过')
                     if not (current^target)&1 and not legacy_close and final_units!=units:
                         raise DeviceError('功能包更新改变了原有 CP 参数')
                     result['plan']['changed_bytes']=changed+menu_changed

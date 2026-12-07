@@ -4,6 +4,7 @@ import AppKit
 struct CameraDisconnectControl: View {
     @ObservedObject var model: PreviewModel
     var showsAction = true
+    var toolbarHeight: CGFloat? = nil
 
     var body: some View {
         let result = model.state?.camera_disconnect
@@ -15,11 +16,26 @@ struct CameraDisconnectControl: View {
             } else {
                 let pending = model.pendingAction == "disconnect_camera"
                 if showsAction {
-                    Button(pending ? "正在断开…" : result == nil ? "断开相机" : "重新确认断开") {
-                        model.send("disconnect_camera")
+                    if let h = toolbarHeight {
+                        Button(pending ? "正在断开…" : result == nil ? "断开相机" : "重新确认断开") {
+                            model.send("disconnect_camera")
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(UI.accent)
+                        .padding(.horizontal, 12)
+                        .frame(height: h)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(UI.accent.opacity(0.28), lineWidth: 1))
+                        .opacity((model.isBusy || model.serviceExited) ? 0.42 : 1)
+                        .disabled(model.isBusy || model.serviceExited)
+                    } else {
+                        Button(pending ? "正在断开…" : result == nil ? "断开相机" : "重新确认断开") {
+                            model.send("disconnect_camera")
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .disabled(model.isBusy || model.serviceExited)
                     }
-                    .buttonStyle(.bordered).controlSize(.small)
-                    .disabled(model.isBusy || model.serviceExited)
                 }
                 if let warning = result?.cleanup_warning {
                     Text(warning).textSelection(.enabled)

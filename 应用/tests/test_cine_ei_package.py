@@ -93,7 +93,7 @@ class CineEiCoreAndCloseGuardTests(unittest.TestCase):
         self.assertTrue(cine_ei_availability())
         pkg = Package()
         self.assertEqual(set(pkg.carriers), set(range(1, 16)))
-        self.assertEqual(pkg.manifest['carrier_revision'], 12)
+        self.assertEqual(pkg.manifest['carrier_revision'], 13)
         for flag, raw in pkg.carriers.items():
             self.assertLessEqual(len(raw), 2097664, f'carrier {flag} exceeds /setting/fl23 capacity')
 

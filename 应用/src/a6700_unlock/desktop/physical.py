@@ -568,8 +568,14 @@ class PhysicalService:
                 if not isinstance(device_identity, str) or not device_identity:
                     raise ValueError('当前会话缺少认证前机身身份，请重新连接相机后再导入。')
             backend.progress = progress
-            from ..custom_sound_executor import prepare_slot_update, execute_slot_update, preserved_slot_backend
-            from ..custom_sound_executor import validate_slot_binding
+            from ..custom_sound_executor import (
+                adapt_slot_candidate_for_host,
+                execute_slot_update,
+                prepare_slot_update,
+                preserved_slot_backend,
+                validate_slot_binding,
+            )
+            from ..custom_sound_binding import host_audio_policy
             read_binding = getattr(backend, 'read_custom_sound_binding', None)
             if not callable(read_binding):
                 raise ValueError('当前适配器尚不支持新鲜机身／加载器绑定，不能导入声音。')
@@ -577,6 +583,13 @@ class PhysicalService:
             validate_slot_binding(binding, self.profile.digest)
             if binding.device_identity_sha256 != device_identity:
                 raise ValueError('加载器绑定与认证前机身身份不一致。')
+            policy = host_audio_policy(binding.package_sha256)
+            plan, candidate = adapt_slot_candidate_for_host(
+                plan,
+                candidate,
+                max_duration_ms=policy['max_duration_ms'],
+                pad_legacy_350ms=policy['pad_legacy_350ms'],
+            )
             from ..operations import make_directory
             service_run = Path(directory) / 'runs' / ('audio-import-service-' + uuid.uuid4().hex)
             make_directory(service_run)

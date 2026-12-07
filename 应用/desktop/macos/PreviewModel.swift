@@ -34,7 +34,9 @@ struct FeatureRow: Decodable, Identifiable {
     let carrier_revision_label: String?
     let inspection_note: String?
     let update_available: Bool?
+    let in_place_update: Bool?
     let selectable_actions: [String]?
+    let selection_visuals: [String: String]?
     let close_notice: String?
     let requires: [String]?
     let available: Bool?; let unavailable_reason: String?
@@ -42,6 +44,13 @@ struct FeatureRow: Decodable, Identifiable {
     func canSelect(_ action: String) -> Bool {
         if let selectable_actions { return selectable_actions.contains(action) }
         return isAvailable && (action == "unlock" ? state != "enabled" || update_available == true : state != "disabled")
+    }
+    func selectionVisual(_ action: String) -> String {
+        if let visual = selection_visuals?[action] { return visual }
+        if !isAvailable { return "unavailable" }
+        if canSelect(action) { return "selectable" }
+        if action == "unlock" && state == "enabled" { return "satisfied_enabled" }
+        return "satisfied_disabled"
     }
 }
 struct BackupRow: Decodable, Identifiable {
@@ -428,6 +437,12 @@ final class PreviewModel: ObservableObject {
     var customSoundState: String { state?.custom_sound?.state ?? "unknown" }
     var electronicSoundUnlocked: Bool { electronicSoundState == "enabled" }
     var customSoundUnlocked: Bool { customSoundState == "enabled" }
+    var customSoundUpdateAvailable: Bool {
+        state?.features.first(where: { $0.id == "custom_shutter_sound" })?.update_available == true
+    }
+    var customSoundInPlaceUpdate: Bool {
+        state?.features.first(where: { $0.id == "custom_shutter_sound" })?.in_place_update == true
+    }
     var customSoundRecoverable: Bool {
         physicalMode && customSoundState == "error"
             && (state?.custom_sound?.installable == true)
@@ -1554,7 +1569,7 @@ final class PreviewModel: ObservableObject {
         invalidateAudioImportPlan()
     }
 
-    func startMarketSoundImport(_ sound: MarketSound, slot: Int, targetName: String? = nil) {
+    func startMarketSoundImport(_ sound: MarketSound, slot: Int, targetName: String? = nil, resolvedLocalURL: URL? = nil) {
         guard !isBusy, (1...10).contains(slot) else { return }
         invalidateAudioImportPlan()
         audioImportSlot = slot
@@ -1579,6 +1594,22 @@ final class PreviewModel: ObservableObject {
                 "slot": slot,
                 "package_id": packageID,
                 "sound_id": soundID,
+            ]
+            if let customName, !customName.isEmpty {
+                extra["filename"] = customName
+            }
+            send("plan_audio_import", extra: extra)
+        case .community:
+            guard let localURL = resolvedLocalURL else {
+                audioImportFlowActive = false
+                audioImportFlowMessage = ""
+                audioExecuteError = "社区快门声尚未下载校验，无法生成导入计划。"
+                return
+            }
+            var extra: [String: Any] = [
+                "source": "local",
+                "slot": slot,
+                "path": localURL.path,
             ]
             if let customName, !customName.isEmpty {
                 extra["filename"] = customName

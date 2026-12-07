@@ -11,17 +11,41 @@ from .package_installation import PackageBinding
 def assets():
     root = files('a6700_unlock').joinpath('data/native/custom-sound-binding')
     raw_manifest = root.joinpath('manifest.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '6709caa850e2bf9504121c482b2af0b7301f240c76d7c99eb30c1271e0b04e2d':
+    if hashlib.sha256(raw_manifest).hexdigest() != '9571c49b7a775d0bd3c75c5099185aebbb3f09c41b8b3e1ba902c1ff39fa2c83':
         raise DeviceError('声音加载器观察清单不匹配')
     manifest = json.loads(raw_manifest)
     if (manifest.get('schema') != 'a6700.custom-sound-binding/1'
-            or manifest.get('host_sha256') != '799c133ff8fdf5ff0f095fcdec92f6c0ea03c68e0112a8288836ac244d7a2d0a'
-            or manifest.get('files', {}).get('probe.elf') != 'b1147b17ee9c4469598768c06fcc299150c09baf7c02fdc7cfa251c1bd667f4f'):
+            or manifest.get('host_sha256') != '6c4ff436c40826274ab8cb8803992ba05398be89b084fa381f80a083f628ea42'
+            or manifest.get('files', {}).get('probe.elf') != 'ad4e76c8cd3312d81b9b01293ebcab65b53f3ccfd50d558ccd30fc02b45a2c8c'):
         raise DeviceError('不支持的声音加载器观察版本')
     for name, digest in manifest['files'].items():
         if '/' in name or name.startswith('.') or hashlib.sha256(root.joinpath(name).read_bytes()).hexdigest() != digest:
             raise DeviceError('声音加载器观察资源不匹配')
     return manifest, root.joinpath('probe.elf').read_bytes()
+
+
+def host_audio_policy(host_sha256, manifest=None):
+    """Return audio duration and legacy padding policy for a live host SHA-256."""
+    if manifest is None:
+        manifest, _ = assets()
+    if isinstance(manifest, dict):
+        if host_sha256 == manifest.get('host_sha256'):
+            return dict(max_duration_ms=int(manifest.get('max_audio_ms', 2000)),
+                        pad_legacy_350ms=False)
+        pin = manifest.get('pin_host')
+        if isinstance(pin, dict) and host_sha256 == pin.get('host_sha256'):
+            return dict(max_duration_ms=int(pin.get('max_audio_ms', 2000)),
+                        pad_legacy_350ms=False)
+        for legacy in (manifest.get('legacy_hosts') or {}).values():
+            if isinstance(legacy, dict) and host_sha256 == legacy.get('host_sha256'):
+                return dict(max_duration_ms=int(legacy.get('max_audio_ms', 350)),
+                            pad_legacy_350ms=True)
+    return dict(max_duration_ms=350, pad_legacy_350ms=False)
+
+
+def host_max_audio_duration_ms(host_sha256, manifest=None):
+    """Return the maximum supported shutter sound duration (ms) for a live host SHA-256."""
+    return host_audio_policy(host_sha256, manifest=manifest)['max_duration_ms']
 
 
 def request(nonce):
@@ -249,14 +273,24 @@ def diagnose_status8(raw, manifest=None):
 
 
 def _matched_host_profile(manifest, receipt_hex):
-    pin = manifest.get('pin_host') if isinstance(manifest, dict) else None
+    if not isinstance(manifest, dict):
+        return manifest
+    receipts = manifest.get('receipts') or {}
+    legacy = manifest.get('legacy_receipts') or {}
+    pin = manifest.get('pin_host')
     if isinstance(pin, dict):
-        receipts = manifest.get('receipts') or {}
         pin_receipts = {receipts.get(str(flag)) for flag in pin.get('flags', ()) if receipts.get(str(flag))}
-        legacy = manifest.get('legacy_receipts') or {}
         pin_receipts.update(legacy[key] for key in pin.get('legacy_ids', ()) if key in legacy)
         if receipt_hex in pin_receipts:
             return pin
+    legacy_hosts = manifest.get('legacy_hosts')
+    if isinstance(legacy_hosts, dict):
+        for profile in legacy_hosts.values():
+            if not isinstance(profile, dict):
+                continue
+            leg_receipts = {legacy[key] for key in profile.get('legacy_ids', ()) if key in legacy}
+            if receipt_hex in leg_receipts:
+                return profile
     return manifest
 
 
@@ -322,7 +356,7 @@ def parse(raw, nonce, manifest, identity, profile):
             parent=values['dmm.arena.parent.handle']
             require(bool(parent)==bool(used))
             if parent:
-                require(values['dmm.arena.parent.capacity']>=11*12288
+                require(values['dmm.arena.parent.capacity']>=host.get('min_arena_bytes', 11*12288)
                         and values['dmm.arena.parent.bus_address']>0
                         and values['dmm.arena.canonical_base']>0
                         and values['dmm.arena.canonical_base']%4096==0)

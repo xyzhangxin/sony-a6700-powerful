@@ -190,8 +190,8 @@ def build(recipe_path,carrier_path,sha_header,*,destination=None,variants_path=N
         if not legacy or not {1,2,3}<=set(variants):raise ValueError('Legacy carriers require the FL23 combinations')
         for ident,row in legacy.items():
             key=int(ident)
-            if (key<256 or row.get('flags')!=key&7 or row.get('revision')!=key>>8 or
-                row.get('revision') not in (1,2,3,4,5,6,7,8,9,10,11) or row.get('flags') not in variants or
+            if (key<256 or row.get('flags')!=key&15 or row.get('revision')!=key>>8 or
+                row.get('revision') not in (1,2,3,4,5,6,7,8,9,10,11,12) or row.get('flags') not in variants or
                     type(row.get('bytes')) is not int or not 1024<=row['bytes']<=2098176 or
                     not isinstance(row.get('sha256'),str) or len(row['sha256'])!=64 or
                     len(bytes.fromhex(row['sha256']))!=32 or row['sha256'] in {sha(v) for v in variants.values()}):

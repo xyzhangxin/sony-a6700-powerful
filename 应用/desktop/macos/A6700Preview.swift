@@ -158,13 +158,13 @@ struct PreviewView: View {
                 Toggle("分享使用统计", isOn: Binding(
                     get: { model.state?.usage?.enabled == true },
                     set: { model.send("set_usage", extra: ["enabled": $0]) }
-                )).toggleStyle(.checkbox)
+                )).toggleStyle(BrandCheckboxStyle())
                     .disabled(model.state?.usage == nil || model.isBusy)
                 Divider()
                 Toggle("自动上传脱敏故障报告", isOn: Binding(
                     get: { model.state?.automatic_failure_feedback == true },
                     set: { model.send("set_automatic_failure_feedback", extra: ["enabled": $0]) }
-                )).toggleStyle(.checkbox)
+                )).toggleStyle(BrandCheckboxStyle())
                     .disabled(model.state?.automatic_failure_feedback == nil || model.isBusy)
                 Text("默认开启。失败时发送本次脱敏预检、写入计划、操作结果和最近的请求及回包状态。连接故障还记录 USB 模式与产品型号、驱动类别与系统错误编号。报告不含邮箱，保留 30 天。")
                     .font(.system(size: 12)).foregroundColor(UI.muted)
@@ -309,7 +309,7 @@ struct PreviewView: View {
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("演示场景与连接设置").disabled(busy)
+                .buttonStyle(.plain).instantTooltip("演示场景与连接设置").disabled(busy)
                 .accessibilityLabel("演示设置")
                 .popover(isPresented: $demoSettings, arrowEdge: .bottom) {
                     DemoSettingsPanel(model: model) { demoSettings = false }
@@ -377,6 +377,7 @@ struct PreviewView: View {
             }.menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .instantTooltip("帮助与版本")
                 .accessibilityLabel("帮助与版本")
                 .overlay(alignment: .topTrailing) {
                     if model.updateAvailable {
@@ -427,7 +428,7 @@ struct PreviewView: View {
                 }
                 Spacer(minLength: 8)
                 Toggle("我已阅读风险说明，并完成以上相机设置", isOn: $preparationAcknowledged)
-                    .toggleStyle(.checkbox).font(.system(size: 12)).accessibilityLabel("阅读与相机准备确认")
+                    .toggleStyle(BrandCheckboxStyle()).font(.system(size: 12)).accessibilityLabel("阅读与相机准备确认")
                 Button(physicalMode ? "连接并检查相机" : "检查演示设备") {
                     if model.state?.checked == true && model.state?.environment.ready == true {
                         model.send("prepare_and_inspect", extra: ["acknowledged": true, "prepared": true])
