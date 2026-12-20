@@ -33,6 +33,7 @@ Firmware modification can cause data loss or prevent the camera from booting, an
 | [应用/powerbox-installer/](应用/powerbox-installer/) | PowerBox Installer (macOS / Windows) setup and migration tool source |
 | [应用/services/cloud/](应用/services/cloud/) | Community shutter sound, LUT stats, and diagnostics Cloudflare Worker source |
 | [应用/](应用/) | Powerful6700 application source, tests and documentation |
+| [Pico wiring guide](硬件说明.md) | RP2040 Pico parts list, VBUS wiring diagram and pre-power checks (in Chinese) |
 | [源码/](源码/) | Independent Pico research source |
 | [已验证文件/](已验证文件/) | Fixed boot files, source references, hashes and licenses |
 

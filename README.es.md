@@ -31,6 +31,7 @@ Modificar el firmware puede causar pérdida de datos o impedir que la cámara ar
 | [应用/powerbox-installer/](应用/powerbox-installer/) | Código fuente de PowerBox Installer (macOS / Windows) |
 | [应用/services/cloud/](应用/services/cloud/) | Código del servicio cloud de sonidos de obturador, estadísticas de LUT y diagnóstico |
 | [应用/](应用/) | Código fuente, pruebas y documentación de Powerful6700 |
+| [Guía de cableado de Pico](硬件说明.md) | Lista de materiales, diagrama de cableado de VBUS y comprobaciones antes de conectar la alimentación (en chino) |
 | [源码/](源码/) | Código de investigación independiente para Pico |
 | [已验证文件/](已验证文件/) | Archivos fijos de arranque, referencias de código, hashes y licencias |
 

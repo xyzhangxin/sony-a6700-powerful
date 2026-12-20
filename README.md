@@ -4,7 +4,7 @@
 
 Sony A6700 固件、USB 维护协议与无线插件基座的个人研究项目。
 
-[下载 PowerBox 助手 1.0.5（推荐 · 最新版）](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest) · [PowerBox 在线无线控制台](https://pb.susukele.com) · [Powerful6700 官网](https://6700.susukele.com) · [应用源码](应用/) · [Pico 源码](源码/)
+[下载 PowerBox 助手 1.0.5（推荐 · 最新版）](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest) · [PowerBox 在线无线控制台](https://pb.susukele.com) · [Powerful6700 官网](https://6700.susukele.com) · [应用源码](应用/) · [Pico 接线](硬件说明.md) · [Pico 源码](源码/)
 
 ## PowerBox 1.0.5（推荐 · 无线升级与写入）
 
@@ -33,6 +33,7 @@ Powerful6700 通过 USB 维护接口读取相机状态，并按机型和固件�
 | [应用/powerbox-installer/](应用/powerbox-installer/) | PowerBox 助手（macOS / Windows）跨平台安装与迁移器源码 |
 | [应用/services/cloud/](应用/services/cloud/) | 社区快门声、LUT 统计与诊断云端 Worker 服务源码 |
 | [应用/](应用/) | Powerful6700 桌面应用源码、测试与文档 |
+| [Pico 接线说明](硬件说明.md) | RP2040 Pico 材料清单、VBUS 接线图、实物照片与通电前检查 |
 | [源码/](源码/) | 独立 Pico / Fastboot 研究源码 |
 | [已验证文件/](已验证文件/) | 固定引导文件、源码出处、校验值与许可 |
 
