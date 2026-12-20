@@ -1,0 +1,1943 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Powerful6700 Cloud API",
+    "version": "0.2.0",
+    "description": "No camera access. Anonymous public writes are not proof of genuine installations. Feedback may include a private, bounded ZIP artifact alongside structured metadata."
+  },
+  "servers": [
+    {
+      "url": "https://powerful6700-api.susukele.com",
+      "description": "Public client API"
+    }
+  ],
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Service version only"
+          }
+        }
+      }
+    },
+    "/v1/contracts/schema.json": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Canonical request JSON schema"
+          }
+        }
+      }
+    },
+    "/v1/updates/{channel}/index.json": {
+      "get": {
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "stable",
+                "testing"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ed25519 signed envelope; clients MUST verify their pinned key, sequence, expiry and package compatibility."
+          },
+          "304": {
+            "description": "Use previously validated exact ETag content"
+          },
+          "503": {
+            "description": "No valid signed index configured"
+          }
+        }
+      }
+    },
+    "/v1/shutter-sounds": {
+      "get": {
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "popular",
+                "recent",
+                "favorites"
+              ],
+              "default": "popular"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5000,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published community shutter sounds with install/favorite counts and builtin_stats"
+          },
+          "400": {
+            "description": "Invalid query parameters"
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShutterSoundUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical sound_id, audio bytes and delete token already published"
+          },
+          "201": {
+            "description": "Validated canonical 24kHz 16-bit mono PCM WAV published to marketplace"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "410": {
+            "description": "Sound ID was hidden or deleted"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/shutter-sounds/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Uploader-owned sound removed and WAV blob deleted"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "404": {
+            "description": "Unknown ID or wrong delete token"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/shutter-sounds/{id}/audio": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canonical 24kHz 16-bit mono PCM WAV audio",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged ETag"
+          },
+          "404": {
+            "description": "Unknown, hidden or deleted sound"
+          }
+        }
+      }
+    },
+    "/v1/shutter-sounds/{id}/favorite": {
+      "put": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShutterSoundFavorite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-instance deduplicated favorite state updated with authoritative favorite_count"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "404": {
+            "description": "Unknown or unavailable sound"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/shutter-sounds/{id}/install": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShutterSoundInstall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent retry or same-day instance deduplication"
+          },
+          "201": {
+            "description": "Verified physical camera installation recorded and install_count updated"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "404": {
+            "description": "Unknown or unavailable sound"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/looks/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Aggregate look install and favorite counts keyed by 64-hex SHA-256"
+          }
+        }
+      }
+    },
+    "/v1/looks/{id}/favorite": {
+      "put": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookFavorite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-instance deduplicated look favorite state updated with authoritative favorite_count"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "404": {
+            "description": "Invalid look SHA-256"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/looks/{id}/install": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookInstall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent retry or same-day instance deduplication"
+          },
+          "201": {
+            "description": "Verified physical camera look write recorded and install_count updated"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "404": {
+            "description": "Invalid look SHA-256"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/admin/shutter-sounds": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "published",
+                "hidden",
+                "deleted"
+              ],
+              "default": "all"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Community shutter sound moderation list"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/admin/shutter-sounds/{id}/audio": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Audition published or hidden sound WAV",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Absent or deleted"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/admin/shutter-sounds/{id}": {
+      "patch": {
+        "security": [
+          {
+            "adminWrite": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShutterSoundModeration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moderation state updated and audited"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Unknown sound"
+          },
+          "410": {
+            "description": "Deleted sound cannot be restored"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/telemetry/events": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical event already accepted"
+          },
+          "201": {
+            "description": "Event persisted and deduplicated by event_id"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/telemetry/install": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Installation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing instance updated, daily fact deduplicated"
+          },
+          "201": {
+            "description": "New reported instance accepted"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "410": {
+            "description": "Instance deletion tombstone present"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      },
+      "delete": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteInstallation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Instance removed or tombstoned; anonymous historical aggregates retained"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/feedback": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Feedback"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same ID, exact bytes and credential already accepted"
+          },
+          "201": {
+            "description": "Persisted report with feedback_id, status=received, expires_at"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "410": {
+            "description": "Deleted, expired or failed report cannot be revived"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/feedback/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Private object removed, deletion tombstone retained"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "404": {
+            "description": "Unknown ID or wrong secret"
+          },
+          "409": {
+            "description": "ID already bound to different content/credential"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/admin/stats": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "enum": [
+                1,
+                7,
+                30
+              ],
+              "default": 7
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "UTC voluntary reported-instance aggregates; small distribution groups merged"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/feedback/{id}/artifact": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same artifact bytes already accepted"
+          },
+          "201": {
+            "description": "Private ZIP artifact stored with SHA-256 and bounded size"
+          },
+          "400": {
+            "description": "Invalid JSON, unknown field, unsupported schema or consent"
+          },
+          "409": {
+            "description": "Artifact content conflicts or JSON report is not ready"
+          },
+          "410": {
+            "description": "Deleted or expired report cannot accept an artifact"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "415": {
+            "description": "JSON only; compressed body rejected"
+          },
+          "429": {
+            "description": "Rate or persisted daily budget exceeded"
+          },
+          "503": {
+            "description": "Paused, unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/admin/feedback/{id}/artifact": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private ZIP attachment, maintainer authenticated and audited",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Absent, expired or deleted"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/feedback/{id}/images/{image_id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated 32-byte random secret as 64 lowercase hex; retain locally; never a global app API key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same image already accepted"
+          },
+          "201": {
+            "description": "Private image streamed to R2 without buffering in Worker memory"
+          },
+          "400": {
+            "description": "Invalid filename, body or content hash"
+          },
+          "404": {
+            "description": "Unknown feedback or wrong delete token"
+          },
+          "409": {
+            "description": "Image conflict or JSON report not ready"
+          },
+          "411": {
+            "description": "Content-Length required"
+          },
+          "413": {
+            "description": "Image exceeds 200MiB"
+          },
+          "415": {
+            "description": "Unsupported image type"
+          },
+          "429": {
+            "description": "Rate, image count or byte budget exceeded"
+          },
+          "503": {
+            "description": "Paused or storage unavailable"
+          }
+        }
+      }
+    },
+    "/v1/admin/feedback/{id}/images": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image metadata list without object paths or delete credentials"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Absent, expired or deleted"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/admin/images/{image_id}": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private image body with original content type",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Absent image"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/admin/feedback": {
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use returned next_cursor unchanged"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "items and next_cursor, excluding private object paths or deletion hashes"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    },
+    "/v1/admin/feedback/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "security": [
+          {
+            "adminRead": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Original JSON, private/no-store, audited"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Absent, expired or deleted"
+          }
+        }
+      },
+      "patch": {
+        "security": [
+          {
+            "adminWrite": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Triage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Classification updated; original report immutable"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      },
+      "servers": [
+        {
+          "url": "https://powerful6700-admin.susukele.com",
+          "description": "Dedicated management host; bearer required"
+        }
+      ]
+    }
+  },
+  "components": {
+    "schemas": {
+      "Installation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "installation_id",
+          "app_version",
+          "platform",
+          "arch",
+          "channel",
+          "consent_version"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "app_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "macos",
+              "windows",
+              "linux"
+            ]
+          },
+          "arch": {
+            "type": "string",
+            "enum": [
+              "arm64",
+              "x64"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "testing"
+            ]
+          },
+          "consent_version": {
+            "enum": [
+              "usage-v1",
+              "usage-default-on-v1"
+            ]
+          }
+        }
+      },
+      "DeleteInstallation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "installation_id"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "Feedback": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "feedback_id",
+          "consent_version",
+          "description",
+          "diagnostic"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "feedback_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "consent_version": {
+            "const": "feedback-v1"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "diagnostic": {
+            "$ref": "#/components/schemas/Diagnostic"
+          }
+        }
+      },
+      "Diagnostic": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app_version",
+          "platform",
+          "arch",
+          "channel",
+          "core_version",
+          "operation_id",
+          "action",
+          "transaction_status",
+          "error_code",
+          "stage_id",
+          "packages",
+          "events"
+        ],
+        "properties": {
+          "app_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "macos",
+              "windows",
+              "linux"
+            ]
+          },
+          "arch": {
+            "type": "string",
+            "enum": [
+              "arm64",
+              "x64"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "testing"
+            ]
+          },
+          "core_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "inspect",
+              "unlock",
+              "close",
+              "update",
+              "diagnose"
+            ]
+          },
+          "transaction_status": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "no_op",
+              "verified",
+              "partial",
+              "uncertain",
+              "rolled_back",
+              "cancelled",
+              "blocked",
+              "error"
+            ]
+          },
+          "error_code": {
+            "type": "string",
+            "enum": [
+              "none",
+              "unknown",
+              "device_missing",
+              "device_busy",
+              "driver_required",
+              "permission_denied",
+              "usb_timeout",
+              "usb_disconnected",
+              "authentication_failed",
+              "guard_mismatch",
+              "unsupported_firmware",
+              "record_failed",
+              "readback_failed",
+              "service_exit_unconfirmed",
+              "cancelled",
+              "internal_error"
+            ]
+          },
+          "stage_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+          },
+          "packages": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/Package"
+            }
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "workflow_sha256": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "package_set_sha256": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "adapter_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "step_id",
+          "phase",
+          "status",
+          "source",
+          "elapsed_ms"
+        ],
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "environment",
+              "preparation",
+              "connect",
+              "inspect",
+              "prepare_settings",
+              "plan",
+              "execute",
+              "verify",
+              "exit",
+              "restart",
+              "wait",
+              "acceptance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "started",
+              "passed",
+              "failed",
+              "unknown",
+              "cancelled",
+              "skipped",
+              "user_confirmed",
+              "observed",
+              "waiting"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "core",
+              "device",
+              "user",
+              "timer"
+            ]
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 604800000
+          },
+          "feature_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+          }
+        }
+      },
+      "Package": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+          },
+          "sha256": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "UsageEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "installation_id",
+          "app_version",
+          "platform",
+          "arch",
+          "channel",
+          "consent_version",
+          "event_id",
+          "kind"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "app_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "macos",
+              "windows",
+              "linux"
+            ]
+          },
+          "arch": {
+            "type": "string",
+            "enum": [
+              "arm64",
+              "x64"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "testing"
+            ]
+          },
+          "consent_version": {
+            "enum": [
+              "usage-v1",
+              "usage-default-on-v1"
+            ]
+          },
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "page_view",
+              "flash_success",
+              "operation_error"
+            ]
+          },
+          "page": {
+            "type": "string",
+            "enum": [
+              "prepare",
+              "features",
+              "progress",
+              "result"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "inspect",
+              "unlock",
+              "close",
+              "restore",
+              "update_fl23",
+              "update_ftp",
+              "takeover"
+            ]
+          }
+        }
+      },
+      "ShutterSoundUpload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "sound_id",
+          "installation_id",
+          "consent_version",
+          "title",
+          "license",
+          "wav_base64"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "sound_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "consent_version": {
+            "const": "shutter-sound-share-v1"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 200
+          },
+          "author": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 40
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            }
+          },
+          "license": {
+            "type": "string",
+            "enum": [
+              "CC0-1.0",
+              "CC-BY-4.0",
+              "CC-BY-SA-4.0",
+              "MIT",
+              "Apache-2.0"
+            ]
+          },
+          "wav_base64": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 180000
+          }
+        }
+      },
+      "ShutterSoundFavorite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "installation_id",
+          "favorited"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "favorited": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ShutterSoundInstall": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "event_id",
+          "installation_id"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "LookFavorite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "installation_id",
+          "favorited"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "favorited": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LookInstall": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "event_id",
+          "installation_id"
+        ],
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "Triage": {
+        "type": "object",
+        "required": [
+          "triage"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "triage": {
+            "enum": [
+              "new",
+              "triaged",
+              "resolved"
+            ]
+          }
+        }
+      },
+      "ShutterSoundModeration": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "published",
+              "hidden",
+              "deleted"
+            ]
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "adminRead": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Maintainer read secret, never shipped to clients"
+      },
+      "adminWrite": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Separate maintainer classification secret"
+      }
+    }
+  }
+}

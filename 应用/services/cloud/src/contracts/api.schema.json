@@ -1,0 +1,617 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "installation_id",
+        "app_version",
+        "platform",
+        "arch",
+        "channel",
+        "consent_version"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "app_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        "arch": {
+          "type": "string",
+          "enum": [
+            "arm64",
+            "x64"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "testing"
+          ]
+        },
+        "consent_version": {
+          "enum": ["usage-v1", "usage-default-on-v1"]
+        }
+      }
+    },
+    "DeleteInstallation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "installation_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "Feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "feedback_id",
+        "consent_version",
+        "description",
+        "diagnostic"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "feedback_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "consent_version": {
+          "const": "feedback-v1"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "diagnostic": {
+          "$ref": "#/$defs/Diagnostic"
+        }
+      }
+    },
+    "Diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app_version",
+        "platform",
+        "arch",
+        "channel",
+        "core_version",
+        "operation_id",
+        "action",
+        "transaction_status",
+        "error_code",
+        "stage_id",
+        "packages",
+        "events"
+      ],
+      "properties": {
+        "app_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        "arch": {
+          "type": "string",
+          "enum": [
+            "arm64",
+            "x64"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "testing"
+          ]
+        },
+        "core_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+        },
+        "operation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "inspect",
+            "unlock",
+            "close",
+            "update",
+            "diagnose"
+          ]
+        },
+        "transaction_status": {
+          "type": "string",
+          "enum": [
+            "not_started",
+            "no_op",
+            "verified",
+            "partial",
+            "uncertain",
+            "rolled_back",
+            "cancelled",
+            "blocked",
+            "error"
+          ]
+        },
+        "error_code": {
+          "type": "string",
+          "enum": [
+            "none",
+            "unknown",
+            "device_missing",
+            "device_busy",
+            "driver_required",
+            "permission_denied",
+            "usb_timeout",
+            "usb_disconnected",
+            "authentication_failed",
+            "guard_mismatch",
+            "unsupported_firmware",
+            "record_failed",
+            "readback_failed",
+            "service_exit_unconfirmed",
+            "cancelled",
+            "internal_error"
+          ]
+        },
+        "stage_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+        },
+        "packages": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/Package"
+          }
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/Event"
+          }
+        },
+        "workflow_sha256": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "package_set_sha256": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "adapter_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+        }
+      }
+    },
+    "Event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "phase",
+        "status",
+        "source",
+        "elapsed_ms"
+      ],
+      "properties": {
+        "step_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "environment",
+            "preparation",
+            "connect",
+            "inspect",
+            "prepare_settings",
+            "plan",
+            "execute",
+            "verify",
+            "exit",
+            "restart",
+            "wait",
+            "acceptance"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "started",
+            "passed",
+            "failed",
+            "unknown",
+            "cancelled",
+            "skipped",
+            "user_confirmed",
+            "observed",
+            "waiting"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "core",
+            "device",
+            "user",
+            "timer"
+          ]
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 604800000
+        },
+        "feature_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+        }
+      }
+    },
+    "Package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "UsageEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "installation_id",
+        "app_version",
+        "platform",
+        "arch",
+        "channel",
+        "consent_version",
+        "event_id",
+        "kind"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "app_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(?:(?:\\.dev|-rc\\.)\\d{1,5})?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        "arch": {
+          "type": "string",
+          "enum": [
+            "arm64",
+            "x64"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "testing"
+          ]
+        },
+        "consent_version": {
+          "enum": ["usage-v1", "usage-default-on-v1"]
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "page_view",
+            "flash_success",
+            "operation_error"
+          ]
+        },
+        "page": {
+          "type": "string",
+          "enum": [
+            "prepare",
+            "features",
+            "progress",
+            "result"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "inspect",
+            "unlock",
+            "close",
+            "restore",
+            "update_fl23",
+            "update_ftp",
+            "takeover"
+          ]
+        }
+      }
+    },
+    "ShutterSoundUpload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "sound_id",
+        "installation_id",
+        "consent_version",
+        "title",
+        "license",
+        "wav_base64"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "sound_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "consent_version": {
+          "const": "shutter-sound-share-v1"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "author": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          }
+        },
+        "license": {
+          "type": "string",
+          "enum": [
+            "CC0-1.0",
+            "CC-BY-4.0",
+            "CC-BY-SA-4.0",
+            "MIT",
+            "Apache-2.0"
+          ]
+        },
+        "wav_base64": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 180000
+        }
+      }
+    },
+    "ShutterSoundFavorite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "installation_id",
+        "favorited"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "favorited": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ShutterSoundInstall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "event_id",
+        "installation_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "LookFavorite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "installation_id",
+        "favorited"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "favorited": {
+          "type": "boolean"
+        }
+      }
+    },
+    "LookInstall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "event_id",
+        "installation_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "installation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      }
+    }
+  }
+}

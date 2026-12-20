@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PowerBox 助手</title>
+  <link rel="icon" type="image/png" href="__APP_ICON_DATA_URI__" />
+  <style>
+/*__INLINE_CSS__*/
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="__APP_ICON_DATA_URI__" alt="PowerBox" />
+        <div class="brand-text">
+          <h1>PowerBox 助手</h1>
+          <span class="sub">A6700 · FW 2.00</span>
+        </div>
+      </div>
+      <span class="ver" id="coreBadge">PowerBox</span>
+    </header>
+
+    <!-- 1. Connect -->
+    <main class="card center-card" id="viewConnect">
+      <div class="usb-pill" id="usbStatusPill" role="status">
+        <span class="dot"></span>
+        <span id="usbStatusText">正在检测 USB…</span>
+      </div>
+      <h2 class="hero-title" id="connectTitle">正在检查连接</h2>
+      <div class="copy"><p class="hero-desc" id="connectDetail">请保持相机开机并连接 USB 数据线</p>
+      <div class="toast hidden" id="connectError" role="alert"></div></div>
+      <button class="btn primary lg" id="btnInspect" disabled>检测中…</button>
+      <div class="footer-links">
+        <button class="link hidden" id="connectHint" aria-expanded="false">连接帮助</button>
+        <button class="link hidden" id="btnRestoreWinDriver">恢复 Windows 正常读卡驱动</button>
+      </div>
+    </main>
+
+    <!-- 2. Dispatch Review -->
+    <main class="card hidden" id="viewReview">
+      <div class="usb-pill" id="modeBanner"><span class="dot"></span><span id="modeTag"></span></div>
+      <h2 class="hero-title" id="modeTitle"></h2>
+      <div class="copy">
+        <p class="hero-desc" id="modeSummary"></p>
+        <section class="hidden" id="blockerSection"><div class="list" id="blockerList"></div></section>
+      </div>
+      <div class="actions">
+        <button class="btn primary lg" id="btnPrimaryAction">继续</button>
+        <button class="btn primary lg hidden" id="btnReinspect">重新检测</button>
+      </div>
+      <button class="link" id="btnBackConnect">返回连接页</button>
+    </main>
+
+    <!-- 3. Progress -->
+    <main class="card center-card hidden" id="viewProgress">
+      <div class="spinner"></div>
+      <h2 class="hero-title" id="progressTitle">正在处理…</h2>
+      <p class="copy hero-desc" id="progressCurrent">请勿拔掉 USB 或关闭相机</p>
+      <details class="log-toggle">
+        <summary>查看日志</summary>
+        <pre class="log-box" id="progressLog"></pre>
+      </details>
+      <p class="hint">操作期间请保持相机供电和 USB 连接。</p>
+    </main>
+
+    <!-- 4. Done -->
+    <main class="card center-card hidden" id="viewDone">
+      <div class="usb-pill ready" id="donePill">
+        <span class="dot"></span>
+        <span id="doneTag">已完成</span>
+      </div>
+      <h2 class="hero-title" id="doneTitle">核心已写入</h2>
+      <div class="copy"><p class="hero-desc" id="doneMessage">已自动打开欢迎页。请拔掉 USB，关机等 10 秒后开机，按页面引导无线连接相机。</p>
+      <div class="warn-line hidden" id="doneWarningBox"></div></div>
+      <div class="actions">
+        <button class="btn primary lg" id="btnOpenMarketDone">打开欢迎页继续 ↗</button>
+        <button class="btn lg hidden" id="btnRestoreWinDriverDone">恢复正常读卡驱动</button>
+      </div>
+      <button class="link" id="btnDoneReset">返回连接页</button>
+    </main>
+
+    <div class="toast hidden" id="errorToast" role="alert"></div>
+  </div>
+  <script>
+/*__INLINE_JS__*/
+  </script>
+</body>
+</html>

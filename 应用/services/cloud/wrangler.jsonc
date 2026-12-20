@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "powerful6700-cloud-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-30",
+  "workers_dev": false,
+  "send_metrics": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "ENVIRONMENT": "local",
+    "FEEDBACK_ENABLED": "false",
+    "TELEMETRY_ENABLED": "false",
+    "SHUTTER_SOUNDS_ENABLED": "false",
+    "FEEDBACK_DAILY_COUNT": "100",
+    "FEEDBACK_DAILY_BYTES": "104857600",
+    "INSTALL_DAILY_NEW": "1000",
+    "SHUTTER_SOUND_DAILY_UPLOADS": "200",
+    "ALLOWED_ORIGINS": "[]"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "powerful6700-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "REPORTS", "bucket_name": "powerful6700-local-private" },
+    { "binding": "SHUTTER_SOUNDS", "bucket_name": "powerful6700-local-shutter-sounds" }
+  ],
+  "ratelimits": [{ "name": "INGRESS_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
+  "triggers": { "crons": ["17 * * * *"] }
+}
