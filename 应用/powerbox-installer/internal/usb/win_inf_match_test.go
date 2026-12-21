@@ -64,3 +64,39 @@ Addservice=libusbK,2,LUsbK_AddService
 		t.Fatalf("non-WinUSB gamepad INF must never match")
 	}
 }
+
+func TestServiceLibusb0INFAndDriverPolicy(t *testing.T) {
+	if !IsAcceptableWindowsDriver("WinUSB") || !IsAcceptableWindowsDriver("libusbk") {
+		t.Fatal("WinUSB and libusbK should be accepted")
+	}
+	if IsAcceptableWindowsDriver("libusb0") || IsAcceptableWindowsDriver("USBSTOR") || IsAcceptableWindowsDriver("") {
+		t.Fatal("libusb0 / USBSTOR / empty must NOT be treated as ready Windows drivers")
+	}
+
+	// Single-device 0x0336 libusb-win32 (libusb0) INF must NOT satisfy WinUSB check,
+	// and MUST be matched by MatchSonyServiceLibusb0INF for clean upgrade.
+	lib0Svc := encodeUTF16LEWithBOM(`
+DeviceName = "Sony A6700 Service"
+DeviceID   = "VID_054C&PID_0336"
+AddService = libusb0, 0x00000002, libusb0_ServiceInstall
+`)
+	if MatchSonyServiceWinUSBINF(lib0Svc) {
+		t.Fatal("0336 libusb0 INF must NOT match MatchSonyServiceWinUSBINF")
+	}
+	if !MatchSonyServiceLibusb0INF(lib0Svc) {
+		t.Fatal("0336 libusb0 INF must match MatchSonyServiceLibusb0INF")
+	}
+	if MatchSonyMSCWinUSBINF(lib0Svc) {
+		t.Fatal("0336 libusb0 INF must NOT match MSC matcher")
+	}
+
+	// Multi-device libusb0 pack must never be deleted.
+	multiLib0 := []byte(`
+Device1 = "VID_054C&PID_0336"
+Device2 = "VID_054C&PID_0CCC"
+AddService = libusb0, 2, libusb0_ServiceInstall
+`)
+	if MatchSonyServiceLibusb0INF(multiLib0) {
+		t.Fatal("multi-device libusb0 INF must never match")
+	}
+}

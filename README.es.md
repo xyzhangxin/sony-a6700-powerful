@@ -4,25 +4,23 @@
 
 Proyecto personal de investigación sobre el firmware, el protocolo de mantenimiento USB y la base inalámbrica de complementos PowerBox para la Sony A6700. El proyecto no tiene relación con Sony.
 
-[Descargar PowerBox Installer 1.0.5 (Recomendado · Última versión)](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest) · [Consola Web Inalámbrica PowerBox](https://pb.susukele.com) · [Sitio de Powerful6700](https://6700.susukele.com) · [Guía completa de la aplicación](应用/README.es.md)
+[Descargar PowerBox Installer 1.0.7 (Recomendado · Última versión)](https://pb.susukele.com/) · [Consola Web Inalámbrica PowerBox](https://pb.susukele.com) · [Sitio de Powerful6700](https://6700.susukele.com) · [Guía completa de la aplicación](应用/README.es.md)
 
-## PowerBox 1.0.5 (Recomendado · Actualizaciones y escritura inalámbricas)
+## PowerBox Installer 1.0.7 · Núcleo 1.0.24
 
-**PowerBox Installer 1.0.5** (con **PowerBox Core 1.0.22** integrado) está disponible para Mac con Apple Silicon (macOS 13 o posterior) y Windows 10/11 x64. Solo es compatible con la **ILCE-6700 con firmware 2.00**.
+Solo para **Sony ILCE-6700 con firmware 2.00**. Descarga el [instalador](https://pb.susukele.com/) para Windows 10/11 x64 o Mac con Apple Silicon y macOS 13 o posterior. Extrae el archivo antes de abrir la aplicación.
 
-Ejecuta PowerBox Installer una sola vez por USB para instalar la base mínima de 13 sectores (los usuarios de Powerful6700 pueden migrar en un clic). Tras la verificación, la cámara realiza un reinicio en frío seguro de forma automática; desconecta el cable USB y gestiona todas las funciones y actualizaciones sin cables desde el navegador en [pb.susukele.com](https://pb.susukele.com).
+- Si desaparece el menú PowerBox o no hay conexión inalámbrica, conecta la cámara por USB en modo de almacenamiento masivo. Cuando el instalador reconozca una versión compatible de 1.0.22 o 1.0.23, selecciona la actualización en un clic. Se conservan los complementos y los ajustes.
+- Si usas la versión 1.0.23 y la conexión funciona, también puedes actualizar el núcleo en la [consola web](https://pb.susukele.com/online/). Usa USB para la primera instalación o para migrar desde Powerful6700.
+- Espera a que el instalador indique que puedes desconectar el cable. Tras el reinicio, revisa la versión y los complementos en Ajustes → PowerBox. Si la recuperación pausa los complementos durante un arranque, espera a que termine y reinicia la cámara normalmente.
 
-### Novedades y correcciones principales
+La consola web permite importar LUT en formato `.cube`. El modo de desarrollador admite complementos firmados con una clave personal. Verifica la clave en la cámara antes del primer uso. Los complementos se actualizan por separado en el catálogo.
 
-- **Actualizaciones y escritura inalámbricas**: instala, activa, desinstala funciones y actualiza el núcleo PowerBox por Wi-Fi desde el navegador tras la instalación inicial por USB, con reinicio en frío en un clic y restauración automática del controlador de lectura SD (`USBSTOR`) en Windows.
-- **Más LUTs integrados (LUTs personalizados próximamente)**: catálogo ampliado de presets de Aspecto Creativo con 10 ranuras, verificación de lectura y recarga en caliente sin reiniciar; **próximamente se abrirá la importación y edición de LUTs personalizados**.
-- **Corrección de reinicios en FL23**: mayor estabilidad y autorrecuperación de FL2/FL3 tras reiniciar, además de instalación conjunta de FL2/FL3 y LUT en un mismo arranque con un solo reinicio en frío.
-- **Mejora del menú de Cine EI**: corrección de la visualización del menú Cine EI / EI rápido, su estado de aislamiento y la consistencia al cambiar de modo, con funcionamiento independiente.
-- **Corrección del sonido de obturador personalizado**: solucionados los fallos de activación del sonido de obturador personalizado como módulo independiente y conectadas las estadísticas globales de descargas/favoritos para sonidos y LUTs.
+[Notas de la versión y código fuente](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
 
 ## Powerful6700 (Aplicación clásica de escritorio por USB)
 
-Powerful6700 inspecciona el estado de la cámara por USB y permite activar o restaurar funciones desde el escritorio (las versiones anteriores siguen disponibles en [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Quienes ya usan Powerful6700 pueden migrar directamente a PowerBox 1.0.5 en un clic.
+Powerful6700 inspecciona el estado de la cámara por USB y permite activar o restaurar funciones desde el escritorio (las versiones anteriores siguen disponibles en [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Quienes ya usan Powerful6700 pueden migrar directamente a PowerBox 1.0.7 en un clic.
 
 Modificar el firmware puede causar pérdida de datos o impedir que la cámara arranque, y puede afectar la garantía. Lee el [Aviso legal y límites de uso](声明与使用边界.es.md) antes de usar la herramienta. Extrae todo el archivo antes de abrir la aplicación. Una reinstalación confirmada de funciones anteriores borra las ranuras de sonidos personalizados y sus ajustes; conserva los archivos de audio originales.
 

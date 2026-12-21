@@ -176,7 +176,8 @@ func GuardPendingTransactions(stateDir string) error {
 			}
 			safe := (res.Verified && (res.Status == "completed" || res.Status == "no-op" ||
 				res.Status == "INSTALLED" || res.Status == "MIGRATED" || res.Status == "UNINSTALLED" ||
-				res.Status == "ALREADY_INSTALLED" || res.Status == "CARRIER_UPDATED" || res.Status == "CORE_SLOTS_RESET")) ||
+				res.Status == "ALREADY_INSTALLED" || res.Status == "CARRIER_UPDATED" || res.Status == "CORE_SLOTS_RESET" ||
+				res.Status == "L1_RECOVERED" || res.Status == "L1_ALREADY_CLEAR")) ||
 				(res.Status == "rolled-back" && ((res.NativeResult != nil && res.NativeResult.RolledBack) || res.RollbackVerified)) ||
 				(res.Status == "rejected" && res.NativeResult != nil && res.NativeResult.Touched == 0)
 			if !safe {

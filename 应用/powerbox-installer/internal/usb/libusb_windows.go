@@ -326,7 +326,7 @@ func enumSetupAPISony() ([]DeviceSummary, error) {
 		_, _, _ = procSetupDiGetRegistryPropW.Call(h, uintptr(unsafe.Pointer(&info)), 0x04, 0,
 			uintptr(unsafe.Pointer(&svcBuf[0])), uintptr(len(svcBuf)*2), uintptr(unsafe.Pointer(&needed)))
 		svc := strings.ToLower(strings.TrimSpace(syscall.UTF16ToString(svcBuf)))
-		driverReady := svc == "winusb" || svc == "libusb0" || svc == "libusbk"
+		driverReady := IsAcceptableWindowsDriver(svc)
 		out = append(out, DeviceSummary{
 			VendorID:    SonyVendorID,
 			ProductID:   pid,
@@ -420,11 +420,14 @@ func (d *WindowsDriver) CheckAccess() (AccessCheck, error) {
 	}
 	res.CameraDetected = mscCount > 0 || res.InServiceMode
 	res.MultipleCameras = mscCount > 1
-	res.DriverReady = mscDriverReady
+	svcLib0Insts, _ := enumSonyServiceLibusb0Instances()
+	svcLib0INFs, _ := findSonyWinUSBINFs(MatchSonyServiceLibusb0INF)
+	svcHasLibusb0 := len(svcLib0Insts) > 0 || len(svcLib0INFs) > 0
+	res.DriverReady = mscDriverReady && !svcHasLibusb0
 	mscINFs, _ := findSonyWinUSBINFs(MatchSonyMSCWinUSBINF)
 	mscWinInsts, _ := enumSonyMSCWinUSBInstances()
 	res.WinUSBInstalled = mscDriverReady || len(mscINFs) > 0 || len(mscWinInsts) > 0
-	res.NeedsPrivilege = mscCount == 1 && !mscDriverReady
+	res.NeedsPrivilege = mscCount == 1 && (!mscDriverReady || svcHasLibusb0)
 	res.ReadyToConnect = mscCount == 1 && !res.InServiceMode
 	switch {
 	case res.MultipleCameras:
@@ -433,6 +436,8 @@ func (d *WindowsDriver) CheckAccess() (AccessCheck, error) {
 		res.Message = "相机仍处于 USB 服务模式（0x0336），请拔线后关机重启再连接。"
 	case mscCount == 1 && !mscDriverReady:
 		res.Message = "已检测到 Sony A6700；首次连接将通过管理员授权自动配置 WinUSB 驱动。"
+	case mscCount == 1 && svcHasLibusb0:
+		res.Message = "已检测到 Sony A6700；检测到服务模式（0x0336）使用旧版 libusb0 驱动，连接时将自动升级为 WinUSB。"
 	case mscCount == 1:
 		res.Message = "已检测到 Sony A6700 且 WinUSB 驱动已就绪。"
 	default:
@@ -461,9 +466,14 @@ func (d *WindowsDriver) PrepareAccess(progress func(string)) error {
 	if msc == nil {
 		return errors.New("未检测到处于大容量存储（MSC）模式的 Sony 相机")
 	}
-	if !msc.DriverReady {
+	svcNeedsPrep := serviceWinUSBNeedsPrep()
+	if !msc.DriverReady || svcNeedsPrep {
 		if progress != nil {
-			progress("正在通过管理员权限配置 Sony A6700 WinUSB 驱动（含服务模式预注册）…")
+			if !msc.DriverReady {
+				progress("正在通过管理员权限配置 Sony A6700 WinUSB 驱动（含服务模式预注册）…")
+			} else {
+				progress("正在将相机服务模式（0x0336）升级为 WinUSB 驱动…")
+			}
 		}
 		if isProcessElevated() {
 			if err := prepareDriversElevated(msc.ProductID); err != nil {
@@ -626,28 +636,52 @@ func (d *WindowsDriver) OpenSession(runDir string, progress func(string)) (Camer
 	}
 	deadline := time.Now().Add(15 * time.Second)
 	var svcEp *winEndpoint
+	var svcDriverName string
 	installedSvcDriver := false
 	for {
-		ep, oerr := d.openSonyEndpoint(PIDSenser, false)
-		if oerr == nil {
-			svcEp = ep
-			break
-		}
-		if !installedSvcDriver {
-			devs, _ := enumSetupAPISony()
-			for _, dev := range devs {
-				if dev.ProductID == PIDSenser && !dev.DriverReady {
-					installedSvcDriver = true
-					if progress != nil {
-						progress("正在为相机服务模式（0x0336）配置 WinUSB 驱动…")
-					}
-					if werr := runWDIHelper(PIDSenser, "Sony A6700 - Service"); werr != nil {
-						return nil, werr
-					}
-					deadline = time.Now().Add(10 * time.Second)
+		// Inspect SetupAPI first so a live 0x0336 device bound to legacy libusb0 is upgraded
+		// to WinUSB BEFORE opening a libusb handle (libusb0 stalls on 512B-aligned CP ZLP reads).
+		var svcDev *DeviceSummary
+		if devs, derr := enumSetupAPISony(); derr == nil {
+			for i := range devs {
+				if devs[i].ProductID == PIDSenser {
+					svcDev = &devs[i]
 					break
 				}
 			}
+		}
+		if svcDev != nil && !svcDev.DriverReady {
+			if !installedSvcDriver {
+				installedSvcDriver = true
+				if progress != nil {
+					if svcDev.Driver == "libusb0" {
+						progress("检测到服务模式（0x0336）使用旧版 libusb0 驱动，正在自动升级为 WinUSB…")
+					} else {
+						progress("正在为相机服务模式（0x0336）配置 WinUSB 驱动…")
+					}
+				}
+				if werr := runWDIHelper(PIDSenser, "Sony A6700 - Service"); werr != nil {
+					return nil, werr
+				}
+				deadline = time.Now().Add(12 * time.Second)
+				time.Sleep(500 * time.Millisecond)
+				continue
+			}
+			if time.Now().After(deadline) {
+				return nil, fmt.Errorf("相机服务模式（0x0336）当前驱动为 %s，未能切换至 WinUSB；请检查设备管理器后重试", svcDev.Driver)
+			}
+			time.Sleep(300 * time.Millisecond)
+			continue
+		}
+		ep, oerr := d.openSonyEndpoint(PIDSenser, false)
+		if oerr == nil {
+			svcEp = ep
+			if svcDev != nil && svcDev.Driver != "" {
+				svcDriverName = svcDev.Driver
+			} else {
+				svcDriverName = "winusb"
+			}
+			break
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("等待相机服务模式（0x0336）超时：%w", oerr)
@@ -679,7 +713,9 @@ func (d *WindowsDriver) OpenSession(runDir string, progress func(string)) (Camer
 		_ = svcEp.Close()
 		return nil, err
 	}
-	return NewRealCameraSession(svcEp, product, identity, svc, observeWinNormalMSC), nil
+	sess := NewRealCameraSession(svcEp, product, identity, svc, observeWinNormalMSC)
+	sess.SetServiceDriver(svcDriverName)
+	return sess, nil
 }
 
 func (d *WindowsDriver) Shutdown() {}

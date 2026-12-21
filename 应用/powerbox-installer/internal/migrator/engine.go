@@ -2,9 +2,9 @@ package migrator
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -38,6 +38,7 @@ type InspectResult struct {
 	TargetChannel         string                    `json:"target_channel"`
 	ProductName           string                    `json:"product_name"`
 	IdentitySHA256        string                    `json:"identity_sha256,omitempty"`
+	ServiceDriver         string                    `json:"service_driver,omitempty"`
 	LegacyCount           int                       `json:"legacy_count"`
 	HasLegacyCustomSound  bool                      `json:"has_legacy_custom_sound"`
 	HasLegacyResident     bool                      `json:"has_legacy_resident,omitempty"`
@@ -50,6 +51,7 @@ type InspectResult struct {
 	APCreativeLookError   string                    `json:"ap_creative_look_error,omitempty"`
 	PowerBoxObs           *powerbox.LiveObservation `json:"powerbox_observation,omitempty"`
 	SettingFile           powerbox.SettingFileState `json:"setting_fl23"`
+	CoreSlotMask          int64                     `json:"core_slot_mask,omitempty"`
 	CarrierMatchesTarget  bool                      `json:"carrier_matches_target"`
 	RecommendedAction     string                    `json:"recommended_action"` // install | migrate | open_market | prepare_required | blocked
 	BlockReason           string                    `json:"block_reason,omitempty"`
@@ -59,21 +61,28 @@ type InspectResult struct {
 	CleanupWarning        string                    `json:"cleanup_warning,omitempty"`
 }
 
-type ExecuteOptions struct{}
+// Exact released fingerprints. Never infer a writable version from a stale boot log.
+const state1023SHA = "e1a2ffc5cac39f0e2f74e8711609fae502fabc29d6d51871cfc378cb09d094c4"
+const carrier1023SHA = "fa7ee0a5236d19eed857fbca0c28bb6e01056d8f87a8c554680624311f8c58ca"
+const carrier1022SHA = "c97ed33f593c52f2ea37b1dce68f0dd182bb4f4d744f5625843c1fe31ce95588"
+
+type ExecuteOptions struct{ ExpectedIdentity string }
 
 type ExecuteResult struct {
-	Schema            string                     `json:"schema"`
-	Action            string                     `json:"action"`
-	Status            string                     `json:"status"` // INSTALLED | MIGRATED | ALREADY_INSTALLED | CARRIER_UPDATED | CORE_SLOTS_RESET | UNINSTALLED | BLOCKED | UNCERTAIN | ERROR
-	Verified          bool                       `json:"verified"`
-	WriteAttempted    bool                       `json:"write_attempted"`
-	RestartRequired   bool                       `json:"restart_required"`
-	TargetCoreVersion string                     `json:"target_core_version"`
-	CoreSlotsRemoved  []string                   `json:"core_slots_removed,omitempty"`
-	SettingFileAfter  *powerbox.SettingFileState `json:"setting_fl23_after,omitempty"`
-	MarketURL         string                     `json:"market_url"`
-	Message           string                     `json:"message"`
-	Error             string                     `json:"error,omitempty"`
+	Schema                string                     `json:"schema"`
+	Action                string                     `json:"action"`
+	Status                string                     `json:"status"` // INSTALLED | MIGRATED | ALREADY_INSTALLED | CARRIER_UPDATED | CORE_SLOTS_RESET | UNINSTALLED | BLOCKED | UNCERTAIN | ERROR
+	Verified              bool                       `json:"verified"`
+	WriteAttempted        bool                       `json:"write_attempted"`
+	RestartRequired       bool                       `json:"restart_required"`
+	TargetCoreVersion     string                     `json:"target_core_version"`
+	CoreSlotArchived      bool                       `json:"core_slot_archived,omitempty"`
+	CoreSlotsRemoved      []string                   `json:"core_slots_removed,omitempty"`
+	SettingFileAfter      *powerbox.SettingFileState `json:"setting_fl23_after,omitempty"`
+	L1Recovery            *powerbox.L1RecoveryResult `json:"l1_recovery,omitempty"`
+	MarketURL             string                     `json:"market_url"`
+	Message               string                     `json:"message"`
+	Error                 string                     `json:"error,omitempty"`
 	RunDirectory          string                     `json:"run_directory"`
 	NormalMSCObserved     bool                       `json:"normal_msc_observed"`
 	ColdRebootTriggered   bool                       `json:"cold_reboot_triggered,omitempty"`
@@ -169,10 +178,16 @@ func (e *Engine) RestoreStorageDriver(progress func(string)) (usb.DriverRestoreR
 
 func (e *Engine) newRunDir(action string) (string, error) {
 	ts := time.Now().UTC().Format("20060102T150405Z")
-	nonce := make([]byte, 4)
-	_ = copy(nonce, fmt.Sprintf("%08x", time.Now().UnixNano()))
-	dir := filepath.Join(e.StateDir, "powerbox-migrations", fmt.Sprintf("%s-%s-%s", ts, action, hex.EncodeToString(nonce[:3])))
-	if err := lock.MakeDirectory(dir); err != nil {
+	parent := filepath.Join(e.StateDir, "powerbox-migrations")
+	if err := lock.MakeDirectory(parent); err != nil {
+		return "", err
+	}
+	// Each attempt needs its own durable journal even within the same second.
+	dir, err := os.MkdirTemp(parent, ts+"-"+action+"-")
+	if err != nil {
+		return "", err
+	}
+	if err := lock.SyncDir(parent); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -208,6 +223,30 @@ func (e *Engine) Inspect(progress func(string)) (*InspectResult, error) {
 	return out, err
 }
 
+// 0 = builtin only, 3 = exact confirmed 1.0.23, 2 = retained 1.0.23 with
+// archived descriptor. Unresolved journals still block all retries.
+func (e *Engine) checkedSlots(sess usb.CameraSession) (int64, error) {
+	state, err := e.PB.SettingFileOp(sess, 6, 0, nil)
+	if err != nil {
+		return -1, err
+	}
+	if state.Err == 0 {
+		switch state.Bytes {
+		case 0:
+			return 0, nil
+		case 2, 3:
+			proof, err := e.PB.SettingFileOp(sess, 8, 0, nil)
+			if err != nil {
+				return -1, err
+			}
+			if proof.Err == 0 && proof.Bytes == state.Bytes && proof.SHA256 == state1023SHA {
+				return state.Bytes, nil
+			}
+		}
+	}
+	return -1, errors.New("核心槽位未通过验证，可能存在待确认的升级或其他版本。已停止 USB 修复。")
+}
+
 func (e *Engine) inspectInsideSession(sess usb.CameraSession, runDir string, progress func(string)) (*InspectResult, error) {
 	res := &InspectResult{
 		Schema:            "powerbox.migrator.inspect/v1",
@@ -217,6 +256,9 @@ func (e *Engine) inspectInsideSession(sess usb.CameraSession, runDir string, pro
 		IdentitySHA256:    sess.IdentitySHA256(),
 		MarketURL:         MarketBaseURL,
 		RunDirectory:      runDir,
+	}
+	if dr, ok := sess.(interface{ ServiceDriver() string }); ok {
+		res.ServiceDriver = dr.ServiceDriver()
 	}
 
 	if progress != nil {
@@ -265,14 +307,46 @@ func (e *Engine) inspectInsideSession(sess usb.CameraSession, runDir string, pro
 			res.LegacyCarrierFlags = spec.Flags
 		}
 	}
+	known1022 := settingFile.Err == 0 && settingFile.Bytes == 270568 && settingFile.SHA256 == carrier1022SHA
+	known1023 := settingFile.Err == 0 && settingFile.Bytes == 281320 && settingFile.SHA256 == carrier1023SHA
 	isPowerBoxPresent := !isKnownLegacyCarrier &&
 		basePlan.StartupBefore == "enabled" &&
-		(res.CarrierMatchesTarget || pbObs.PowerBoxMenuMounted || pbObs.L1Watchdog != nil || pbObs.BootLogPresent)
+		(known1022 || known1023 || res.CarrierMatchesTarget || pbObs.PowerBoxMenuMounted || pbObs.L1Watchdog != nil || pbObs.BootLogPresent)
 
 	// Already PowerBox (including PB-installed persistent native features or non-conflicting compat environments).
 	if isPowerBoxPresent {
 		res.Mode = ModePowerBoxInstalled
 		res.RecommendedAction = "open_market"
+		bypass := pbObs.L1Watchdog != nil && pbObs.L1Watchdog.CRCValid && pbObs.L1Watchdog.Streak >= 2
+		if pbObs.InvalidL1 {
+			res.Mode, res.RecommendedAction = ModeBlocked, "blocked"
+			res.BlockReason = "启动保护记录损坏，无法安全修复。请保留诊断日志。"
+			return res, nil
+		}
+		if (known1022 || known1023 || res.CarrierMatchesTarget) && res.TargetCoreVersion == "1.0.24" && e.PB.CarrierInfo.CoreVersionCode == 10024 {
+			mask, probeErr := e.checkedSlots(sess)
+			res.CoreSlotMask = mask
+			switch {
+			case res.IdentitySHA256 == "":
+				res.Mode, res.RecommendedAction = ModeBlocked, "blocked"
+				res.BlockReason = "无法确认相机身份，请重新连接。"
+			case probeErr != nil || (mask == 2 && !res.CarrierMatchesTarget):
+				if !bypass && pbObs.PowerBoxMenuMounted && !known1022 {
+					return res, nil // A working wireless installation can still use its market.
+				}
+				res.Mode, res.RecommendedAction = ModeBlocked, "blocked"
+				res.BlockReason = "核心槽位或升级记录未通过校验，已停止 USB 修复。请保留诊断日志。"
+			case known1022 && mask == 0 && !bypass:
+				res.RecommendedAction = "upgrade_1022"
+			case known1022 || known1023 || mask == 3:
+				res.RecommendedAction = "repair_upgrade"
+			case bypass:
+				res.RecommendedAction = "recover_l1"
+			}
+		} else if bypass {
+			res.Mode, res.RecommendedAction = ModeBlocked, "blocked"
+			res.BlockReason = "无法确认当前核心版本，已保留启动保护。"
+		}
 		return res, nil
 	}
 
@@ -287,15 +361,21 @@ func (e *Engine) inspectInsideSession(sess usb.CameraSession, runDir string, pro
 	}
 
 	hasSuperblockCompat := false
+	hasFreeBlockCompat := false
 	for _, hit := range mainPlan.CompatGuards {
 		if hit.Source == "ext2-superblock-runtime-fields" {
 			hasSuperblockCompat = true
+		} else if hit.Source == legacy.Ext2FreeBlockCompatSource {
+			hasFreeBlockCompat = true
 		} else if hit.Index == 118 || hit.Index == 141 || hit.Index == 184 {
 			res.NeedsLegacyFTPFix = true
 		}
 	}
 	if hasSuperblockCompat {
 		res.CompatNotes = append(res.CompatNotes, "已兼容文件系统运行态记录差异")
+	}
+	if hasFreeBlockCompat {
+		res.CompatNotes = append(res.CompatNotes, "已兼容历史挂载残留的 ext2 空闲块差异")
 	}
 
 	// Check whether any MainProf issues are strictly non-conflicting (e.g. Wildcard CP / external language patch).
@@ -491,10 +571,10 @@ func (e *Engine) inspectInsideSession(sess usb.CameraSession, runDir string, pro
 }
 
 // Execute performs a locked, journaled, independently verified camera transaction.
-// Supported actions: "install", "migrate", "update_carrier", "reset_core_slots", "uninstall".
+// Supported actions: "install", "migrate", "upgrade_1022", "repair_upgrade", "recover_l1", "update_carrier", "reset_core_slots", "uninstall".
 func (e *Engine) Execute(action string, opts ExecuteOptions, progress func(string)) (*ExecuteResult, error) {
 	switch action {
-	case "install", "migrate", "update_carrier", "reset_core_slots", "uninstall":
+	case "install", "migrate", "upgrade_1022", "repair_upgrade", "recover_l1", "update_carrier", "reset_core_slots", "uninstall":
 	default:
 		return nil, fmt.Errorf("不支持的操作类型：%s", action)
 	}
@@ -547,7 +627,7 @@ func (e *Engine) Execute(action string, opts ExecuteOptions, progress func(strin
 			res.CleanupWarning = closeErr.Error()
 		}
 		if res.Verified && res.Error == "" && !sess.IsUncertain() && res.CleanupWarning == "" &&
-			(action == "install" || action == "migrate" || action == "uninstall") {
+			(action == "install" || action == "migrate" || action == "upgrade_1022" || action == "repair_upgrade" || action == "recover_l1" || action == "uninstall") {
 			dr, derr := e.Driver.RestoreStorageDriver(progress)
 			if derr != nil {
 				res.DriverRestoreWarning = fmt.Sprintf("Windows 原生读卡驱动未自动恢复（%v）。完成后可点击下方「恢复正常读卡驱动」按钮。", derr)
@@ -713,7 +793,7 @@ func (e *Engine) Execute(action string, opts ExecuteOptions, progress func(strin
 			return res, errors.New(res.Error)
 		}
 		for _, hit := range stockPlan.CompatGuards {
-			if hit.Source != "ext2-superblock-runtime-fields" {
+			if hit.Source != "ext2-superblock-runtime-fields" && hit.Source != legacy.Ext2FreeBlockCompatSource {
 				res.Status = "UNCERTAIN"
 				res.Error = "清理后仍存在历史第三方兼容守卫，已停止安装 PowerBox。"
 				return res, errors.New(res.Error)
@@ -756,13 +836,18 @@ func (e *Engine) Execute(action string, opts ExecuteOptions, progress func(strin
 		res.Message = fmt.Sprintf("已完成复原并写入 PowerBox %s 核心，已自动打开欢迎页。", e.PB.CarrierInfo.CoreVersion)
 		return res, nil
 
-	case "update_carrier":
+	case "upgrade_1022", "repair_upgrade", "update_carrier":
+		if action != "update_carrier" && (fresh.RecommendedAction != action || opts.ExpectedIdentity == "" || opts.ExpectedIdentity != fresh.IdentitySHA256) {
+			res.Status = "BLOCKED"
+			res.Error = "相机身份或核心状态已变化，请重新连接检查。"
+			return res, errors.New(res.Error)
+		}
 		if fresh.Mode != ModePowerBoxInstalled {
 			res.Status = "BLOCKED"
 			res.Error = "仅已安装 PowerBox 的机身支持刷新基座载体。"
 			return res, errors.New(res.Error)
 		}
-		if fresh.CarrierMatchesTarget {
+		if fresh.CarrierMatchesTarget && action != "repair_upgrade" {
 			res.Status = "ALREADY_INSTALLED"
 			res.Verified = true
 			res.Message = fmt.Sprintf("内置基座载体已是 %s，无需刷新。", e.PB.CarrierInfo.CoreVersion)
@@ -775,17 +860,126 @@ func (e *Engine) Execute(action string, opts ExecuteOptions, progress func(strin
 		}
 		res.WriteAttempted = true
 		saveResult()
-		fAfter, err := e.PB.UploadCarrier(sess, progress)
-		if err != nil {
+		failRepair := func(err error) (*ExecuteResult, error) {
 			res.Status = "UNCERTAIN"
 			res.Error = err.Error()
 			return res, err
 		}
-		res.SettingFileAfter = &fAfter
+		if !fresh.CarrierMatchesTarget {
+			fAfter, err := e.PB.UploadCarrier(sess, progress)
+			if err != nil {
+				return failRepair(err)
+			}
+			res.SettingFileAfter = &fAfter
+			saveResult()
+		} else {
+			res.SettingFileAfter = &fresh.SettingFile
+		}
+		if action == "repair_upgrade" || action == "upgrade_1022" {
+			mask, err := e.checkedSlots(sess)
+			if err != nil {
+				return failRepair(err)
+			}
+			if mask != fresh.CoreSlotMask {
+				return failRepair(errors.New("核心槽位发生变化，已暂停修复。"))
+			}
+			if mask == 3 {
+				if progress != nil {
+					progress("正在保留旧无线核心并核对启动槽位…")
+				}
+				moved, err := e.PB.SettingFileOp(sess, 9, 0, nil)
+				if err != nil {
+					return failRepair(err)
+				}
+				if moved.Err != 0 || moved.Bytes != 2 || moved.SHA256 != state1023SHA {
+					return failRepair(errors.New("旧核心记录归档未确认，请重新检查。"))
+				}
+				after, err := e.checkedSlots(sess)
+				if err != nil || after != 2 {
+					return failRepair(errors.New("旧核心归档回读失败，未重置启动保护。"))
+				}
+				res.CoreSlotArchived = true
+				saveResult()
+			}
+			if wd := fresh.PowerBoxObs.L1Watchdog; wd != nil && wd.Streak >= 2 {
+				if progress != nil {
+					progress("正在恢复启动保护计数并独立回读…")
+				}
+				_, current, err := e.PB.InspectL1Watchdog(sess)
+				if err != nil || current != *wd {
+					return failRepair(errors.New("启动保护记录已变化，请重新检查。"))
+				}
+				l1, err := e.PB.RecoverL1Watchdog(sess)
+				res.L1Recovery = &l1
+				_ = lock.AtomicWriteJSON(filepath.Join(runDir, "l1-recovery.json"), l1)
+				if err != nil {
+					return failRepair(err)
+				}
+			}
+		}
 		res.Status = "CARRIER_UPDATED"
+		if action == "upgrade_1022" || action == "repair_upgrade" {
+			res.MarketURL = WelcomeInstallURL
+		}
 		res.Verified = true
 		res.RestartRequired = true
 		res.Message = fmt.Sprintf("内置 PowerBox 载体已刷新为 %s（0 固件扇区写入，保留已装功能）。", e.PB.CarrierInfo.CoreVersion)
+		return res, nil
+
+	case "recover_l1":
+		if !fresh.CarrierMatchesTarget || fresh.RecommendedAction == "repair_upgrade" || opts.ExpectedIdentity == "" || opts.ExpectedIdentity != fresh.IdentitySHA256 {
+			res.Status = "BLOCKED"
+			res.Error = "相机身份已变化，请重新连接检查。"
+			return res, errors.New(res.Error)
+		}
+		if fresh.Mode != ModePowerBoxInstalled {
+			res.Status = "BLOCKED"
+			res.Error = "仅已安装 PowerBox 的机身支持 L1 启动保护恢复。"
+			return res, errors.New(res.Error)
+		}
+		if fresh.PowerBoxObs == nil || fresh.PowerBoxObs.L1Watchdog == nil || !fresh.PowerBoxObs.L1Watchdog.CRCValid {
+			res.Status = "BLOCKED"
+			res.Error = "未检测到有效的 L1 看门狗记录，已停止恢复。"
+			return res, errors.New(res.Error)
+		}
+		if fresh.PowerBoxObs.L1Watchdog.Streak == 0 {
+			res.Status = "L1_ALREADY_CLEAR"
+			res.Verified = true
+			res.Message = "相机启动保护计数已为 0，无需恢复。"
+			return res, nil
+		}
+		if fresh.PowerBoxObs.L1Watchdog.Streak < 2 {
+			res.Status = "BLOCKED"
+			res.Error = fmt.Sprintf("当前启动保护计数为 %d（尚未进入旁路状态），无需重置。", fresh.PowerBoxObs.L1Watchdog.Streak)
+			return res, errors.New(res.Error)
+		}
+		if err := e.writeIntent(runDir, action, fresh); err != nil {
+			res.Status = "ERROR"
+			res.Error = err.Error()
+			return res, err
+		}
+		res.WriteAttempted = true
+		saveResult()
+		if progress != nil {
+			progress("正在重置 PowerBox L1 启动保护并独立回读…")
+		}
+		l1Res, err := e.PB.RecoverL1Watchdog(sess)
+		res.L1Recovery = &l1Res
+		_ = lock.AtomicWriteJSON(filepath.Join(runDir, "l1-recovery.json"), l1Res)
+		if err != nil {
+			if sess.IsUncertain() {
+				res.Status = "UNCERTAIN"
+			} else {
+				res.Status = "ERROR"
+			}
+			res.Error = err.Error()
+			return res, err
+		}
+		res.Status = "L1_RECOVERED"
+		res.MarketURL = WelcomeInstallURL
+		res.Verified = true
+		res.RestartRequired = true
+		res.Message = "已重置 PowerBox L1 启动保护（0 固件扇区写入，保留已装功能与设置），请在重启后核对 PowerBox 菜单与无线连接。"
 		return res, nil
 
 	case "reset_core_slots":
@@ -854,10 +1048,16 @@ func (e *Engine) writeIntent(runDir, action string, fresh *InspectResult) error 
 		"schema":              "powerbox.migrator.intent/v1",
 		"action":              action,
 		"mode_before":         fresh.Mode,
+		"carrier_before":      fresh.SettingFile,
 		"identity_sha256":     fresh.IdentitySHA256,
 		"target_core_version": e.PB.CarrierInfo.CoreVersion,
 		"carrier_sha256":      e.PB.CarrierInfo.CarrierSHA256,
 		"timestamp_utc":       time.Now().UTC().Format(time.RFC3339),
+	}
+	if action == "repair_upgrade" || action == "recover_l1" {
+		intent["core_slot_mask_before"] = fresh.CoreSlotMask
+		intent["l1_before"] = fresh.PowerBoxObs.L1Watchdog
+		intent["archive_confirmed_1023"] = fresh.CoreSlotMask == 3
 	}
 	return lock.WriteExclusiveJSON(filepath.Join(runDir, "write-intent.json"), intent)
 }
@@ -999,7 +1199,7 @@ func (e *Engine) cleanLegacyMainProfileToStock(sess usb.CameraSession, preserveN
 		return errors.New("清理常规功能前检测到未识别扇区守卫差异")
 	}
 	for _, hit := range plan.CompatGuards {
-		if hit.Source != "ext2-superblock-runtime-fields" {
+		if hit.Source != "ext2-superblock-runtime-fields" && hit.Source != legacy.Ext2FreeBlockCompatSource {
 			return errors.New("清理常规功能前仍存在未清理的第三方兼容守卫")
 		}
 	}

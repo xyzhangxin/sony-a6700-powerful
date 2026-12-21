@@ -692,7 +692,9 @@ func (d *DarwinDriver) OpenSession(runDir string, progress func(string)) (Camera
 		_ = svcEp.Close()
 		return nil, err
 	}
-	return NewRealCameraSession(svcEp, product, identity, svc, observeDarwinNormalMSC), nil
+	sess := NewRealCameraSession(svcEp, product, identity, svc, observeDarwinNormalMSC)
+	sess.SetServiceDriver("macos-iokit")
+	return sess, nil
 }
 
 func (d *DarwinDriver) RestoreStorageDriver(progress func(string)) (DriverRestoreResult, error) {

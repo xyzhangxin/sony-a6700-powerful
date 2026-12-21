@@ -4,25 +4,23 @@
 
 A personal research project on Sony A6700 firmware, the USB maintenance protocol, and the wireless PowerBox plugin base. Not affiliated with Sony.
 
-[Download PowerBox Installer 1.0.5 (Recommended · Latest)](https://github.com/xyzhangxin/sony-a6700-powerful/releases/latest) · [PowerBox Wireless Web Console](https://pb.susukele.com) · [Powerful6700 Website](https://6700.susukele.com/en/) · [Application Guide](应用/README.en.md)
+[Download PowerBox Installer 1.0.7 (Recommended · Latest)](https://pb.susukele.com/) · [PowerBox Wireless Web Console](https://pb.susukele.com) · [Powerful6700 Website](https://6700.susukele.com/en/) · [Application Guide](应用/README.en.md)
 
-## PowerBox 1.0.5 (Recommended · Wireless Upgrades & Flashing)
+## PowerBox Installer 1.0.7 · Core 1.0.24
 
-**PowerBox Installer 1.0.5** (bundling **PowerBox Core 1.0.22**) supports Apple Silicon Macs (macOS 13+) and Windows 10/11 x64, exclusively for **Sony A6700 (ILCE-6700) firmware 2.00**.
+For **Sony ILCE-6700 firmware 2.00** only. Download the [installer](https://pb.susukele.com/) for Windows 10/11 x64 or Apple Silicon Macs running macOS 13 or later. Extract the archive before opening the app.
 
-Run PowerBox Installer once over USB to install the minimal 13-sector base (existing Powerful6700 users can migrate cleanly in one click). After verification, the camera automatically triggers a safe native cold reboot; unplug USB and manage all features and updates wirelessly in your browser at [pb.susukele.com](https://pb.susukele.com).
+- If the PowerBox menu disappears or Wi-Fi is unavailable, connect the camera by USB in Mass Storage mode. Once the installer recognizes a supported 1.0.22 or 1.0.23 installation, select the one-click upgrade. Installed plugins and settings are preserved.
+- With a working wireless connection on 1.0.23, you can also update the core in the [web console](https://pb.susukele.com/online/). Use USB for first-time installation or migration from Powerful6700.
+- Wait for the completion screen before disconnecting USB. After restart, check the version and installed plugins under Setup → PowerBox. Recovery may pause plugins for one boot. If so, let startup finish and restart normally.
 
-### Core Highlights & Fixes
+The web console supports custom `.cube` LUT imports. Developer mode supports personally signed plugins. Verify the developer key on the camera before first use. Update plugins separately in the marketplace.
 
-- **Wireless Upgrades & Writing**: Install, toggle, remove features, and upgrade PowerBox Core wirelessly from the browser after the one-time USB setup, with one-click safe cold reboot and automatic Windows SD card driver (`USBSTOR`) restoration.
-- **More Built-In LUTs (Custom LUTs Coming Soon)**: Expanded LUT Market presets with 10-slot readback verification and reboot-free hot reload; **custom user LUT import and editing are coming soon**.
-- **FL23 Reboot Fix**: Improved FL2/FL3 stability and self-recovery across reboots, plus same-boot installation of FL2/FL3 together with Custom LUT in a single cold reboot.
-- **Improved Cine EI Menu Display**: Refined Cine EI / EI Quick menu visibility, isolation handling, and mode-switching consistency with standalone operation.
-- **Custom Shutter Sound Fix**: Fixed custom shutter sound activation issues as a standalone module, and connected cloud write/favorite statistics for both the Shutter Sound and LUT markets.
+[Release notes and matching source](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
 
 ## Powerful6700 (Classic USB Desktop App)
 
-Powerful6700 inspects camera state over the USB maintenance interface and enables or restores supported features from a desktop app (previous releases remain available under [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Existing Powerful6700 users can migrate directly to PowerBox 1.0.5 in one click.
+Powerful6700 inspects camera state over the USB maintenance interface and enables or restores supported features from a desktop app (previous releases remain available under [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Existing Powerful6700 users can migrate directly to PowerBox 1.0.7 in one click.
 
 [![Powerful6700 website](图片/官网首页-English.png)](https://6700.susukele.com/en/)
 

@@ -18,13 +18,14 @@ const html = read("index.html").toString()
    window.setInterval = fn => window.poll = fn;
    window.calls = [];
    window.st = {ready_to_connect:true};
-   window.webkit={messageHandlers:{pbBridge:{postMessage:({id,method})=>{
+   window.webkit={messageHandlers:{pbBridge:{postMessage:({id,method,params})=>{
+     if(method==="execute") window.lastExec=params;
      calls.push(method);
      if(window.responses?.[method]) {
        window.__pbOnReply(id,true,window.responses[method]);
        return;
      }
-     const result=method==="app_info"?{core_version:"1.0.22"}:method==="inspect"?"连接失败 "+"x".repeat(420):st;
+     const result=method==="app_info"?{core_version:"1.0.24"}:method==="inspect"?"连接失败 "+"x".repeat(420):st;
      setTimeout(()=>window.__pbOnReply(id,method!=="inspect",result),5)
    }}}};
    </script>`+html);
@@ -67,10 +68,12 @@ const html = read("index.html").toString()
    await set({ready_to_connect:true});
    assert.equal(await page.isVisible("#connectError"),false);
    const baseline=await btn.boundingBox();
-   for (const [mode,action] of [["powerbox_installed","open_market"],["blocked","blocked"],["legacy_powerful6700","migrate"],["stock","install"]]) {
+   for (const [mode,action] of [["powerbox_installed","repair_upgrade"],["powerbox_installed","recover_l1"],["powerbox_installed","upgrade_1022"],["powerbox_installed","open_market"],["blocked","blocked"],["legacy_powerful6700","migrate"],["stock","install"]]) {
     await page.evaluate(([mode,recommended_action])=>{
-      window.responses={inspect:{mode,recommended_action,target_core_version:"1.0.22",has_legacy_custom_sound:true,
-        block_reason:"请检查相机设置。".repeat(40)},execute:{status:"INSTALLED",verified:true}};
+      window.responses={inspect:{mode,recommended_action,identity_sha256:"mock-camera",target_core_version:"1.0.24",has_legacy_custom_sound:true,
+        block_reason:"请检查相机设置。".repeat(40)},execute:{
+          status:recommended_action==="recover_l1"?"L1_RECOVERED":["upgrade_1022","repair_upgrade"].includes(recommended_action)?"CARRIER_UPDATED":"INSTALLED",
+          verified:true,cold_reboot_triggered:recommended_action==="recover_l1"}};
     },[mode,action]);
     await btn.click();
     await page.waitForSelector("#viewReview:not(.hidden)");
@@ -78,7 +81,45 @@ const html = read("index.html").toString()
     const active=page.locator("#viewReview .primary:visible");
     assert.equal((await active.boundingBox()).y,baseline.y);
     assert.equal(await page.locator("#advancedPanel").count(),0);
-    if (mode==="stock") {
+    if (["repair_upgrade","upgrade_1022"].includes(action)) {
+      assert.equal(await active.textContent(),"一键升级");
+      assert.equal(await page.textContent("#modeTitle"),"升级至 PowerBox 1.0.24");
+      assert.match(await page.textContent("#modeSummary"),/保留已安装的插件和配置/);
+    }
+    if (action==="recover_l1") {
+      assert.equal(await active.textContent(),"恢复 PowerBox");
+      assert.equal(await page.textContent("#modeTitle"),"PowerBox 已暂停启动");
+      assert.match(await page.textContent("#modeSummary"),/保留已装功能与设置/);
+      await verify("recover-l1");
+      const count=await page.evaluate(()=>calls.filter(m=>m==="execute").length);
+      await active.click();
+      await page.waitForSelector("#viewDone:not(.hidden)");
+      assert.equal(await page.evaluate(()=>calls.filter(m=>m==="execute").length),count+1);
+      assert.deepEqual(await page.evaluate(()=>window.lastExec),{action,expected_identity:"mock-camera"});
+      assert.equal(await page.textContent("#doneTitle"),"已重置启动保护计数");
+      await verify("recover-l1-done");
+      await page.click("#btnDoneReset");
+    } else if (action==="repair_upgrade") {
+      assert.match(await page.textContent("#modeSummary"),/启动异常/);
+      await verify("repair-upgrade");
+      const before=await page.evaluate(()=>calls.filter(m=>m==="execute").length);
+      await active.click();
+      await page.waitForSelector("#viewDone:not(.hidden)");
+      assert.equal(await page.evaluate(()=>calls.filter(m=>m==="execute").length),before+1);
+      assert.deepEqual(await page.evaluate(()=>window.lastExec),{action,expected_identity:"mock-camera"});
+      assert.equal(await page.textContent("#doneTitle"),"已写入 PowerBox 1.0.24");
+      assert.match(await page.textContent("#doneMessage"),/检查 PowerBox 菜单/);
+      await verify("repair-upgrade-done");
+      await page.click("#btnDoneReset");
+    } else if (action==="upgrade_1022") {
+      assert.match(await page.textContent("#modeSummary"),/市场连接/);
+      await verify("upgrade1022");
+      await active.click();
+      await page.waitForSelector("#viewDone:not(.hidden)");
+      assert.deepEqual(await page.evaluate(()=>window.lastExec),{action,expected_identity:"mock-camera"});
+      assert.equal(await page.textContent("#doneTitle"),"已写入 PowerBox 1.0.24");
+      await page.click("#btnDoneReset");
+    } else if (mode==="stock") {
       await active.click();
       await page.waitForSelector("#viewDone:not(.hidden)");
       await verify("done");
@@ -96,4 +137,4 @@ const html = read("index.html").toString()
    await page.close();
   }
  } finally {await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)});

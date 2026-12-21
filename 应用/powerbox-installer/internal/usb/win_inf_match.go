@@ -8,9 +8,19 @@ import (
 )
 
 var (
-	reVIDPID     = regexp.MustCompile(`(?i)VID_([0-9A-F]{4})&PID_([0-9A-F]{4})`)
-	reAddService = regexp.MustCompile(`(?im)^\s*AddService\s*=\s*(WinUSB|libusb0|libusbK)\b`)
+	reVIDPID           = regexp.MustCompile(`(?i)VID_([0-9A-F]{4})&PID_([0-9A-F]{4})`)
+	reAddService       = regexp.MustCompile(`(?im)^\s*AddService\s*=\s*(WinUSB|libusb0|libusbK)\b`)
+	reAddServiceWinUSB = regexp.MustCompile(`(?im)^\s*AddService\s*=\s*WinUSB\b`)
+	reAddServiceLib0   = regexp.MustCompile(`(?im)^\s*AddService\s*=\s*libusb0\b`)
 )
+
+// IsAcceptableWindowsDriver returns true for Windows USB drivers verified with libusb-1.0
+// bulk + ZLP framing (WinUSB / libusbK). Legacy libusb0 (libusb-win32) is intentionally
+// excluded because 512-byte-aligned CP reads with trailing ZLP stall with timeout (-7).
+func IsAcceptableWindowsDriver(svc string) bool {
+	s := strings.ToLower(strings.TrimSpace(svc))
+	return s == "winusb" || s == "libusbk"
+}
 
 // DecodeINFText decodes a Windows .inf file that may be UTF-16LE/BE (as written by libwdi)
 // or UTF-8/ANSI.
@@ -62,10 +72,29 @@ func MatchSonyMSCWinUSBINF(raw []byte) bool {
 }
 
 // MatchSonyServiceWinUSBINF returns true iff the given Windows OEM INF installs WinUSB
-// exclusively for Sony Service Mode (VID_054C&PID_0336).
+// (not legacy libusb0) exclusively for Sony Service Mode (VID_054C&PID_0336).
 func MatchSonyServiceWinUSBINF(raw []byte) bool {
 	text := DecodeINFText(raw)
-	if !reAddService.MatchString(text) {
+	if !reAddServiceWinUSB.MatchString(text) {
+		return false
+	}
+	matches := reVIDPID.FindAllStringSubmatch(text, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	for _, m := range matches {
+		if strings.ToUpper(m[1]) != "054C" || strings.ToUpper(m[2]) != "0336" {
+			return false
+		}
+	}
+	return true
+}
+
+// MatchSonyServiceLibusb0INF returns true iff the given Windows OEM INF installs legacy
+// libusb0 (libusb-win32) exclusively for Sony Service Mode (VID_054C&PID_0336).
+func MatchSonyServiceLibusb0INF(raw []byte) bool {
+	text := DecodeINFText(raw)
+	if !reAddServiceLib0.MatchString(text) {
 		return false
 	}
 	matches := reVIDPID.FindAllStringSubmatch(text, -1)

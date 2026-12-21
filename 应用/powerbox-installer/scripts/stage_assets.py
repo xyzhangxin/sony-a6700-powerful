@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage and cryptographically verify minimal embedded assets for PowerBox Installer.
 
-Zero camera access. Reproduces the PowerBox 1.0.22 built-in carrier (or accepts an
+Zero camera access. Reproduces the PowerBox 1.0.24 built-in carrier (or accepts an
 explicit pre-signed carrier via --carrier), compiles the two fixed PowerBox helper ELFs,
 collects ONLY the verified read/close/migration profiles & ELFs from release/src/a6700_unlock
 (excluding all 30+ MB of Powerful6700 install carriers), verifies every upstream manifest
@@ -16,6 +16,9 @@ import io
 import json
 from pathlib import Path
 import sys
+import struct
+import zlib
+import subprocess
 import tarfile
 import tempfile
 
@@ -28,7 +31,7 @@ sys.path[:0] = [
 
 import build_fl23
 import build_powerbox as bp
-import build_powerbox_core_1022 as core22
+import build_powerbox_core_1024 as core24
 import powerbox_base_installer as pbi
 import rebuild_fl23_runtime as rfl23
 
@@ -41,7 +44,8 @@ from a6700_unlock.usb import backend as usb_backend
 INSTALLER_ROOT = ROOT / 'release/powerbox-installer'
 EMBED_DIR = INSTALLER_ROOT / 'internal/assets'
 DATA_ROOT = ROOT / 'release/src/a6700_unlock/data'
-OUT_REPORT = ROOT / 'output/运行/PowerBox/轻量迁移器/staged-assets.json'
+from build_packages import OUT_DIR
+OUT_REPORT = OUT_DIR / 'staged-assets.json'
 
 
 def sha256_hex(data: bytes) -> str:
@@ -227,13 +231,77 @@ def build_powerbox_base_stage0(work: Path) -> tuple[dict, bytes, bytes]:
     return base_recipe, (out_dir / 'pb_base_reader.elf').read_bytes(), (out_dir / 'pb_base_writer.elf').read_bytes()
 
 
+def build_slot_helper(work: Path, carrier: bytes) -> bytes:
+    """Add only the exact released, clean confirmed 1.0.23 -> builtin transition."""
+    clang, linker = rfl23.tools()
+    runtime = bytes.fromhex('858c1cfd08089174777ea2488a222ad0b0bcefaf4de96278a5453989f624db5e')
+    state = struct.pack('<8sIIIIQIIQQ32s32s', b'PBCST01', 1, 0, 0, 1, 10023,
+                        274732, 0, 0, 0, runtime, bytes(32))
+    state += struct.pack('<II', zlib.crc32(state), 0)
+    constants = f'static const u64 target_size = {len(carrier)};\n'
+    for name, digest in [('runtime', runtime), ('state', hashlib.sha256(state).digest()),
+                         ('target', hashlib.sha256(carrier).digest())]:
+        constants += 'static const u8 '+name+'_digest[] = {'+','.join(map(str,digest))+'};\n'
+    path = work/'file-tool.c'
+    src = path.read_text()
+    anchor = '__attribute__((constructor)) static void run(void)'
+    branch = '    } else if (op == 6) {'
+    if src.count(anchor)!=1 or src.count(branch)!=1:
+        raise RuntimeError('Review fixed setting helper ABI')
+    src = src.replace(anchor, constants + Path(__file__).with_name('repair_slot.h').read_text()+anchor)
+    path.write_text(src.replace(branch, """    } else if (op == 8 || op == 9) {
+        out[3] = op;
+        out[1] = (off || len || rlen != 32) ? (u64)-22 : (u64)confirmed_slot(op == 9, out);
+""" + branch))
+    subprocess.run([clang,'-target','aarch64-unknown-elf','-fPIC','-O2','-Wall','-Werror',
+                    '-ffreestanding','-fno-builtin','-fno-stack-protector','-mgeneral-regs-only',
+                    '-c',str(path),'-o',str(work/'file-tool.o')], check=True)
+    subprocess.run([linker,'-shared','-Bsymbolic','-z','noexecstack','-z','defs','--build-id=none',
+                    '-o',str(work/'file-tool.elf'),str(work/'file-tool.o')], check=True)
+    return (work/'file-tool.elf').read_bytes()
+
+
 def build_powerbox_assets(carrier_override: Path | None, channel: str) -> tuple[dict[str, bytes], dict]:
     """Build or verify PowerBox carrier + helper ELFs + dedicated 13-sector Stage-0 ELFs."""
     with tempfile.TemporaryDirectory(prefix='pb-installer-stage-') as tmp:
         work = Path(tmp)
         clang, linker = rfl23.tools()
         setting_elf = pbi.compile_setting_carrier_tool(work)
-        observer_elf = pbi.compile_powerbox_observer(work)
+        # Keep scripts/powerbox_base_installer.py untouched so its L1 proof pin remains exact;
+        # derive pb_observer.elf with one additional read-only read of /setting/pb/pending.log (128B)
+        # into unused out_buf[512..640).
+        pbi.compile_powerbox_observer(work)
+        obs_c = work / 'pb_obs.c'
+        obs_src = obs_c.read_text(encoding='utf-8')
+        obs_anchor = '    long bl = read_all("/setting/pb/boot.log", out_buf + 320, 192);\n    hdr[7] = bl > 0 ? (u64)bl : 0;\n'
+        if obs_src.count(obs_anchor) != 1:
+            raise RuntimeError('Unexpected pb_observer.elf boot.log anchor')
+        obs_src = obs_src.replace(
+            obs_anchor,
+            obs_anchor + '    (void)read_all("/setting/pb/pending.log", out_buf + 512, 128);\n',
+            1,
+        )
+        obs_c.write_text(obs_src, encoding='utf-8')
+        import subprocess
+        subprocess.run([
+            clang, '-target', 'aarch64-unknown-elf', '-fPIC', '-O2', '-Wall', '-Werror',
+            '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-mgeneral-regs-only',
+            '-c', str(obs_c), '-o', str(work / 'pb_obs.o'),
+        ], check=True)
+        subprocess.run([
+            linker, '-shared', '-Bsymbolic', '-z', 'noexecstack', '-z', 'defs',
+            '--build-id=none', '-o', str(work / 'pb_obs.elf'), str(work / 'pb_obs.o'),
+        ], check=True)
+        observer_elf = (work / 'pb_obs.elf').read_bytes()
+        l1_elf, l1_build = pbi.compile_powerbox_l1_tool(work)
+        l1_proof_raw = pbi.L1_PROOF_PATH.read_bytes()
+        l1_proof_doc = json.loads(l1_proof_raw)
+        if (l1_proof_doc.get('schema') != 'powerbox.l1-fixed.offline/v1'
+                or l1_proof_doc.get('passed') is not True
+                or l1_proof_doc.get('native_elf_sha256') != sha256_hex(l1_elf)
+                or l1_proof_doc.get('native_source_sha256') != l1_build['native_source_sha256']):
+            raise RuntimeError('Compiled pb_l1_tool.elf does not match pinned offline L1 proof')
+        l1_proof = {'sha256': sha256_hex(l1_proof_raw)}
         cold_reboot_elf = pbi.compile_cold_reboot_helper(work)
         base_recipe, base_reader_elf, base_writer_elf = build_powerbox_base_stage0(work)
 
@@ -244,12 +312,16 @@ def build_powerbox_assets(carrier_override: Path | None, channel: str) -> tuple[
             version_code = 0
             core_a1_sha = ''
         else:
-            _, core_a1, _ = core22.build()
+            _, core_a1, package = core24.build()
+            # Match the independently tested wireless upgrade package exactly.
+            if sha256_hex(package) != '1fbbc99abf8089a7dce4aaac0809f18d2b7a9092e3be0201f30a4dd68dd54b3b':
+                raise RuntimeError('Rebuilt PBC differs from the tested 1.0.24 candidate')
             _, carrier = bp.build_builtin_carrier(work, clang, linker, core_a1)
             carrier_info = pbi.verify_fl23a1r2_carrier(carrier)
-            version = core22.VERSION
-            version_code = core22.CODE
+            version = core24.VERSION
+            version_code = core24.CODE
             core_a1_sha = sha256_hex(core_a1)
+            setting_elf = build_slot_helper(work, carrier)
 
     base_recipe_bytes = (json.dumps(base_recipe, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
     pb_meta = {
@@ -269,6 +341,9 @@ def build_powerbox_assets(carrier_override: Path | None, channel: str) -> tuple[
         'setting_tool_sha256': sha256_hex(setting_elf),
         'observer_elf_bytes': len(observer_elf),
         'observer_elf_sha256': sha256_hex(observer_elf),
+        'l1_tool_elf_bytes': len(l1_elf),
+        'l1_tool_elf_sha256': sha256_hex(l1_elf),
+        'l1_proof_sha256': l1_proof['sha256'],
         'cold_reboot_elf_bytes': len(cold_reboot_elf),
         'cold_reboot_elf_sha256': sha256_hex(cold_reboot_elf),
         'base_profile_sha256': base_recipe['profile_sha256'],
@@ -284,6 +359,7 @@ def build_powerbox_assets(carrier_override: Path | None, channel: str) -> tuple[
         'powerbox/pb_carrier.bin': carrier,
         'powerbox/pb_setting_tool.elf': setting_elf,
         'powerbox/pb_observer.elf': observer_elf,
+        'powerbox/pb_l1_tool.elf': l1_elf,
         'powerbox/pb_cold_reboot.elf': cold_reboot_elf,
         'powerbox/base-recipe.json': base_recipe_bytes,
         'powerbox/pb_base_reader.elf': base_reader_elf,

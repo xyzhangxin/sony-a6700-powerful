@@ -21,17 +21,30 @@ import (
 
 // mockCamera emulates an ILCE-6700 FW 2.00 camera across all native ELFs, Backup keys, and CP units.
 type mockCamera struct {
-	eng             *Engine
-	mainSectors     [][]byte
-	fl23Sectors     [][]byte
-	menuSectors     [][][]byte
-	cpUnits         [][]byte
-	settingFL23     []byte
-	settingFL23Tmp  []byte
-	pbCoreSlotsMask int64
-	pbMenuMounted   bool
-	pbBootLog       bool
-	pbWifiSession   string
+	eng              *Engine
+	mainSectors      [][]byte
+	fl23Sectors      [][]byte
+	menuSectors      [][][]byte
+	cpUnits          [][]byte
+	settingFL23      []byte
+	settingFL23Tmp   []byte
+	simulate1022     bool
+	simulate1023     bool
+	slotMask         uint64
+	valid1023Slot    bool
+	archiveFails     bool
+	archived         int
+	corruptTemp      bool
+	pbCoreSlotsMask  int64
+	pbMenuMounted    bool
+	pbBootLog        bool
+	pbWifiSession    string
+	pbL1Record       []byte
+	pbBootLogRaw     []byte
+	pbPendingRaw     []byte
+	l1CorruptAfter   bool
+	l1WriteCalls     int
+	identityOverride string
 
 	// Close-state / choice-state simulated registers
 	backupValues  map[uint32][]byte
@@ -534,7 +547,42 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 		case 2: // commit
 			cam.settingFL23 = append([]byte(nil), cam.settingFL23Tmp...)
 			cam.settingFL23Tmp = nil
+		case 6:
+			binary.LittleEndian.PutUint64(rep[24:32], 6)
+			binary.LittleEndian.PutUint64(rep[16:24], cam.slotMask)
+		case 8, 9:
+			binary.LittleEndian.PutUint64(rep[24:32], op)
+			if !cam.valid1023Slot || (op == 9 && (cam.archiveFails || cam.slotMask != 3)) {
+				binary.LittleEndian.PutUint64(rep[8:16], ^uint64(0))
+				break
+			}
+			if op == 9 {
+				cam.archived++
+				cam.slotMask = 2
+			}
+			binary.LittleEndian.PutUint64(rep[16:24], cam.slotMask)
+			digest, _ := hex.DecodeString(state1023SHA)
+			copy(rep[32:], digest)
+		case 7:
+			h := sha256.Sum256(cam.settingFL23Tmp)
+			if cam.corruptTemp {
+				h[0] ^= 1
+			}
+			binary.LittleEndian.PutUint64(rep[16:24], uint64(len(cam.settingFL23Tmp)))
+			copy(rep[32:64], h[:])
 		case 3: // probe
+			if cam.simulate1023 && bytes.Equal(cam.settingFL23, []byte("fixture1023")) {
+				binary.LittleEndian.PutUint64(rep[16:24], 281320)
+				digest, _ := hex.DecodeString(carrier1023SHA)
+				copy(rep[32:64], digest)
+				break
+			}
+			if cam.simulate1022 && bytes.Equal(cam.settingFL23, []byte("fixture1022")) {
+				binary.LittleEndian.PutUint64(rep[16:24], 270568)
+				digest, _ := hex.DecodeString(carrier1022SHA)
+				copy(rep[32:64], digest)
+				break
+			}
 			if cam.settingFL23 == nil {
 				errNeg := int64(-2)
 				binary.LittleEndian.PutUint64(rep[8:16], uint64(errNeg))
@@ -563,13 +611,94 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 		}
 		binary.LittleEndian.PutUint64(rep[32:40], menuCnt)
 		copy(rep[64:], "mock-boot-id")
+		if len(cam.pbL1Record) == 32 {
+			binary.LittleEndian.PutUint64(rep[40:48], 32)
+			copy(rep[128:160], cam.pbL1Record)
+		}
 		if cam.pbWifiSession != "" {
 			binary.LittleEndian.PutUint64(rep[48:56], uint64(len(cam.pbWifiSession)))
 			copy(rep[160:], cam.pbWifiSession)
 		}
-		if cam.pbBootLog {
+		if len(cam.pbBootLogRaw) > 0 {
+			n := len(cam.pbBootLogRaw)
+			if n > 192 {
+				n = 192
+			}
+			binary.LittleEndian.PutUint64(rep[56:64], uint64(n))
+			copy(rep[320:320+n], cam.pbBootLogRaw[:n])
+		} else if cam.pbBootLog {
 			binary.LittleEndian.PutUint64(rep[56:64], 64)
 			copy(rep[320:], "PBLOG01\x00")
+		}
+		if len(cam.pbPendingRaw) == 128 {
+			copy(rep[512:640], cam.pbPendingRaw)
+		}
+		return rep, nil
+	}
+
+	// 3b. pb_l1_tool (PBL1TX01)
+	if len(cfg) == powerbox.L1RequestBytes && string(cfg[0:8]) == "PBL1TX01" {
+		op := binary.LittleEndian.Uint32(cfg[12:16])
+		nonce := cfg[16:32]
+		rep := make([]byte, powerbox.L1ReplyBytes)
+		copy(rep[0:8], "PBL1RX01")
+		binary.LittleEndian.PutUint32(rep[8:12], 1)
+		copy(rep[16:32], nonce)
+		if len(cam.pbL1Record) != 32 {
+			neg := int32(-2)
+			binary.LittleEndian.PutUint32(rep[12:16], uint32(neg))
+			return rep, nil
+		}
+		copy(rep[40:72], cam.pbL1Record)
+		copy(rep[104:136], cam.pbL1Record)
+		switch op {
+		case 0:
+			copy(rep[72:104], cam.pbL1Record)
+		case 1:
+			cam.l1WriteCalls++
+			beforeReq := cfg[32:64]
+			if !bytes.Equal(beforeReq, cam.pbL1Record) {
+				neg := int32(-116)
+				binary.LittleEndian.PutUint32(rep[12:16], uint32(neg))
+				return rep, nil
+			}
+			st, err := powerbox.ParseL1Record(cam.pbL1Record)
+			if err != nil {
+				neg := int32(-74)
+				binary.LittleEndian.PutUint32(rep[12:16], uint32(neg))
+				return rep, nil
+			}
+			if st.Streak == 0 {
+				binary.LittleEndian.PutUint32(rep[32:36], 8) // already
+				copy(rep[72:104], cam.pbL1Record)
+				return rep, nil
+			}
+			if st.Streak < 2 {
+				neg := int32(-16)
+				binary.LittleEndian.PutUint32(rep[12:16], uint32(neg))
+				return rep, nil
+			}
+			desired, err := powerbox.ResetL1Record(cam.pbL1Record)
+			if err != nil {
+				neg := int32(-22)
+				binary.LittleEndian.PutUint32(rep[12:16], uint32(neg))
+				return rep, nil
+			}
+			binary.LittleEndian.PutUint32(rep[32:36], 1) // write_attempted
+			copy(rep[72:104], desired)
+			copy(rep[104:136], desired)
+			if cam.l1CorruptAfter {
+				// Simulate silent corruption seen on subsequent independent op=0 readback.
+				corrupt := append([]byte(nil), desired...)
+				binary.LittleEndian.PutUint32(corrupt[8:12], 2)
+				binary.LittleEndian.PutUint32(corrupt[24:28], crc32.ChecksumIEEE(corrupt[:24]))
+				cam.pbL1Record = corrupt
+			} else {
+				cam.pbL1Record = append([]byte(nil), desired...)
+			}
+		default:
+			neg := int32(-22)
+			binary.LittleEndian.PutUint32(rep[12:16], uint32(neg))
 		}
 		return rep, nil
 	}
@@ -1071,5 +1200,415 @@ func TestHostStatusSeparatesUSBFromLockAndRecovers(t *testing.T) {
 	st, err = eng.CheckHost()
 	if err != nil || st.LockBusy || !st.ReadyToConnect {
 		t.Fatalf("stale file should not block: %+v %v", st, err)
+	}
+}
+
+func TestReleased1023RepairUpgrade(t *testing.T) {
+	eng, err := NewEngine(nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam := newPureStockMockCamera(t, eng)
+	eng.Driver = cam
+	if _, err = eng.Execute("install", ExecuteOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cam.pbMenuMounted = false
+	cam.simulate1023 = true
+	cam.settingFL23 = []byte("fixture1023")
+	ins, err := eng.Inspect(nil)
+	if err != nil || ins.RecommendedAction != "repair_upgrade" || ins.CarrierMatchesTarget ||
+		ins.TargetCoreVersion != "1.0.24" {
+		t.Fatalf("released 1.0.23 incorrectly classified: %+v %v", ins, err)
+	}
+	r, err := eng.Execute("upgrade_1022", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil)
+	if err == nil || r.Status != "BLOCKED" || r.WriteAttempted || r.ColdRebootTriggered || string(cam.settingFL23) != "fixture1023" {
+		t.Fatalf("unexpected carrier replacement: %+v %v", r, err)
+	}
+
+	opts := ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}
+	cam.pbL1Record = makeL1Record(2, 0, 5)
+	cam.pbWifiSession = "active=1\nboot_gen=3\n"
+	cam.pbBootLogRaw = makeBootLogHeader(3, 0, 1<<4, 4, 1, 1, -104, 0x42)
+	cam.pbPendingRaw = makePendingLog(2, 5, 1, 0x77, "com.powerbox.demo", "main")
+	before := append([]byte(nil), cam.pbPendingRaw...)
+	block := func(o ExecuteOptions) {
+		t.Helper()
+		r, err := eng.Execute("repair_upgrade", o, nil)
+		if err == nil || r.WriteAttempted || r.ColdRebootTriggered || r.Verified || cam.l1WriteCalls != 0 || string(cam.settingFL23) != "fixture1023" {
+			t.Fatalf("unsafe repair %+v %v", r, err)
+		}
+	}
+	block(ExecuteOptions{})
+	block(ExecuteOptions{ExpectedIdentity: "wrong"})
+	cam.pbL1Record[24] ^= 1
+	block(opts)
+	cam.pbL1Record[24] ^= 1
+	for _, mask := range []uint64{1, 2, 3, 4, 5, 6, 7} {
+		cam.slotMask = mask
+		block(opts)
+	}
+	cam.slotMask = 0
+	r, err = eng.Execute("repair_upgrade", opts, nil)
+	if err != nil || !r.Verified || !r.ColdRebootTriggered || r.SettingFileAfter == nil || r.L1Recovery == nil || r.L1Recovery.After.Streak != 0 || r.L1Recovery.After.LastBootGen != 5 || cam.l1WriteCalls != 1 || !bytes.Equal(cam.settingFL23, eng.PB.Carrier) || !bytes.Equal(cam.pbPendingRaw, before) {
+		t.Fatalf("combined repair %+v %v", r, err)
+	}
+	r, err = eng.Execute("repair_upgrade", opts, nil)
+	if err == nil || r.WriteAttempted || cam.l1WriteCalls != 1 {
+		t.Fatalf("duplicate %+v", r)
+	}
+}
+
+func TestRepairCheckpoints(t *testing.T) {
+	for _, scenario := range []string{"temp", "archive", "readback", "archived", "committed", "ordinary", "confirmed"} {
+		t.Run(scenario, func(t *testing.T) {
+			eng, err := NewEngine(nil, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cam := newPureStockMockCamera(t, eng)
+			eng.Driver = cam
+			if _, err := eng.Execute("install", ExecuteOptions{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			cam.simulate1023 = true
+			cam.pbL1Record = makeL1Record(2, 0, 5)
+			cam.valid1023Slot = true
+			cam.slotMask = 3
+			action := "repair_upgrade"
+			switch scenario {
+			case "archived": // Already verified carrier and preserved slot.
+				cam.slotMask = 2
+				cam.corruptTemp = true
+				action = "recover_l1"
+			case "committed": // Carrier already correct. Must not re-upload.
+				cam.corruptTemp = true
+			default:
+				cam.settingFL23 = []byte("fixture1023")
+				cam.archiveFails = scenario == "archive"
+				cam.corruptTemp = scenario == "temp"
+				cam.l1CorruptAfter = scenario == "readback"
+				if scenario == "ordinary" {
+					cam.pbL1Record = makeL1Record(0, 0, 5)
+					cam.slotMask = 0
+				}
+			}
+			ins, err := eng.Inspect(nil)
+			if err != nil || ins.RecommendedAction != action {
+				t.Fatalf("inspect %+v %v", ins, err)
+			}
+			opts := ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}
+			r, err := eng.Execute(action, opts, nil)
+			if r == nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "temp", "archive", "readback":
+				if err == nil || r.Verified || r.ColdRebootTriggered || r.Status != "UNCERTAIN" {
+					t.Fatalf("unsafe failure %+v", r)
+				}
+				if scenario == "temp" && string(cam.settingFL23) != "fixture1023" {
+					t.Fatal("committed invalid temporary file")
+				}
+				if scenario == "archive" && (r.SettingFileAfter == nil || cam.archived != 0) {
+					t.Fatal("missing partial result")
+				}
+				if scenario != "readback" && cam.l1WriteCalls != 0 {
+					t.Fatal("premature L1 reset")
+				}
+				if scenario == "readback" && (!r.CoreSlotArchived || cam.l1WriteCalls != 1) {
+					t.Fatal("missing readback failure")
+				}
+				if second, err := eng.Execute(action, opts, nil); err == nil || second != nil {
+					t.Fatal("unconfirmed journal allowed replay")
+				}
+			default:
+				if err != nil || !r.Verified || !r.ColdRebootTriggered || !bytes.Equal(cam.settingFL23, eng.PB.Carrier) {
+					t.Fatalf("repair %+v %v", r, err)
+				}
+				if (cam.archived == 1) != (scenario == "committed" || scenario == "confirmed") || (cam.l1WriteCalls == 1) != (scenario != "ordinary") {
+					t.Fatal("unexpected write set")
+				}
+			}
+		})
+	}
+}
+
+func TestUpgrade1022(t *testing.T) {
+	eng, err := NewEngine(nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam := newPureStockMockCamera(t, eng)
+	eng.Driver = cam
+	if _, err = eng.Execute("install", ExecuteOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cam.pbMenuMounted = true
+	old := []byte("fixture1022")
+	if path := os.Getenv("PB_TEST_1022"); path != "" {
+		old, err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		cam.simulate1022 = true
+	}
+	cam.settingFL23 = old
+	ins, err := eng.Inspect(nil)
+	if err != nil || ins.RecommendedAction != "upgrade_1022" {
+		t.Fatalf("old carrier %+v %v", ins, err)
+	}
+	opts := ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}
+	checkBlocked := func(o ExecuteOptions) {
+		t.Helper()
+		r, err := eng.Execute("upgrade_1022", o, nil)
+		if err == nil || r == nil || r.Status != "BLOCKED" || r.WriteAttempted || r.ColdRebootTriggered || r.Verified || !bytes.Equal(cam.settingFL23, old) {
+			t.Fatalf("unguarded upgrade %+v %v", r, err)
+		}
+	}
+	checkBlocked(ExecuteOptions{ExpectedIdentity: "different"})
+	checkBlocked(ExecuteOptions{})
+	for _, mask := range []uint64{1, 2, 4} {
+		cam.slotMask = mask
+		checkBlocked(opts)
+	}
+	cam.slotMask = 0
+	released := old
+	cam.corruptTemp = false
+	r, err := eng.Execute("upgrade_1022", opts, nil)
+	if err != nil || !r.Verified || !r.ColdRebootTriggered || r.MarketURL != WelcomeInstallURL || !bytes.Equal(cam.settingFL23, eng.PB.Carrier) {
+		t.Fatalf("upgrade %+v %v", r, err)
+	}
+	ins, err = eng.Inspect(nil)
+	if err != nil || ins.RecommendedAction != "open_market" {
+		t.Fatalf("new carrier %+v %v", ins, err)
+	}
+	old = eng.PB.Carrier
+	checkBlocked(opts)
+	old = []byte("unknown-or-newer")
+	cam.settingFL23 = old
+	checkBlocked(opts)
+	old = released
+	cam.settingFL23 = old
+	cam.corruptTemp = true
+	r, err = eng.Execute("upgrade_1022", opts, nil)
+	if err == nil || r == nil || r.Status != "UNCERTAIN" || r.Verified || r.ColdRebootTriggered || !bytes.Equal(cam.settingFL23, old) {
+		t.Fatalf("bad temp committed %+v", r)
+	}
+
+	if _, err = eng.Execute("upgrade_1022", opts, nil); err == nil || !strings.Contains(err.Error(), "UNCERTAIN") {
+		t.Fatal("unresolved transaction was retried")
+	}
+}
+
+func TestMigrateWithExt2FreeBlockResidue(t *testing.T) {
+	eng, err := NewEngine(nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam := newPureStockMockCamera(t, eng)
+	eng.Driver = cam
+
+	// Restore real stock bytes & stock hashes on ext2 free-block bitmap/data entries 193..206.
+	bmp34 := bytes.Repeat([]byte{0xff}, legacy.SectorSize)
+	bmp34[63] = 0x0f
+	bmp42 := bytes.Repeat([]byte{0xff}, legacy.SectorSize)
+	bmp42[116] = 0x7f
+	bmp43 := bytes.Repeat([]byte{0xff}, legacy.SectorSize)
+	bmp43[63] = 0x0f
+	cam.mainSectors[193] = bmp34
+	eng.MainProf.Profile.Entries[193].SHA256 = legacy.Ext2BitmapGroup34RawSHA256
+	for idx := 194; idx <= 201; idx++ {
+		cam.mainSectors[idx] = make([]byte, legacy.SectorSize)
+		eng.MainProf.Profile.Entries[idx].SHA256 = legacy.AllZeroSectorSHA256
+	}
+	cam.mainSectors[202] = bmp42
+	eng.MainProf.Profile.Entries[202].SHA256 = legacy.Ext2BitmapGroup42RawSHA256
+	cam.mainSectors[203] = make([]byte, legacy.SectorSize)
+	eng.MainProf.Profile.Entries[203].SHA256 = legacy.AllZeroSectorSHA256
+	cam.mainSectors[204] = make([]byte, legacy.SectorSize)
+	eng.MainProf.Profile.Entries[204].SHA256 = legacy.AllZeroSectorSHA256
+	cam.mainSectors[205] = bmp43
+	eng.MainProf.Profile.Entries[205].SHA256 = legacy.Ext2BitmapGroup34RawSHA256
+	cam.mainSectors[206] = make([]byte, legacy.SectorSize)
+	eng.MainProf.Profile.Entries[206].SHA256 = legacy.AllZeroSectorSHA256
+
+	// Enable legacy Powerful6700 FTP + FL23 and apply exact Pilot-uninstall ext2 free-block residue (193..204).
+	cam.enableLegacyMainFeatures("ftp")
+	cam.enableLegacyFL23Full(false)
+	cam.mainSectors[193] = bytes.Repeat([]byte{0xff}, legacy.SectorSize)
+	cam.mainSectors[202] = bytes.Repeat([]byte{0xff}, legacy.SectorSize)
+	for _, idx := range []int{194, 195, 196, 197, 198, 199, 200, 201, 203, 204} {
+		cam.mainSectors[idx] = bytes.Repeat([]byte{byte(idx)}, legacy.SectorSize)
+	}
+
+	ins, err := eng.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ins.Mode != ModeLegacyPowerful || ins.RecommendedAction != "migrate" {
+		t.Fatalf("expected legacy_powerful6700/migrate with ext2 free-block residue, got %s/%s (%s)", ins.Mode, ins.RecommendedAction, ins.BlockReason)
+	}
+	foundNote := false
+	for _, n := range ins.CompatNotes {
+		if strings.Contains(n, "ext2 空闲块") {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Fatalf("expected ext2 free-block compat note in InspectResult, got %v", ins.CompatNotes)
+	}
+
+	// Execute full migration (including cleanLegacyMainProfileToStock + PowerBox base install).
+	res, err := eng.Execute("migrate", ExecuteOptions{}, nil)
+	if err != nil || res.Status != "MIGRATED" || !res.Verified {
+		t.Fatalf("expected MIGRATED/verified, got %+v err=%v", res, err)
+	}
+
+	// Negative check: corrupt an allocated bit in Group 34 bitmap -> must BLOCK.
+	cam2 := newPureStockMockCamera(t, eng)
+	eng.Driver = cam2
+	cam2.mainSectors[193] = bytes.Repeat([]byte{0xff}, legacy.SectorSize)
+	cam2.mainSectors[193][63] = 0xfe // tampered allocated bit
+	eng.MainProf.Profile.Entries[193].SHA256 = legacy.Ext2BitmapGroup34RawSHA256
+	insBad, err := eng.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if insBad.Mode != ModeBlocked {
+		t.Fatalf("expected ModeBlocked when allocated bitmap bit is corrupted, got %s", insBad.Mode)
+	}
+}
+
+func makeL1Record(streak, activeCoreTries uint32, bootGen uint64) []byte {
+	rec := make([]byte, 32)
+	copy(rec[0:8], "PBL1WD01")
+	binary.LittleEndian.PutUint32(rec[8:12], streak)
+	binary.LittleEndian.PutUint32(rec[12:16], activeCoreTries)
+	binary.LittleEndian.PutUint64(rec[16:24], bootGen)
+	binary.LittleEndian.PutUint32(rec[24:28], crc32.ChecksumIEEE(rec[:24]))
+	return rec
+}
+
+func makeBootLogHeader(bootGen uint64, safeMode, cfgFlags, appsDisc, appsQuar, phasesFailed uint32, lastErr int64, chk uint64) []byte {
+	bl := make([]byte, 192)
+	copy(bl[0:8], "PBLOG01\x00")
+	binary.LittleEndian.PutUint32(bl[8:12], 1)
+	binary.LittleEndian.PutUint32(bl[12:16], safeMode)
+	binary.LittleEndian.PutUint64(bl[16:24], bootGen)
+	binary.LittleEndian.PutUint32(bl[36:40], cfgFlags)
+	binary.LittleEndian.PutUint32(bl[40:44], appsDisc)
+	binary.LittleEndian.PutUint32(bl[48:52], appsQuar)
+	binary.LittleEndian.PutUint32(bl[64:68], phasesFailed)
+	binary.LittleEndian.PutUint64(bl[104:112], uint64(lastErr))
+	binary.LittleEndian.PutUint64(bl[120:128], chk)
+	return bl
+}
+
+func makePendingLog(state uint32, bootGen uint64, crashStreak, chk uint32, appID, phaseID string) []byte {
+	p := make([]byte, 128)
+	copy(p[0:8], "PBPND01\x00")
+	binary.LittleEndian.PutUint32(p[8:12], 1)
+	binary.LittleEndian.PutUint32(p[12:16], state)
+	binary.LittleEndian.PutUint64(p[16:24], bootGen)
+	binary.LittleEndian.PutUint32(p[24:28], crashStreak)
+	binary.LittleEndian.PutUint32(p[28:32], chk)
+	copy(p[32:64], appID)
+	copy(p[64:88], phaseID)
+	binary.LittleEndian.PutUint32(p[120:124], crc32.ChecksumIEEE(p[:120]))
+	return p
+}
+
+func TestL1WatchdogBypassDetectionRecoveryAndDiagnostics(t *testing.T) {
+	stateDir := t.TempDir()
+	t.Setenv("A6700_STATE_DIR", stateDir)
+	eng, err := NewEngine(nil, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam := newPureStockMockCamera(t, eng)
+	eng.Driver = cam
+
+	// 1. Install PowerBox base first.
+	ins0, err := eng.Inspect(nil)
+	if err != nil || ins0.RecommendedAction != "install" {
+		t.Fatalf("expected stock install, got %+v err=%v", ins0, err)
+	}
+	if res0, err := eng.Execute("install", ExecuteOptions{}, nil); err != nil || !res0.Verified {
+		t.Fatalf("install failed: %+v err=%v", res0, err)
+	}
+
+	// 2. Simulate exact field report: L1 streak == 2, menu unmounted (16), stale boot_gen=3 wifi,
+	//    plus boot.log & pending.log diagnostic records.
+	cam.pbMenuMounted = false
+	cam.pbL1Record = makeL1Record(2, 0, 5)
+	cam.pbWifiSession = "active=1\nip=0.0.0.0\nport=6700\nboot_gen=3\n"
+	cam.pbBootLogRaw = makeBootLogHeader(3, 0, 1<<4, 4, 1, 1, -104, 0x42)
+	cam.pbPendingRaw = makePendingLog(2, 5, 1, 0x77, "com.powerbox.looks", "phase_init")
+
+	ins, err := eng.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ins.Mode != ModePowerBoxInstalled || ins.RecommendedAction != "recover_l1" {
+		t.Fatalf("expected powerbox_installed/recover_l1 for streak=2, got %s/%s (%s)", ins.Mode, ins.RecommendedAction, ins.BlockReason)
+	}
+	if ins.PowerBoxObs == nil || ins.PowerBoxObs.BootLog == nil || !ins.PowerBoxObs.BootLog.MenuQuarantined {
+		t.Fatalf("expected parsed boot.log summary with menu_quarantined=true, got %+v", ins.PowerBoxObs)
+	}
+	if ins.PowerBoxObs.PendingBoot == nil || !ins.PowerBoxObs.PendingBoot.CRCValid ||
+		ins.PowerBoxObs.PendingBoot.StateName != "phase_running" ||
+		ins.PowerBoxObs.PendingBoot.AppID != "com.powerbox.looks" ||
+		ins.PowerBoxObs.PendingBoot.Checkpoint != 0x77 {
+		t.Fatalf("unexpected pending.log diagnostic summary: %+v", ins.PowerBoxObs.PendingBoot)
+	}
+
+	// 3. Wrong identity must be rejected before any write.
+	if badRes, err := eng.Execute("recover_l1", ExecuteOptions{ExpectedIdentity: "wrong-camera"}, nil); err == nil || badRes.Status != "BLOCKED" || cam.l1WriteCalls != 0 {
+		t.Fatalf("expected identity mismatch BLOCKED with 0 writes, got %+v err=%v writes=%d", badRes, err, cam.l1WriteCalls)
+	}
+
+	// 4. Execute recover_l1 with bound identity -> clears streak 2 -> 0, preserves boot_gen=5, arms cold reboot.
+	recRes, err := eng.Execute("recover_l1", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil)
+	if err != nil || recRes.Status != "L1_RECOVERED" || !recRes.Verified || !recRes.RestartRequired || !recRes.ColdRebootTriggered {
+		t.Fatalf("recover_l1 failed: %+v err=%v", recRes, err)
+	}
+	if recRes.L1Recovery == nil || recRes.L1Recovery.Before.Streak != 2 || recRes.L1Recovery.After.Streak != 0 || recRes.L1Recovery.After.LastBootGen != 5 {
+		t.Fatalf("unexpected L1 recovery payload: %+v", recRes.L1Recovery)
+	}
+	if _, err := os.Stat(filepath.Join(recRes.RunDirectory, "l1-recovery.json")); err != nil {
+		t.Fatalf("expected l1-recovery.json artifact in runDir: %v", err)
+	}
+
+	// 5. Subsequent inspect sees streak == 0 -> back to normal open_market!
+	insAfter, err := eng.Inspect(nil)
+	if err != nil || insAfter.Mode != ModePowerBoxInstalled || insAfter.RecommendedAction != "open_market" {
+		t.Fatalf("expected normal open_market after L1 recovery, got %+v err=%v", insAfter, err)
+	}
+
+	// 6. Calling recover_l1 when streak == 0 is a no-op (L1_ALREADY_CLEAR, no write).
+	prevWrites := cam.l1WriteCalls
+	noopRes, err := eng.Execute("recover_l1", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil)
+	if err != nil || noopRes.Status != "L1_ALREADY_CLEAR" || noopRes.WriteAttempted || cam.l1WriteCalls != prevWrites {
+		t.Fatalf("expected L1_ALREADY_CLEAR no-op, got %+v err=%v writes=%d/%d", noopRes, err, cam.l1WriteCalls, prevWrites)
+	}
+
+	// 7. Streak == 1 (unconfirmed) must NOT recommend recover_l1 and must BLOCK explicit recover_l1.
+	cam.pbL1Record = makeL1Record(1, 0, 6)
+	insOne, err := eng.Inspect(nil)
+	if err != nil || insOne.RecommendedAction != "open_market" {
+		t.Fatalf("streak=1 must not trigger recover_l1, got %+v err=%v", insOne, err)
+	}
+	if blkRes, err := eng.Execute("recover_l1", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil); err == nil || blkRes.Status != "BLOCKED" || cam.l1WriteCalls != prevWrites {
+		t.Fatalf("streak=1 must be BLOCKED without write, got %+v err=%v writes=%d/%d", blkRes, err, cam.l1WriteCalls, prevWrites)
+	}
+
+	// 8. Independent post-write readback mismatch must mark UNCERTAIN and never arm cold reboot.
+	cam.pbL1Record = makeL1Record(2, 0, 7)
+	cam.l1CorruptAfter = true
+	uncRes, err := eng.Execute("recover_l1", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil)
+	if err == nil || uncRes.Status != "UNCERTAIN" || uncRes.Verified || uncRes.ColdRebootTriggered {
+		t.Fatalf("expected UNCERTAIN without cold reboot on readback mismatch, got %+v err=%v", uncRes, err)
 	}
 }

@@ -43,6 +43,8 @@ type PowerBoxMeta struct {
 	SettingToolSHA256 string `json:"setting_tool_sha256"`
 	ObserverELFBytes    int    `json:"observer_elf_bytes"`
 	ObserverELFSHA256   string `json:"observer_elf_sha256"`
+	L1ToolELFBytes      int    `json:"l1_tool_elf_bytes"`
+	L1ToolELFSHA256     string `json:"l1_tool_elf_sha256"`
 	ColdRebootELFBytes  int    `json:"cold_reboot_elf_bytes"`
 	ColdRebootELFSHA256 string `json:"cold_reboot_elf_sha256"`
 	BaseProfileSHA256   string `json:"base_profile_sha256"`

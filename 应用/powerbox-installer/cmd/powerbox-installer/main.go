@@ -15,7 +15,7 @@ import (
 	"github.com/sony-a6700-ftp/powerbox-installer/internal/usb"
 )
 
-const AppVersion = "1.0.5"
+const AppVersion = "1.0.7"
 
 var (
 	rpcMu     sync.Mutex
@@ -23,7 +23,7 @@ var (
 )
 
 func main() {
-	cliAction := flag.String("cli", "", "Run headless action: self-test | check-host | inspect | install | migrate | update_carrier | reset_core_slots | uninstall | restore-storage-driver")
+	cliAction := flag.String("cli", "", "Run headless action: self-test | check-host | inspect | install | migrate | repair_upgrade | recover_l1 | update_carrier | reset_core_slots | uninstall | restore-storage-driver")
 	stateDir := flag.String("state-dir", "", "Override local lock/journal state directory")
 	winDrvHelper := flag.String("win-driver-helper", "", "Internal elevated Windows driver helper mode")
 	winDrvPID := flag.String("win-driver-pid", "", "Internal Windows driver helper USB PID")
@@ -101,8 +101,17 @@ func runCLI(eng *migrator.Engine, action string) int {
 		enc, _ := json.MarshalIndent(res, "", "  ")
 		fmt.Println(string(enc))
 		return 0
-	case "install", "migrate", "update_carrier", "reset_core_slots", "uninstall":
-		res, err := eng.Execute(action, migrator.ExecuteOptions{}, progress)
+	case "install", "migrate", "repair_upgrade", "recover_l1", "update_carrier", "reset_core_slots", "uninstall":
+		opts := migrator.ExecuteOptions{}
+		if action == "recover_l1" || action == "repair_upgrade" {
+			ins, err := eng.Inspect(progress)
+			if err != nil || ins.IdentitySHA256 == "" || ins.RecommendedAction != action {
+				fmt.Fprintln(os.Stderr, "相机状态不符合该修复操作，请重新检查。", err)
+				return 2
+			}
+			opts.ExpectedIdentity = ins.IdentitySHA256
+		}
+		res, err := eng.Execute(action, opts, progress)
 		if res != nil {
 			enc, _ := json.MarshalIndent(res, "", "  ")
 			fmt.Println(string(enc))
@@ -165,15 +174,16 @@ func HandleRPC(eng *migrator.Engine, method string, rawParams json.RawMessage, p
 		}
 		defer rpcMu.Unlock()
 		var p struct {
-			Action string `json:"action"`
+			Action           string `json:"action"`
+			ExpectedIdentity string `json:"expected_identity"`
 		}
 		if err := json.Unmarshal(rawParams, &p); err != nil {
 			return nil, err
 		}
-		if p.Action != "install" && p.Action != "migrate" {
-			return nil, errors.New("PowerBox 助手仅支持新装和迁移")
+		if p.Action != "install" && p.Action != "migrate" && p.Action != "upgrade_1022" && p.Action != "repair_upgrade" && p.Action != "recover_l1" {
+			return nil, errors.New("PowerBox 助手仅支持新装、迁移、1.0.22 升级和 L1 启动保护恢复")
 		}
-		return eng.Execute(p.Action, migrator.ExecuteOptions{}, progress)
+		return eng.Execute(p.Action, migrator.ExecuteOptions{ExpectedIdentity: p.ExpectedIdentity}, progress)
 	case "restore_storage_driver":
 		if !rpcMu.TryLock() {
 			return nil, errors.New("另一项操作正在进行中，请稍候")

@@ -21,7 +21,76 @@ const (
 	ReplyHeaderLen              = 44 // <4sI16siIIII
 	Ext2SuperblockRawSHA256     = "264930c556e6d4308bcc6e7b4dc6156e9e867fd7c02d056950c03b0c625207ad"
 	Ext2SuperblockRuntimeSHA256 = "a4c466b8180ca921b44dba2a7499a079a18b3b116f1d772ddb8d94fd9864bb10"
+	AllZeroSectorSHA256         = "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"
+	Ext2BitmapGroup34RawSHA256  = "aad9344c2ab81c1089f7193fb5601db46b3a849d7b712c101a285496005d200f"
+	Ext2BitmapGroup42RawSHA256  = "96aa322916636853782ca02dbd377ced059ec5c8d38e40f7f25fecacdf54b347"
+	Ext2FreeBlockCompatSource   = "ext2-unallocated-free-block-residue"
 )
+
+type ext2FreeBitmapSpec struct {
+	byteOffset       int
+	freeMask         byte
+	expectedStockSHA string
+	label            string
+}
+
+// Verified against stock ILCE-6700 FW 2.00 /dev/nflasha15 preimages:
+// Only the exact stock-unallocated bits in Groups 34, 42, and 43 may transition 0 -> 1
+// (e.g. historical RW mount / Pilot uninstall residue); all other 511 bytes and allocated
+// bits in each half-sector remain strictly pinned to 0xFF.
+var ext2StockFreeBitmaps = map[uint64]ext2FreeBitmapSpec{
+	285214208: {byteOffset: 63, freeMask: 0xf0, expectedStockSHA: Ext2BitmapGroup34RawSHA256, label: "ext2-grp34-block-bitmap-free-bits"},
+	352322560: {byteOffset: 116, freeMask: 0x80, expectedStockSHA: Ext2BitmapGroup42RawSHA256, label: "ext2-grp42-block-bitmap-free-bits"},
+	360711680: {byteOffset: 63, freeMask: 0xf0, expectedStockSHA: Ext2BitmapGroup34RawSHA256, label: "ext2-grp43-block-bitmap-free-bits"},
+}
+
+// The 11 stock-unallocated (all-zero) free data sectors governed by the 3 bitmaps above.
+// Neither Powerful6700 nor PowerBox writes to or executes from Groups 34/42/43.
+var ext2StockFreeDataSectors = map[uint64]struct {
+	bitmapOffset uint64
+	label        string
+}{
+	289928192: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283133-lo"},
+	289928704: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283133-hi"},
+	289929216: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283134-lo"},
+	289929728: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283134-hi"},
+	289930240: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283135-lo"},
+	289930752: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283135-hi"},
+	289931264: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283136-lo"},
+	289931776: {bitmapOffset: 285214208, label: "ext2-grp34-free-block-283136-hi"},
+	353280000: {bitmapOffset: 352322560, label: "ext2-grp42-free-block-345000-lo"},
+	353280512: {bitmapOffset: 352322560, label: "ext2-grp42-free-block-345000-hi"},
+	365425664: {bitmapOffset: 360711680, label: "ext2-grp43-free-block-356861-lo"},
+}
+
+func isExt2FreeBitmapMaskMatch(row ProfileEntry, sec []byte, expected string) (string, bool) {
+	if row.Role != "guard" || row.Device != 0 || len(sec) != SectorSize {
+		return "", false
+	}
+	spec, ok := ext2StockFreeBitmaps[row.DeviceOffset]
+	if !ok || expected != spec.expectedStockSHA {
+		return "", false
+	}
+	norm := make([]byte, SectorSize)
+	copy(norm, sec)
+	// Clear ONLY the exact stock-free bits back to 0; any change outside those bits fails hash check.
+	norm[spec.byteOffset] &^= spec.freeMask
+	if sha256Hex(norm) != spec.expectedStockSHA {
+		return "", false
+	}
+	return spec.label, true
+}
+
+func isExt2StockFreeDataBlock(row ProfileEntry, expected string, bitmapOK map[uint64]bool) (string, bool) {
+	if row.Role != "guard" || row.Device != 0 || expected != AllZeroSectorSHA256 {
+		return "", false
+	}
+	spec, ok := ext2StockFreeDataSectors[row.DeviceOffset]
+	if !ok || !bitmapOK[spec.bitmapOffset] {
+		return "", false
+	}
+	return spec.label, true
+}
 
 // ext2SuperblockRuntimeSpans are the exact 28 runtime-only ext2 superblock bytes
 // (free block/inode counters, mount/write/check timestamps, mount counts, fs state, last orphan).
@@ -502,6 +571,25 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 	var issues []SectorIssue
 	var compatHits []CompatHit
 
+	// Pre-verify the 3 stock ext2 block-bitmap guards so free-block residue checks
+	// are strictly gated on an intact governing bitmap.
+	freeBitmapOK := make(map[uint64]bool, len(ext2StockFreeBitmaps))
+	if allowCompat {
+		for i, row := range b.Profile.Entries {
+			if row.Role != "guard" || row.Device != 0 {
+				continue
+			}
+			if _, isBitmap := ext2StockFreeBitmaps[row.DeviceOffset]; !isBitmap {
+				continue
+			}
+			if sha256Hex(sectors[i]) == row.SHA256 {
+				freeBitmapOK[row.DeviceOffset] = true
+			} else if _, ok := isExt2FreeBitmapMaskMatch(row, sectors[i], row.SHA256); ok {
+				freeBitmapOK[row.DeviceOffset] = true
+			}
+		}
+	}
+
 	for i, row := range b.Profile.Entries {
 		sec := sectors[i]
 		var normalized []byte
@@ -549,6 +637,22 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 						Index:   row.Index,
 						Source:  "ext2-superblock-runtime-fields",
 						Patches: []string{"superblock-runtime-fields"},
+					})
+					continue
+				}
+				if label, ok := isExt2FreeBitmapMaskMatch(row, sec, expected); ok {
+					compatHits = append(compatHits, CompatHit{
+						Index:   row.Index,
+						Source:  Ext2FreeBlockCompatSource,
+						Patches: []string{label},
+					})
+					continue
+				}
+				if label, ok := isExt2StockFreeDataBlock(row, expected, freeBitmapOK); ok {
+					compatHits = append(compatHits, CompatHit{
+						Index:   row.Index,
+						Source:  Ext2FreeBlockCompatSource,
+						Patches: []string{label},
 					})
 					continue
 				}

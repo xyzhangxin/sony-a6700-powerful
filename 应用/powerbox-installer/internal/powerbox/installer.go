@@ -20,13 +20,22 @@ import (
 )
 
 const (
-	CarrierCapacity       = 0x200200
-	SettingToolMagic      = 0x3130454c49463346 // "F3FILE01"
-	ObserverMagic         = 0x31303053424f4250 // "PBOBS001"
-	ColdRebootReqMagic    = 0x3152434d42500001
-	ColdRebootReplyMagic  = 0x3152434d42500002
-	ColdRebootAllGuards   = 0x1ff
-	ChunkSize             = 49152
+	CarrierCapacity      = 0x200200
+	SettingToolMagic     = 0x3130454c49463346 // "F3FILE01"
+	ObserverMagic        = 0x31303053424f4250 // "PBOBS001"
+	ColdRebootReqMagic   = 0x3152434d42500001
+	ColdRebootReplyMagic = 0x3152434d42500002
+	ColdRebootAllGuards  = 0x1ff
+	ChunkSize            = 49152
+	L1RecordBytes        = 32
+	L1RequestBytes       = 96
+	L1ReplyBytes         = 136
+)
+
+var (
+	l1RecordMagic  = []byte("PBL1WD01")
+	l1RequestMagic = []byte("PBL1TX01")
+	l1ReplyMagic   = []byte("PBL1RX01")
 )
 
 type CarrierInfo struct {
@@ -46,15 +55,58 @@ type L1Watchdog struct {
 	CRCValid        bool   `json:"crc_valid"`
 }
 
+type BootLogSummary struct {
+	Version               uint32 `json:"version"`
+	SafeMode              uint32 `json:"safe_mode"`
+	BootGen               uint64 `json:"boot_gen"`
+	ConfigFlags           uint32 `json:"config_flags"`
+	MenuQuarantined       bool   `json:"menu_quarantined"`
+	AppsDiscovered        uint32 `json:"apps_discovered"`
+	AppsRejected          uint32 `json:"apps_rejected"`
+	AppsQuarantined       uint32 `json:"apps_quarantined"`
+	PhasesFailed          uint32 `json:"phases_failed"`
+	LastError             int64  `json:"last_error"`
+	InterruptedCheckpoint uint64 `json:"interrupted_checkpoint"`
+}
+
+type PendingBootSummary struct {
+	FormatVer       uint32 `json:"format_ver"`
+	State           uint32 `json:"state"`
+	StateName       string `json:"state_name"`
+	BootGen         uint64 `json:"boot_gen"`
+	CoreCrashStreak uint32 `json:"core_crash_streak"`
+	Checkpoint      uint32 `json:"checkpoint"`
+	AppID           string `json:"app_id,omitempty"`
+	PhaseID         string `json:"phase_id,omitempty"`
+	PkgShaLo        uint64 `json:"pkg_sha_lo,omitempty"`
+	CRCValid        bool   `json:"crc_valid"`
+}
+
+type L1RecoveryResult struct {
+	NativeStatus      int32      `json:"native_status"`
+	WriteAttempted    bool       `json:"write_attempted"`
+	RollbackAttempted bool       `json:"rollback_attempted"`
+	RollbackVerified  bool       `json:"rollback_verified"`
+	AlreadyClear      bool       `json:"already_clear"`
+	BeforeHex         string     `json:"before_hex"`
+	TargetHex         string     `json:"target_hex"`
+	AfterHex          string     `json:"after_hex"`
+	Before            L1Watchdog `json:"before"`
+	After             L1Watchdog `json:"after"`
+}
+
 type LiveObservation struct {
-	Err                  int64       `json:"err"`
-	BootID               string      `json:"boot_id"`
-	AppFwPID             uint64      `json:"appfw_pid"`
-	SetupOptionMenuCount uint64      `json:"setup_option_menu_count"`
-	PowerBoxMenuMounted  bool        `json:"powerbox_menu_mounted"`
-	L1Watchdog           *L1Watchdog `json:"l1_watchdog,omitempty"`
-	WifiSession          string      `json:"wifi_session,omitempty"`
-	BootLogPresent       bool        `json:"boot_log_present"`
+	Err                  int64               `json:"err"`
+	BootID               string              `json:"boot_id"`
+	AppFwPID             uint64              `json:"appfw_pid"`
+	SetupOptionMenuCount uint64              `json:"setup_option_menu_count"`
+	InvalidL1            bool                `json:"invalid_l1,omitempty"`
+	PowerBoxMenuMounted  bool                `json:"powerbox_menu_mounted"`
+	L1Watchdog           *L1Watchdog         `json:"l1_watchdog,omitempty"`
+	WifiSession          string              `json:"wifi_session,omitempty"`
+	BootLogPresent       bool                `json:"boot_log_present"`
+	BootLog              *BootLogSummary     `json:"boot_log,omitempty"`
+	PendingBoot          *PendingBootSummary `json:"pending_boot,omitempty"`
 }
 
 type SettingFileState struct {
@@ -74,16 +126,17 @@ type MinimalBasePlan struct {
 }
 
 type Installer struct {
-	Meta          assets.PowerBoxMeta
-	Carrier       []byte
-	CarrierInfo   CarrierInfo
+	Meta           assets.PowerBoxMeta
+	Carrier        []byte
+	CarrierInfo    CarrierInfo
 	SettingToolELF []byte
-	ObserverELF   []byte
-	ColdRebootELF []byte
-	BaseRecipe    legacy.FL23Recipe
-	BaseReaderELF []byte
-	BaseWriterELF []byte
-	FL23          *legacy.FL23Bundle
+	ObserverELF    []byte
+	L1ToolELF      []byte
+	ColdRebootELF  []byte
+	BaseRecipe     legacy.FL23Recipe
+	BaseReaderELF  []byte
+	BaseWriterELF  []byte
+	FL23           *legacy.FL23Bundle
 }
 
 func LoadInstaller(store *assets.Store, fl23 *legacy.FL23Bundle) (*Installer, error) {
@@ -111,12 +164,17 @@ func LoadInstaller(store *assets.Store, fl23 *legacy.FL23Bundle) (*Installer, er
 	if err != nil {
 		return nil, err
 	}
+	l1ToolELF, err := store.Read("powerbox/pb_l1_tool.elf")
+	if err != nil {
+		return nil, err
+	}
 	coldRebootELF, err := store.Read("powerbox/pb_cold_reboot.elf")
 	if err != nil {
 		return nil, err
 	}
 	if sha256Hex(settingELF) != meta.SettingToolSHA256 ||
 		sha256Hex(observerELF) != meta.ObserverELFSHA256 ||
+		sha256Hex(l1ToolELF) != meta.L1ToolELFSHA256 ||
 		sha256Hex(coldRebootELF) != meta.ColdRebootELFSHA256 {
 		return nil, errors.New("embedded PowerBox helper ELF SHA-256 mismatch")
 	}
@@ -170,6 +228,7 @@ func LoadInstaller(store *assets.Store, fl23 *legacy.FL23Bundle) (*Installer, er
 		CarrierInfo:    info,
 		SettingToolELF: settingELF,
 		ObserverELF:    observerELF,
+		L1ToolELF:      l1ToolELF,
 		ColdRebootELF:  coldRebootELF,
 		BaseRecipe:     baseRecipe,
 		BaseReaderELF:  baseReaderELF,
@@ -215,7 +274,7 @@ func VerifyFL23A1R2Carrier(raw []byte) (CarrierInfo, error) {
 	}, nil
 }
 
-// SettingFileOp executes one fixed operation on /setting/fl23 (0=begin, 1=write, 2=commit, 3=probe, 4=unlink, 5=reset-core-slots).
+// SettingFileOp executes one fixed operation on /setting/fl23 (0=begin, 1=write, 2=commit, 3=probe, 4=unlink, 5=reset-core-slots, 6=inspect-core-slots, 7=probe-temp).
 func (ins *Installer) SettingFileOp(sess usb.CameraSession, op uint64, offset uint64, data []byte) (SettingFileState, error) {
 	cfg := make([]byte, 32+len(data))
 	binary.LittleEndian.PutUint64(cfg[0:8], SettingToolMagic)
@@ -234,6 +293,9 @@ func (ins *Installer) SettingFileOp(sess usb.CameraSession, op uint64, offset ui
 	magic := binary.LittleEndian.Uint64(raw[0:8])
 	if magic != SettingToolMagic {
 		return SettingFileState{}, fmt.Errorf("bad pb_setting_tool magic: 0x%x", magic)
+	}
+	if (op == 6 || op == 8 || op == 9) && binary.LittleEndian.Uint64(raw[24:32]) != op {
+		return SettingFileState{}, errors.New("核心槽位检查响应不匹配")
 	}
 	errVal := int64(binary.LittleEndian.Uint64(raw[8:16]))
 	sizeVal := int64(binary.LittleEndian.Uint64(raw[16:24]))
@@ -284,16 +346,280 @@ func ParseObserverReply(raw []byte) (*LiveObservation, error) {
 		wifiTxt = sanitizeWifiSession(raw[160 : 160+limit])
 	}
 	bootLogPresent := hdr[7] >= 64 && bytes.Equal(raw[320:328], []byte("PBLOG01\x00"))
+	var bootLog *BootLogSummary
+	if bootLogPresent && hdr[7] >= 128 {
+		bl := raw[320:448]
+		cfgFlags := binary.LittleEndian.Uint32(bl[36:40])
+		bootLog = &BootLogSummary{
+			Version:               binary.LittleEndian.Uint32(bl[8:12]),
+			SafeMode:              binary.LittleEndian.Uint32(bl[12:16]),
+			BootGen:               binary.LittleEndian.Uint64(bl[16:24]),
+			ConfigFlags:           cfgFlags,
+			MenuQuarantined:       cfgFlags&(1<<4) != 0,
+			AppsDiscovered:        binary.LittleEndian.Uint32(bl[40:44]),
+			AppsRejected:          binary.LittleEndian.Uint32(bl[44:48]),
+			AppsQuarantined:       binary.LittleEndian.Uint32(bl[48:52]),
+			PhasesFailed:          binary.LittleEndian.Uint32(bl[64:68]),
+			LastError:             int64(binary.LittleEndian.Uint64(bl[104:112])),
+			InterruptedCheckpoint: binary.LittleEndian.Uint64(bl[120:128]),
+		}
+	}
+	var pendingBoot *PendingBootSummary
+	if bytes.Equal(raw[512:520], []byte("PBPND01\x00")) {
+		p := raw[512:640]
+		state := binary.LittleEndian.Uint32(p[12:16])
+		crc := binary.LittleEndian.Uint32(p[120:124])
+		pendingBoot = &PendingBootSummary{
+			FormatVer:       binary.LittleEndian.Uint32(p[8:12]),
+			State:           state,
+			StateName:       pendingStateName(state),
+			BootGen:         binary.LittleEndian.Uint64(p[16:24]),
+			CoreCrashStreak: binary.LittleEndian.Uint32(p[24:28]),
+			Checkpoint:      binary.LittleEndian.Uint32(p[28:32]),
+			AppID:           cStringField(p[32:64]),
+			PhaseID:         cStringField(p[64:88]),
+			PkgShaLo:        binary.LittleEndian.Uint64(p[88:96]),
+			CRCValid:        crc == crc32.ChecksumIEEE(p[:120]),
+		}
+	}
 	return &LiveObservation{
 		Err:                  int64(hdr[1]),
 		BootID:               bootID,
 		AppFwPID:             hdr[2],
 		SetupOptionMenuCount: hdr[4],
+		InvalidL1:            hdr[5] != 0 && (l1 == nil || !l1.CRCValid),
 		PowerBoxMenuMounted:  hdr[4] == 17,
 		L1Watchdog:           l1,
 		WifiSession:          wifiTxt,
 		BootLogPresent:       bootLogPresent,
+		BootLog:              bootLog,
+		PendingBoot:          pendingBoot,
 	}, nil
+}
+
+func cStringField(raw []byte) string {
+	if idx := bytes.IndexByte(raw, 0); idx >= 0 {
+		raw = raw[:idx]
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func pendingStateName(state uint32) string {
+	switch state {
+	case 0:
+		return "idle"
+	case 1:
+		return "core_booting"
+	case 2:
+		return "phase_running"
+	case 3:
+		return "menu_mounting"
+	case 4:
+		return "wifi_spawning"
+	default:
+		return fmt.Sprintf("unknown_%d", state)
+	}
+}
+
+// ParseL1Record validates a 32-byte /setting/pb/l1_streak record ("PBL1WD01" + CRC32).
+func ParseL1Record(raw []byte) (L1Watchdog, error) {
+	if len(raw) != L1RecordBytes {
+		return L1Watchdog{}, fmt.Errorf("L1 记录长度异常：%d != %d", len(raw), L1RecordBytes)
+	}
+	if !bytes.Equal(raw[:8], l1RecordMagic) {
+		return L1Watchdog{}, errors.New("L1 记录魔数不匹配")
+	}
+	crc := binary.LittleEndian.Uint32(raw[24:28])
+	if crc != crc32.ChecksumIEEE(raw[:24]) {
+		return L1Watchdog{}, errors.New("L1 记录 CRC32 校验失败")
+	}
+	return L1Watchdog{
+		Streak:          binary.LittleEndian.Uint32(raw[8:12]),
+		ActiveCoreTries: binary.LittleEndian.Uint32(raw[12:16]),
+		LastBootGen:     binary.LittleEndian.Uint64(raw[16:24]),
+		CRCValid:        true,
+	}, nil
+}
+
+// ResetL1Record computes the exact 32-byte L1 record with streak cleared to 0 and CRC32 recomputed,
+// preserving every other byte (active_core_tries, last_boot_gen, pad).
+func ResetL1Record(raw []byte) ([]byte, error) {
+	st, err := ParseL1Record(raw)
+	if err != nil {
+		return nil, err
+	}
+	if st.Streak == 1 {
+		return nil, errors.New("L1 计数为 1（尚未触发旁路锁死），不允许重置")
+	}
+	out := make([]byte, L1RecordBytes)
+	copy(out, raw)
+	binary.LittleEndian.PutUint32(out[8:12], 0)
+	binary.LittleEndian.PutUint32(out[24:28], crc32.ChecksumIEEE(out[:24]))
+	return out, nil
+}
+
+type l1Reply struct {
+	NativeStatus      int32
+	WriteAttempted    bool
+	RollbackAttempted bool
+	RollbackVerified  bool
+	Already           bool
+	Before            []byte
+	Target            []byte
+	After             []byte
+}
+
+func buildL1Request(op uint32, before, original []byte) ([]byte, []byte, error) {
+	if op > 2 {
+		return nil, nil, fmt.Errorf("不支持的 L1 操作码：%d", op)
+	}
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, err
+	}
+	req := make([]byte, L1RequestBytes)
+	copy(req[0:8], l1RequestMagic)
+	binary.LittleEndian.PutUint32(req[8:12], 1)
+	binary.LittleEndian.PutUint32(req[12:16], op)
+	copy(req[16:32], nonce)
+	if len(before) > 0 {
+		if len(before) != L1RecordBytes {
+			return nil, nil, errors.New("L1 before 记录长度异常")
+		}
+		copy(req[32:64], before)
+	}
+	if len(original) > 0 {
+		if len(original) != L1RecordBytes {
+			return nil, nil, errors.New("L1 original 记录长度异常")
+		}
+		copy(req[64:96], original)
+	}
+	return req, nonce, nil
+}
+
+func parseL1Reply(raw, nonce []byte) (l1Reply, error) {
+	if len(raw) != L1ReplyBytes {
+		return l1Reply{}, fmt.Errorf("L1 工具回复长度异常：%d != %d", len(raw), L1ReplyBytes)
+	}
+	if !bytes.Equal(raw[0:8], l1ReplyMagic) || binary.LittleEndian.Uint32(raw[8:12]) != 1 {
+		return l1Reply{}, errors.New("L1 工具回复头不匹配")
+	}
+	if !bytes.Equal(raw[16:32], nonce) {
+		return l1Reply{}, errors.New("L1 工具回复 nonce 不匹配")
+	}
+	flags := binary.LittleEndian.Uint32(raw[32:36])
+	reserved := binary.LittleEndian.Uint32(raw[36:40])
+	if flags&^uint32(15) != 0 || reserved != 0 ||
+		(flags&4 != 0 && flags&3 != 3) ||
+		(flags&2 != 0 && flags&1 == 0) ||
+		(flags&8 != 0 && flags&7 != 0) {
+		return l1Reply{}, fmt.Errorf("L1 工具回复标志异常：flags=0x%x reserved=0x%x", flags, reserved)
+	}
+	return l1Reply{
+		NativeStatus:      int32(binary.LittleEndian.Uint32(raw[12:16])),
+		WriteAttempted:    flags&1 != 0,
+		RollbackAttempted: flags&2 != 0,
+		RollbackVerified:  flags&4 != 0,
+		Already:           flags&8 != 0,
+		Before:            append([]byte(nil), raw[40:72]...),
+		Target:            append([]byte(nil), raw[72:104]...),
+		After:             append([]byte(nil), raw[104:136]...),
+	}, nil
+}
+
+// InspectL1Watchdog executes read-only op=0 on the fixed-path pb_l1_tool.elf.
+func (ins *Installer) InspectL1Watchdog(sess usb.CameraSession) ([]byte, L1Watchdog, error) {
+	req, nonce, err := buildL1Request(0, nil, nil)
+	if err != nil {
+		return nil, L1Watchdog{}, err
+	}
+	raw, err := sess.Invoke(ins.L1ToolELF, req)
+	if err != nil {
+		return nil, L1Watchdog{}, err
+	}
+	rep, err := parseL1Reply(raw, nonce)
+	if err != nil {
+		return nil, L1Watchdog{}, err
+	}
+	if rep.NativeStatus != 0 || rep.WriteAttempted || !bytes.Equal(rep.Before, rep.Target) || !bytes.Equal(rep.Before, rep.After) {
+		return nil, L1Watchdog{}, fmt.Errorf("L1 只读检查返回异常（status=%d write=%v）", rep.NativeStatus, rep.WriteAttempted)
+	}
+	st, err := ParseL1Record(rep.Before)
+	if err != nil {
+		return nil, L1Watchdog{}, err
+	}
+	return rep.Before, st, nil
+}
+
+// RecoverL1Watchdog clears a confirmed L1 bypass (streak >= 2 -> 0) via pb_l1_tool.elf
+// and performs a separate independent read-only readback verification.
+func (ins *Installer) RecoverL1Watchdog(sess usb.CameraSession) (L1RecoveryResult, error) {
+	beforeRaw, beforeSt, err := ins.InspectL1Watchdog(sess)
+	if err != nil {
+		return L1RecoveryResult{}, fmt.Errorf("L1 恢复前双读失败：%w", err)
+	}
+	if beforeSt.Streak == 0 {
+		return L1RecoveryResult{
+			NativeStatus: 0,
+			AlreadyClear: true,
+			BeforeHex:    hex.EncodeToString(beforeRaw),
+			TargetHex:    hex.EncodeToString(beforeRaw),
+			AfterHex:     hex.EncodeToString(beforeRaw),
+			Before:       beforeSt,
+			After:        beforeSt,
+		}, nil
+	}
+	if beforeSt.Streak < 2 {
+		return L1RecoveryResult{}, fmt.Errorf("L1 计数为 %d（尚未触发旁路锁死），拒绝写入", beforeSt.Streak)
+	}
+	expectedAfter, err := ResetL1Record(beforeRaw)
+	if err != nil {
+		return L1RecoveryResult{}, err
+	}
+	req, nonce, err := buildL1Request(1, beforeRaw, nil)
+	if err != nil {
+		return L1RecoveryResult{}, err
+	}
+	raw, err := sess.Invoke(ins.L1ToolELF, req)
+	if err != nil {
+		return L1RecoveryResult{}, fmt.Errorf("执行 L1 恢复载荷失败（切勿重复写入）：%w", err)
+	}
+	rep, err := parseL1Reply(raw, nonce)
+	if err != nil {
+		sess.MarkUncertain("L1 恢复载荷回执异常")
+		return L1RecoveryResult{}, err
+	}
+	out := L1RecoveryResult{
+		NativeStatus:      rep.NativeStatus,
+		WriteAttempted:    rep.WriteAttempted,
+		RollbackAttempted: rep.RollbackAttempted,
+		RollbackVerified:  rep.RollbackVerified,
+		AlreadyClear:      rep.Already,
+		BeforeHex:         hex.EncodeToString(rep.Before),
+		TargetHex:         hex.EncodeToString(rep.Target),
+		AfterHex:          hex.EncodeToString(rep.After),
+		Before:            beforeSt,
+	}
+	if rep.NativeStatus != 0 || !bytes.Equal(rep.Before, beforeRaw) ||
+		!bytes.Equal(rep.Target, expectedAfter) || !bytes.Equal(rep.After, expectedAfter) {
+		if rep.WriteAttempted && !rep.RollbackVerified {
+			sess.MarkUncertain("L1 恢复写入未确认且回滚未确认")
+		}
+		return out, fmt.Errorf("L1 恢复失败（status=%d write=%v rollback=%v/%v）",
+			rep.NativeStatus, rep.WriteAttempted, rep.RollbackAttempted, rep.RollbackVerified)
+	}
+	rbRaw, rbSt, err := ins.InspectL1Watchdog(sess)
+	if err != nil {
+		sess.MarkUncertain("L1 恢复后独立回读失败")
+		return out, fmt.Errorf("L1 恢复后独立回读失败：%w", err)
+	}
+	if !bytes.Equal(rbRaw, expectedAfter) || rbSt.Streak != 0 || !rbSt.CRCValid {
+		sess.MarkUncertain("L1 恢复后独立回读与目标不一致")
+		return out, errors.New("L1 恢复后独立回读与目标不一致")
+	}
+	out.After = rbSt
+	out.AfterHex = hex.EncodeToString(rbRaw)
+	return out, nil
 }
 
 // sanitizeWifiSession extracts ONLY typed public fields (active, ip, port, boot_gen), never PIN.
@@ -518,6 +844,10 @@ func (ins *Installer) UploadCarrier(sess usb.CameraSession, progress func(string
 		if err != nil || st.Err != 0 {
 			return st, fmt.Errorf("/setting/fl23 分段写入失败 @%d (err=%d %v)", off, st.Err, err)
 		}
+	}
+	tmp, err := ins.SettingFileOp(sess, 7, 0, nil)
+	if err != nil || tmp.Err != 0 || tmp.Bytes != int64(len(ins.Carrier)) || tmp.SHA256 != ins.CarrierInfo.CarrierSHA256 {
+		return tmp, fmt.Errorf("临时基座校验失败，未替换原文件 (err=%d %v)", tmp.Err, err)
 	}
 	st, err = ins.SettingFileOp(sess, 2, 0, nil)
 	if err != nil || st.Err != 0 {

@@ -35,8 +35,13 @@ const (
 	JiritsuMountCode   uint16 = 0x4002
 	JiritsuSetFile     uint16 = 0x4007
 	JiritsuGetFile     uint16 = 0x4008
+	JiritsuFileDelete  uint16 = 0x4009
 	JiritsuSetAlias    uint16 = 0x400F
 	JiritsuSetFile2    uint16 = 0x4010
+
+	// JiritsuStatusFileNotFound is returned by adj_cmd_get_file (0x4008) when
+	// CFileAccess::stat fails ("adj_cmd_get_file: file non-existent", wire 06000010).
+	JiritsuStatusFileNotFound uint32 = 0x10000006
 
 	AreaJiritsu   byte = 0x00
 	FileIDConfig  byte = 0x00
@@ -386,6 +391,22 @@ func (c *SenserChannel) ReadZeroTerminator() error {
 	return nil
 }
 
+// JiritsuStatusError represents a non-zero 4-byte status returned by a Jiritsu command.
+type JiritsuStatusError struct {
+	Command uint16
+	Status  uint32
+	Raw     []byte
+}
+
+func (e *JiritsuStatusError) Error() string {
+	return fmt.Sprintf("Jiritsu command 0x%04x failed (status=%x); do not resend", e.Command, e.Raw)
+}
+
+func isJiritsuFileNotFound(err error) bool {
+	var jerr *JiritsuStatusError
+	return errors.As(err, &jerr) && jerr.Status == JiritsuStatusFileNotFound
+}
+
 // AdjustCommand sends a Jiritsu AdjustControl (0x1001, code) command and checks the 4-byte zero status.
 func (c *SenserChannel) AdjustCommand(code uint16, data []byte) ([]byte, error) {
 	body := make([]byte, 4+len(data))
@@ -400,8 +421,16 @@ func (c *SenserChannel) AdjustCommand(code uint16, data []byte) ([]byte, error) 
 	if respCode != 0 && respCode != 1 {
 		return nil, fmt.Errorf("Jiritsu command 0x%04x returned response code %d", code, respCode)
 	}
-	if len(respBody) < 4 || !bytes.Equal(respBody[:4], []byte{0, 0, 0, 0}) {
-		return nil, fmt.Errorf("Jiritsu command 0x%04x failed (status=%x); do not resend", code, respBody[:min(4, len(respBody))])
+	if len(respBody) < 4 {
+		return nil, fmt.Errorf("Jiritsu command 0x%04x failed (status=%x); do not resend", code, respBody)
+	}
+	if !bytes.Equal(respBody[:4], []byte{0, 0, 0, 0}) {
+		raw := append([]byte(nil), respBody[:4]...)
+		return nil, &JiritsuStatusError{
+			Command: code,
+			Status:  binary.LittleEndian.Uint32(raw),
+			Raw:     raw,
+		}
 	}
 	return respBody[4:], nil
 }
@@ -417,6 +446,7 @@ type ServiceSession struct {
 	mounted  bool
 	dirty    bool
 	original map[byte][]byte
+	absent   map[byte]bool
 }
 
 func OpenServiceSession(ch *SenserChannel, runDir string) (*ServiceSession, error) {
@@ -427,6 +457,7 @@ func OpenServiceSession(ch *SenserChannel, runDir string) (*ServiceSession, erro
 		Channel:  ch,
 		RunDir:   runDir,
 		original: make(map[byte][]byte),
+		absent:   make(map[byte]bool),
 	}
 	if resp, err := ch.AdjustCommand(JiritsuMountCode, []byte{0, 0, 0}); err != nil || len(resp) != 0 {
 		return nil, fmt.Errorf("Jiritsu 服务挂载失败: %v", err)
@@ -438,6 +469,23 @@ func OpenServiceSession(ch *SenserChannel, runDir string) (*ServiceSession, erro
 	}
 	for _, id := range []byte{FileIDConfig, FileIDLibJit} {
 		a, err := get(id)
+		if isJiritsuFileNotFound(err) {
+			// Cameras cleaned by Wildcard (unlink /tmp/jiritsu/libJit.so) or never
+			// initialized with a service file legitimately return 0x10000006.
+			// Double-read to confirm stable absence before recording an absent baseline.
+			_, err2 := get(id)
+			if !isJiritsuFileNotFound(err2) {
+				if err2 != nil {
+					return nil, fmt.Errorf("二次读取服务文件 %d 失败: %w", id, err2)
+				}
+				return nil, fmt.Errorf("服务文件 %d 前态不稳定或不受支持", id)
+			}
+			s.absent[id] = true
+			if werr := lock.WriteExclusiveBytes(filepath.Join(runDir, fmt.Sprintf("service-%d.absent", id)), []byte("status=0x10000006\n")); werr != nil {
+				return nil, fmt.Errorf("保存服务文件前态失败: %w", werr)
+			}
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("读取服务文件 %d 失败: %w", id, err)
 		}
@@ -490,7 +538,8 @@ func (s *ServiceSession) Invoke(binaryELF, config []byte) ([]byte, error) {
 	return reply, nil
 }
 
-// Restore restores original service files via the non-executing alias and verifies byte-for-byte readback.
+// Restore restores original service files via the non-executing alias (or deletes files
+// that were originally absent via JIRITSU_FILE_DELETE 0x4009) and verifies readback.
 func (s *ServiceSession) Restore() error {
 	if !s.dirty {
 		s.ServiceRestored = true
@@ -500,30 +549,57 @@ func (s *ServiceSession) Restore() error {
 		s.CleanupWarning = "执行结果未知，服务文件未自动覆写；请保留本机记录，切勿重复写入。"
 		return errors.New(s.CleanupWarning)
 	}
-	aliasPath := append([]byte{0}, []byte("/tmp/jiritsu/./libJit.so")...)
-	if resp, err := s.Channel.AdjustCommand(JiritsuSetAlias, aliasPath); err != nil || len(resp) != 0 {
-		s.TransportUncertain = true
-		return fmt.Errorf("服务恢复路径设置未确认: %v", err)
-	}
-	for _, pair := range []struct {
-		id   byte
-		data []byte
-	}{
-		{FileIDAlias, s.original[FileIDLibJit]},
-		{FileIDConfig, s.original[FileIDConfig]},
-	} {
-		payload := make([]byte, 3+len(pair.data))
+
+	if s.absent[FileIDLibJit] {
+		if resp, err := s.Channel.AdjustCommand(JiritsuFileDelete, []byte{AreaJiritsu, FileIDLibJit, 0}); err != nil || len(resp) != 0 {
+			s.TransportUncertain = true
+			return fmt.Errorf("服务文件删除恢复失败 (id=%d): %v", FileIDLibJit, err)
+		}
+	} else {
+		aliasPath := append([]byte{0}, []byte("/tmp/jiritsu/./libJit.so")...)
+		if resp, err := s.Channel.AdjustCommand(JiritsuSetAlias, aliasPath); err != nil || len(resp) != 0 {
+			s.TransportUncertain = true
+			return fmt.Errorf("服务恢复路径设置未确认: %v", err)
+		}
+		libData := s.original[FileIDLibJit]
+		payload := make([]byte, 3+len(libData))
 		payload[0] = AreaJiritsu
-		payload[1] = pair.id
+		payload[1] = FileIDAlias
 		payload[2] = TransferPlain
-		copy(payload[3:], pair.data)
+		copy(payload[3:], libData)
 		if resp, err := s.Channel.AdjustCommand(JiritsuSetFile2, payload); err != nil || len(resp) != 0 {
 			s.TransportUncertain = true
-			return fmt.Errorf("服务文件恢复失败 (id=%d): %v", pair.id, err)
+			return fmt.Errorf("服务文件恢复失败 (id=%d): %v", FileIDAlias, err)
 		}
 	}
+
+	if s.absent[FileIDConfig] {
+		if resp, err := s.Channel.AdjustCommand(JiritsuFileDelete, []byte{AreaJiritsu, FileIDConfig, 0}); err != nil || len(resp) != 0 {
+			s.TransportUncertain = true
+			return fmt.Errorf("服务文件删除恢复失败 (id=%d): %v", FileIDConfig, err)
+		}
+	} else {
+		cfgData := s.original[FileIDConfig]
+		payload := make([]byte, 3+len(cfgData))
+		payload[0] = AreaJiritsu
+		payload[1] = FileIDConfig
+		payload[2] = TransferPlain
+		copy(payload[3:], cfgData)
+		if resp, err := s.Channel.AdjustCommand(JiritsuSetFile2, payload); err != nil || len(resp) != 0 {
+			s.TransportUncertain = true
+			return fmt.Errorf("服务文件恢复失败 (id=%d): %v", FileIDConfig, err)
+		}
+	}
+
 	for _, id := range []byte{FileIDLibJit, FileIDConfig} {
 		actual, err := s.Channel.AdjustCommand(JiritsuGetFile, []byte{AreaJiritsu, id, TransferPlain})
+		if s.absent[id] {
+			if !isJiritsuFileNotFound(err) {
+				s.TransportUncertain = true
+				return fmt.Errorf("服务文件 %d 恢复删除后独立回读仍存在或异常", id)
+			}
+			continue
+		}
 		if err != nil || !bytes.Equal(actual, s.original[id]) {
 			s.TransportUncertain = true
 			return fmt.Errorf("服务文件 %d 恢复后独立回读不一致", id)
@@ -542,7 +618,7 @@ func (s *ServiceSession) ReadBackup(key uint32) ([]byte, error) {
 	code, val, err := s.Channel.Send(PFuncAdjustControl, body)
 	if err != nil {
 		s.TransportUncertain = true
-		return nil, err
+		return nil, fmt.Errorf("读取机身 Backup 参数 0x%08x 失败: %w", key, err)
 	}
 	if code != 0 {
 		return nil, fmt.Errorf("backup key 0x%08x read rejected (code=%d)", key, code)
@@ -560,12 +636,12 @@ func (s *ServiceSession) ReadCPUnit(key uint32, expectedBytes int) ([]byte, erro
 	code, val, err := s.Channel.Send(PFuncAdjustControl, body)
 	if err != nil {
 		s.TransportUncertain = true
-		return nil, err
+		return nil, fmt.Errorf("读取旧版 CP 参数 0x%08x（%d 字节）失败: %w", key, expectedBytes, err)
 	}
 	if len(val) > 0 && len(val)%512 == 0 {
 		if err := s.Channel.ReadZeroTerminator(); err != nil {
 			s.TransportUncertain = true
-			return nil, err
+			return nil, fmt.Errorf("读取旧版 CP 参数 0x%08x 尾部终止包（ZLP）失败（请确认 0x0336 已使用 WinUSB 驱动）: %w", key, err)
 		}
 	}
 	if code != 0 || len(val) != expectedBytes {

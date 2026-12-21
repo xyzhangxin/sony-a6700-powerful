@@ -86,13 +86,14 @@ func HashSerial(serial string) string {
 
 // RealCameraSession wraps a live SenserChannel + ServiceSession + RawBulkEndpoint.
 type RealCameraSession struct {
-	ep           RawBulkEndpoint
-	identityHash string
-	productName  string
-	svc          *ServiceSession
-	observeMSC   func() bool
-	rebootArmed  bool
-	closed       bool
+	ep            RawBulkEndpoint
+	identityHash  string
+	productName   string
+	serviceDriver string
+	svc           *ServiceSession
+	observeMSC    func() bool
+	rebootArmed   bool
+	closed        bool
 }
 
 func NewRealCameraSession(ep RawBulkEndpoint, product, identityHash string, svc *ServiceSession, observeMSC func() bool) *RealCameraSession {
@@ -105,8 +106,10 @@ func NewRealCameraSession(ep RawBulkEndpoint, product, identityHash string, svc 
 	}
 }
 
-func (r *RealCameraSession) IdentitySHA256() string { return r.identityHash }
-func (r *RealCameraSession) ProductName() string    { return r.productName }
+func (r *RealCameraSession) IdentitySHA256() string        { return r.identityHash }
+func (r *RealCameraSession) ProductName() string           { return r.productName }
+func (r *RealCameraSession) ServiceDriver() string         { return r.serviceDriver }
+func (r *RealCameraSession) SetServiceDriver(drv string)   { r.serviceDriver = drv }
 
 func (r *RealCameraSession) Invoke(binaryELF, config []byte) ([]byte, error) {
 	return r.svc.Invoke(binaryELF, config)

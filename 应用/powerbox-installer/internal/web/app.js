@@ -197,10 +197,13 @@
     await runInspect();
   }
 
+  const isCoreUpgrade = action => ["upgrade_1022", "repair_upgrade"].includes(action);
+
   function renderReview(res) {
     currentInspect = res;
     const banner = $("modeBanner");
     banner.className = "usb-pill " + (
+      ["recover_l1","repair_upgrade"].includes(res.recommended_action) ? "warn" :
       res.mode === "stock" || res.mode === "powerbox_installed" ? "ready" :
       res.mode === "legacy_powerful6700" ? "warn" : "err"
     );
@@ -218,6 +221,16 @@
       $("modeSummary").textContent = res.has_legacy_custom_sound
         ? "将先删除旧版修改复原相机，再写入核心（旧自定义快门声将清空）。"
         : "将先删除旧版修改复原相机，再写入核心，完成后在网页重装所需功能。";
+    } else if (res.mode === "powerbox_installed" && isCoreUpgrade(res.recommended_action)) {
+      $("modeTag").textContent = "基座升级";
+      $("modeTitle").textContent = `升级至 PowerBox ${res.target_core_version}`;
+      $("modeSummary").textContent = res.recommended_action === "repair_upgrade"
+        ? "保留已安装的插件和配置。若检测到启动异常，将自动修复，首次启动可能暂停加载插件。"
+        : "修复功能市场连接，保留已安装的插件和配置。";
+    } else if (res.mode === "powerbox_installed" && res.recommended_action === "recover_l1") {
+      $("modeTag").textContent = "启动保护";
+      $("modeTitle").textContent = "PowerBox 已暂停启动";
+      $("modeSummary").textContent = "检测到连续异常启动已触发保护旁路（菜单与 Wi-Fi 暂时隐藏）。点击恢复将重置启动保护并重启，保留已装功能与设置。";
     } else if (res.mode === "powerbox_installed") {
       $("modeTag").textContent = "已安装";
       $("modeTitle").textContent = "相机已安装 PowerBox";
@@ -250,8 +263,8 @@
     }
 
     const primary = $("btnPrimaryAction");
-    const labels = { install: "安装 PowerBox", migrate: "确认迁移", open_market: "打开功能市场 ↗" };
-    const label = labels[res.recommended_action];
+    const labels = { recover_l1: "恢复 PowerBox", install: "安装 PowerBox", migrate: "确认迁移", open_market: "打开功能市场 ↗" };
+    const label = isCoreUpgrade(res.recommended_action) ? "一键升级" : labels[res.recommended_action];
     primary.classList.toggle("hidden", !label);
     $("btnReinspect").classList.toggle("hidden", !!label);
     primary.textContent = label || "";
@@ -260,9 +273,15 @@
 
   function renderDone(res) {
     currentDoneURL = (res && res.market_url) || MARKET_URL;
-    const installed = res.status === "ALREADY_INSTALLED";
+    const installed = res.status === "ALREADY_INSTALLED" || res.status === "L1_ALREADY_CLEAR";
     $("doneTag").textContent = installed ? "已安装" : "校验通过";
-    $("doneTitle").textContent = installed ? "相机已安装 PowerBox" : "PowerBox 安装完成";
+    $("doneTitle").textContent = res.status === "L1_RECOVERED"
+      ? "已重置启动保护计数"
+      : res.status === "CARRIER_UPDATED"
+        ? `已写入 PowerBox ${res.target_core_version || currentInspect.target_core_version}`
+        : installed
+          ? "相机已安装 PowerBox"
+          : "PowerBox 安装完成";
     let baseDoneMsg;
     if (res.cold_reboot_triggered) {
       baseDoneMsg = res.storage_driver_restored
@@ -272,6 +291,9 @@
       baseDoneMsg = res.storage_driver_restored
         ? "已自动恢复 Windows 原生读卡驱动，重插即可正常访问 SD 卡。请拔下 USB 线，关机等待 10 秒再开机，按网页提示无线连接相机。"
         : "拔下 USB 线，关机等待 10 秒再开机，按网页提示无线连接相机。";
+    }
+    if (["repair_upgrade", "recover_l1"].includes(currentInspect.recommended_action)) {
+      baseDoneMsg += " 重启后请检查 PowerBox 菜单和无线连接。若插件暂停，待开机完成后再正常重启一次。";
     }
     $("doneMessage").textContent = res.cleanup_warning ? "" : baseDoneMsg;
     $("btnOpenMarketDone").textContent = installed ? "打开功能市场 ↗" : "打开欢迎页 ↗";
@@ -284,7 +306,7 @@
 
     showView("viewDone");
 
-    if (res.verified && (res.status === "INSTALLED" || res.status === "MIGRATED" || res.status === "ALREADY_INSTALLED")) {
+    if (res.verified && !res.cleanup_warning && (res.status === "L1_RECOVERED" || res.status === "CARRIER_UPDATED" || res.status === "INSTALLED" || res.status === "MIGRATED" || res.status === "ALREADY_INSTALLED")) {
       openURL(currentDoneURL);
     }
   }
@@ -313,16 +335,22 @@
 
   async function runExecute(action) {
     if (busy) return;
-    if (!["install", "migrate"].includes(action)) return;
+    if (!["install", "migrate", "upgrade_1022", "repair_upgrade", "recover_l1"].includes(action)) return;
     showError("");
     busy = true;
-    $("progressTitle").textContent = action === "install" ? "正在安装 PowerBox…" : "正在迁移至 PowerBox…";
+    $("progressTitle").textContent = action === "recover_l1"
+      ? "正在恢复 PowerBox…"
+      : isCoreUpgrade(action)
+        ? "正在升级 PowerBox…"
+        : action === "install"
+          ? "正在安装 PowerBox…"
+          : "正在迁移至 PowerBox…";
     $("progressCurrent").textContent = "请勿拔掉 USB 或关闭相机";
     $("progressLog").textContent = "";
     showView("viewProgress");
     startProgressPoll();
     try {
-      const res = await rpc("execute", { action });
+      const res = await rpc("execute", { action, expected_identity: currentInspect.identity_sha256 });
       if (!res.verified) throw new Error(res.message || "未确认安装结果，请检查相机状态。");
       renderDone(res);
     } catch (err) {
@@ -386,7 +414,7 @@
   $("btnPrimaryAction").addEventListener("click", () => {
     if (!currentInspect) return;
     if (currentInspect.recommended_action === "open_market") openURL(MARKET_URL);
-    else if (currentInspect.recommended_action === "install" || currentInspect.recommended_action === "migrate") {
+    else if (["install", "migrate", "upgrade_1022", "repair_upgrade", "recover_l1"].includes(currentInspect.recommended_action)) {
       runExecute(currentInspect.recommended_action);
     }
   });

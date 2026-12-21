@@ -143,6 +143,66 @@ func enumSonyMSCWinUSBInstances() ([]string, error) {
 	return out, nil
 }
 
+// enumSonyServiceLibusb0Instances returns all present AND non-present (phantom) Sony A6700
+// Service Mode (VID_054C&PID_0336) device instance IDs currently bound to legacy libusb0.
+func enumSonyServiceLibusb0Instances() ([]string, error) {
+	enumPtr, err := syscall.UTF16PtrFromString("USB")
+	if err != nil {
+		return nil, err
+	}
+	h, _, callErr := procSetupDiGetClassDevsW.Call(0, uintptr(unsafe.Pointer(enumPtr)), 0, 0x04)
+	if h == 0 || h == ^uintptr(0) {
+		return nil, fmt.Errorf("SetupAPI 读取 USB 驱动列表失败：%w", callErr)
+	}
+	defer procSetupDiDestroyList.Call(h)
+
+	var out []string
+	for idx := uint32(0); ; idx++ {
+		var info spDevInfoData
+		info.CbSize = uint32(unsafe.Sizeof(info))
+		ok, _, _ := procSetupDiEnumDeviceInfo.Call(h, uintptr(idx), uintptr(unsafe.Pointer(&info)))
+		if ok == 0 {
+			break
+		}
+		idBuf := make([]uint16, 512)
+		var needed uint32
+		ok, _, _ = procSetupDiGetInstanceIDW.Call(h, uintptr(unsafe.Pointer(&info)),
+			uintptr(unsafe.Pointer(&idBuf[0])), uintptr(len(idBuf)), uintptr(unsafe.Pointer(&needed)))
+		if ok == 0 {
+			continue
+		}
+		instRaw := syscall.UTF16ToString(idBuf)
+		inst := strings.ToUpper(instRaw)
+		if !strings.Contains(inst, "VID_054C&PID_0336") || strings.Contains(inst, "&MI_") {
+			continue
+		}
+		svcBuf := make([]uint16, 256)
+		_, _, _ = procSetupDiGetRegistryPropW.Call(h, uintptr(unsafe.Pointer(&info)), 0x04, 0,
+			uintptr(unsafe.Pointer(&svcBuf[0])), uintptr(len(svcBuf)*2), uintptr(unsafe.Pointer(&needed)))
+		svc := strings.ToLower(strings.TrimSpace(syscall.UTF16ToString(svcBuf)))
+		if svc == "libusb0" {
+			out = append(out, instRaw)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// serviceWinUSBNeedsPrep returns true if Sony Service Mode (0x0336) has a legacy libusb0
+// binding/INF or does not yet have a WinUSB INF staged in the Windows Driver Store.
+func serviceWinUSBNeedsPrep() bool {
+	if insts, err := enumSonyServiceLibusb0Instances(); err == nil && len(insts) > 0 {
+		return true
+	}
+	if lib0INFs, err := findSonyWinUSBINFs(MatchSonyServiceLibusb0INF); err == nil && len(lib0INFs) > 0 {
+		return true
+	}
+	if winINFs, err := findSonyWinUSBINFs(MatchSonyServiceWinUSBINF); err == nil && len(winINFs) == 0 {
+		return true
+	}
+	return false
+}
+
 func runNoWindow(exe string, args ...string) (string, error) {
 	cmd := exec.Command(exe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -240,20 +300,46 @@ func prepareDriversElevated(mscPID uint16) error {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	mscDest := filepath.Join(tmpDir, "msc")
-	_ = os.MkdirAll(mscDest, 0700)
-	if out, err := runNoWindow(wdi,
-		"--vid", "0x054C",
-		"--pid", fmt.Sprintf("0x%04X", mscPID),
-		"--type", "0",
-		"--name", "Sony A6700 - Storage",
-		"--dest", mscDest,
-		"--log", "0",
-	); err != nil {
-		return fmt.Errorf("安装 0x%04X WinUSB 驱动失败：%v (%s)", mscPID, err, out)
+	// 1. Bind MSC PID to WinUSB if not already ready.
+	mscAlreadyReady := false
+	if devs, derr := enumSetupAPISony(); derr == nil {
+		for _, dev := range devs {
+			if dev.ProductID == mscPID && dev.DriverReady {
+				mscAlreadyReady = true
+				break
+			}
+		}
+	}
+	if !mscAlreadyReady {
+		mscDest := filepath.Join(tmpDir, "msc")
+		_ = os.MkdirAll(mscDest, 0700)
+		if out, err := runNoWindow(wdi,
+			"--vid", "0x054C",
+			"--pid", fmt.Sprintf("0x%04X", mscPID),
+			"--type", "0",
+			"--name", "Sony A6700 - Storage",
+			"--dest", mscDest,
+			"--log", "0",
+		); err != nil {
+			return fmt.Errorf("安装 0x%04X WinUSB 驱动失败：%v (%s)", mscPID, err, out)
+		}
 	}
 
-	// Pre-stage 0x0336 Service Mode WinUSB in the same elevation so OpenSession needs no second UAC.
+	// 2. Remove any 0x0336-exclusive legacy libusb0 INF/device bindings so Windows does not
+	// keep selecting libusb-win32 when the camera enters Service Mode (0x0336).
+	pnp := pnputilExe()
+	if lib0INFs, err := findSonyWinUSBINFs(MatchSonyServiceLibusb0INF); err == nil {
+		for _, inf := range lib0INFs {
+			_, _ = runNoWindow(pnp, "/delete-driver", inf, "/uninstall", "/force")
+		}
+	}
+	if lib0Insts, err := enumSonyServiceLibusb0Instances(); err == nil {
+		for _, instID := range lib0Insts {
+			_, _ = runNoWindow(pnp, "/remove-device", instID)
+		}
+	}
+
+	// 3. Pre-stage 0x0336 Service Mode WinUSB in the same elevation so OpenSession needs no second UAC.
 	svcINFs, _ := findSonyWinUSBINFs(MatchSonyServiceWinUSBINF)
 	if len(svcINFs) == 0 {
 		svcDest := filepath.Join(tmpDir, "svc")
@@ -269,7 +355,7 @@ func prepareDriversElevated(mscPID uint16) error {
 		)
 		infPath := filepath.Join(svcDest, "usb_device.inf")
 		if infRaw, rerr := os.ReadFile(infPath); rerr == nil && MatchSonyServiceWinUSBINF(infRaw) {
-			_, _ = runNoWindow(pnputilExe(), "/add-driver", infPath, "/install")
+			_, _ = runNoWindow(pnp, "/add-driver", infPath, "/install")
 		}
 	}
 	return nil
