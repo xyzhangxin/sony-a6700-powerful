@@ -16,6 +16,8 @@ Solo para **Sony ILCE-6700 con firmware 2.00**. Descarga el [instalador](https:/
 
 La consola web permite importar LUT en formato `.cube`. El modo de desarrollador admite complementos firmados con una clave personal. Verifica la clave en la cámara antes del primer uso. Los complementos se actualizan por separado en el catálogo.
 
+El [conversor experimental PBLook](研究/PBLook/) permite convertir uno o varios archivos sRGB `.cube` a `.pblook` v2 sin conexión. Consulta las [mediciones y pruebas con la α6700](研究/PBLook/RESEARCH.md) (en chino).
+
 [Notas de la versión y código fuente](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
 
 ## Powerful6700 (Aplicación clásica de escritorio por USB)

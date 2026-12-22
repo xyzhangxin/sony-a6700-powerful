@@ -16,6 +16,8 @@ Sony A6700 固件、USB 维护协议与无线插件基座的个人研究项目�
 
 网页支持导入自定义 `.cube` LUT。开发者模式支持个人签名插件，首次登记需要在机身核对开发密钥。插件可从功能市场分别更新。
 
+[PBLook 离线转换器（实验）](研究/PBLook/) 可将单个或一批 sRGB `.cube` 拟合为 v2 `.pblook`，附 [α6700 色卡实测与测试记录](研究/PBLook/RESEARCH.md)。
+
 [查看发行说明和对应源码](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
 
 ## Powerful6700（传统 USB 桌面版）

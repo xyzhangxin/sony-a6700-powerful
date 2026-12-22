@@ -16,6 +16,8 @@ For **Sony ILCE-6700 firmware 2.00** only. Download the [installer](https://pb.s
 
 The web console supports custom `.cube` LUT imports. Developer mode supports personally signed plugins. Verify the developer key on the camera before first use. Update plugins separately in the marketplace.
 
+The [experimental offline PBLook converter](研究/PBLook/) fits one or more sRGB `.cube` files to v2 `.pblook` files. See the [α6700 measurements and test results](研究/PBLook/RESEARCH.md) (in Chinese).
+
 [Release notes and matching source](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
 
 ## Powerful6700 (Classic USB Desktop App)
