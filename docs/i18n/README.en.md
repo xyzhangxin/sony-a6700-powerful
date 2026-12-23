@@ -2,7 +2,11 @@
 
 [简体中文](../../README.md) · English · [Español](README.es.md)
 
-For the ILCE-6700 with firmware 2.00. Connect a phone or computer to the same local network as the camera.
+**PowerBox is an open-source plugin platform for the Sony α6700 running firmware 2.00.**
+
+For the first installation, connect your camera to a computer over USB and run PowerBox Assistant. Then connect your phone or computer to the same Wi-Fi network as the camera. You can install plugins, update the core, import LUTs and change shutter sounds in your browser.
+
+**[Web console](https://pb.susukele.com/) · [Get Assistant](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0) · [Build plugins](../../skills/) · [Pico recovery](../../pico/)**
 
 [![PowerBox home with camera discovery, manual connection and a LUT comparison](../assets/powerbox/home-en.png)](../assets/powerbox/home-en.png)
 
@@ -36,6 +40,15 @@ Open Settings → PowerBox → PB Feature Management to see installed features a
 Start with [Pico backup and recovery](../../pico/) before firmware research. The core and plugin builds produce unsigned modules for offline comparisons. Official signing credentials are kept separately.
 
 Independent community project, unaffiliated with Sony. Read the [usage boundaries](../safety.en.md), [license](../../LICENSE) and [notices](../../NOTICE). [Legacy desktop app](../../legacy/powerful6700/) · [Issues](https://github.com/xyzhangxin/sony-a6700-powerful/issues)
+
+## Contributors and acknowledgments
+
+- [@zhuorantiancheng](https://github.com/zhuorantiancheng) fixed false compatibility warnings caused by timestamp changes and improved Windows portability and cross-platform testing ([#7](https://github.com/xyzhangxin/sony-a6700-powerful/pull/7), [#8](https://github.com/xyzhangxin/sony-a6700-powerful/pull/8)).
+- [@wanghm105](https://github.com/wanghm105) reported a compatibility check failure after a camera restart and shared research on custom shutter sound encoding ([#9](https://github.com/xyzhangxin/sony-a6700-powerful/issues/9)).
+- [@Binceenigne](https://github.com/Binceenigne) shared research on photo PPLUTs ([#22](https://github.com/xyzhangxin/sony-a6700-powerful/pull/22)) and submitted two proposals still under review, covering Pico image restoration tests ([#37](https://github.com/xyzhangxin/sony-a6700-powerful/pull/37)) and LUT color cast correction ([#48](https://github.com/xyzhangxin/sony-a6700-powerful/pull/48)).
+- [@dentikit](https://github.com/dentikit) contributed English and Spanish translations of the earlier README and usage guidelines ([#28](https://github.com/xyzhangxin/sony-a6700-powerful/pull/28)).
+
+Thank you to everyone who tested on a camera, reported issues or shared steps to reproduce them. See [project notices](../../NOTICE) and [third-party credits](../../legacy/powerful6700/THIRD_PARTY_NOTICES.md) for upstream work.
 
 ## Support the project
 

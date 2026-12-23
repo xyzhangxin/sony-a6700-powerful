@@ -2,7 +2,9 @@
 
 简体中文 · [English](docs/i18n/README.en.md) · [Español](docs/i18n/README.es.md)
 
-适用于 ILCE-6700 固件 2.00。安装 PowerBox 后，可用手机或电脑在同一局域网内管理相机功能、插件和创意外观。
+**PowerBox 是为 Sony α6700（固件 2.00）开发的开源插件平台。**
+
+首次安装时，用 USB 将相机连接到电脑，运行 PowerBox 助手。安装后，让手机或电脑与相机连上同一 Wi-Fi，就能在浏览器里安装插件、更新核心、导入 LUT 或更换快门声。
 
 **[在线控制台](https://pb.susukele.com/) · [下载安装器](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0) · [开发插件](https://pb.susukele.com/#plugin-kit) · [Pico 备份与救砖](pico/)**
 
@@ -54,6 +56,15 @@
 - [网页控制台](web/) 与 [云服务](services/cloud/) 负责连接引导、功能管理和可选反馈。
 - 核心可以独立编译。插件目录附带主模块、辅助模块和发行摘要，构建结果供离线对照。官方发布凭据独立保管。
 - 使用已有发行包请前往 [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)。[许可](LICENSE) · [第三方归属](NOTICE)
+
+## 贡献者与致谢
+
+- [@zhuorantiancheng](https://github.com/zhuorantiancheng) 修复了文件时间戳变化引起的兼容性误报，并完善了 Windows 移植和跨平台测试（[#7](https://github.com/xyzhangxin/sony-a6700-powerful/pull/7)、[#8](https://github.com/xyzhangxin/sony-a6700-powerful/pull/8)）。
+- [@wanghm105](https://github.com/wanghm105) 提供了相机重启后兼容性检查失败的实机报告，还分享了自定义快门声的编码研究（[#9](https://github.com/xyzhangxin/sony-a6700-powerful/issues/9)）。
+- [@Binceenigne](https://github.com/Binceenigne) 分享了照片 PPLUT 研究（[#22](https://github.com/xyzhangxin/sony-a6700-powerful/pull/22)），还提交了 Pico 镜像回写验证（[#37](https://github.com/xyzhangxin/sony-a6700-powerful/pull/37)）和 LUT 色偏改进方案（[#48](https://github.com/xyzhangxin/sony-a6700-powerful/pull/48)）。后两项仍在评审中。
+- [@dentikit](https://github.com/dentikit) 为早期 README 和使用声明提供了英语和西班牙语翻译（[#28](https://github.com/xyzhangxin/sony-a6700-powerful/pull/28)）。
+
+感谢每一位参与实机测试、提交问题和分享复现步骤的用户。上游项目与第三方代码的来源见[项目声明](NOTICE)和[第三方致谢](legacy/powerful6700/THIRD_PARTY_NOTICES.md)。
 
 ## 支持项目
 
