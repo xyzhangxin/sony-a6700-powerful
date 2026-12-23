@@ -1,0 +1,2 @@
+# Historical SHA-256 bindings include original line endings on all platforms.
+tools/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
