@@ -1,0 +1,24 @@
+{
+  "source": "cine_ei_boot_core.c",
+  "entry": "fl23_cine_ei_publish_core",
+  "defines": [],
+  "cflags": [
+    "-O2",
+    "-Wall",
+    "-Werror",
+    "-Wno-logical-op-parentheses",
+    "-Wno-unused-function",
+    "-fPIC",
+    "-fvisibility=hidden",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-fno-stack-protector",
+    "-mgeneral-regs-only",
+    "-mstrict-align",
+    "-mno-outline-atomics"
+  ],
+  "app_id": "com.powerbox.cine_ei.aux",
+  "version": "2.1.1",
+  "kind": "auxiliary",
+  "code_sha256": "d8e1c025017e1de2365a072da669fd3b95db0dc6abc9efb9e413ea4d7d27d505"
+}

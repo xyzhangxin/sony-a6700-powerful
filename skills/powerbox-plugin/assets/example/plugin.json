@@ -1,0 +1,6 @@
+{
+  "app_id": "local.demo.starts",
+  "display_name": "启动计数",
+  "version_code": 100,
+  "expect_detail": [1, 1, 1, 2, 2]
+}

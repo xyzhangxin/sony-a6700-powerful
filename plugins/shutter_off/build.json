@@ -1,0 +1,14 @@
+{
+  "source": "pb_app_persistent_native.c",
+  "entry": "pb_app_entry",
+  "defines": [
+    "-DPB_OBSERVE_SHUTTER=1"
+  ],
+  "code_sha256": "bbd4d94127530a6009f7649becb20859b490f63eb2cb04fa43d1836eda7fcfce",
+  "version": "2.0.0",
+  "version_code": 20000,
+  "app_id": "com.powerbox.shutter_off",
+  "aux_bytes": 0,
+  "kind": "plugin",
+  "package_sha256": "40d383ebba1aafb4fc0263a8ee17ee3499c7044c921405fb86e3dc1303685201"
+}

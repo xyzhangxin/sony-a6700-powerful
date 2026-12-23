@@ -4,19 +4,25 @@ Copyright (C) 2026 Sony A6700 Powerful 贡献者
 自有代码与文档采用 GPL-3.0-only，条款及无担保声明见 LICENSE。
 这是独立社区项目，与 Sony 官方无关。
 
-源码/硬件/Pico注入/pico_boot/ 源于 DavidBuchanan314/ILCE-7M4-RE：
+pico/源码/硬件/Pico注入/pico_boot/ 源于 DavidBuchanan314/ILCE-7M4-RE：
 https://github.com/DavidBuchanan314/ILCE-7M4-RE
 固定提交 2328d18ce640e6c8cd9341efcf0043ce9042a135，含本项目适配。
 该上游提交未附许可证；GPL 声明不将其原始部分重新许可。
-来源、适配及输入哈希见 源码/硬件/Pico注入/源码说明.md、源码/上游来源锁定.json。
+来源、适配及输入哈希见 pico/源码/硬件/Pico注入/源码说明.md、pico/源码/上游来源锁定.json。
 相机 RAM 上游工程由使用者单独取得，本仓库不分发其源码全集。
-已验证文件/ 提供本地已用的固定引导文件，来源、脱敏范围与所用运行库许可见该目录。
+pico/已验证文件/ 提供本地已用的固定引导文件，来源、脱敏范围与所用运行库许可见该目录。
 
-应用/ 为 Powerful6700 对应源码：自有部分 GPL-3.0-only。
+legacy/powerful6700/ 为 Powerful6700 对应源码：自有部分 GPL-3.0-only。
 USB 参考为 ma1co/Sony-PMCA-RE，固定提交
  a82f5baaa8e9c3d9f28f94699e860fb2e48cc8e0，MIT；兼容 SHA-1
 来源 ajalt/python-sha1，MIT。原许可均保留。
-应用第三方与内置 CPython、PyUSB、libusb 归属见 应用/THIRD_PARTY_NOTICES.md。
-内置运行环境版本／哈希见 应用/desktop/runtime-*.json；安装包保留运行库许可
+应用第三方与内置 CPython、PyUSB、libusb 归属见 legacy/powerful6700/THIRD_PARTY_NOTICES.md。
+内置运行环境版本／哈希见 legacy/powerful6700/desktop/runtime-*.json；安装包保留运行库许可
 及 libusb 对应源包。自编 ARM64 reader/writer 的源码与构建脚本随应用源码提供。
 不分发完整 Sony 固件、私人备份或上述已排除的历史原厂扇区数组。
+
+PowerBox 的安装器、核心、插件、网页、云服务和开发工具的自有部分沿用本仓库许可。
+core/src/pb_ed25519.h 中的曲线运算来自公有领域 TweetNaCl，保留原文件说明。
+开发与验收 Skill 各自的 licenses/ 保留随包文件。构建依赖按各自许可安装。
+installer/internal/assets/bundle.tar.gz 为已发布安装器的内嵌资源，包含固定适配清单与编译模块。
+第三方运行库、驱动和历史研究材料的来源及许可见相应子目录。

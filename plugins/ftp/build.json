@@ -1,0 +1,14 @@
+{
+  "source": "pb_app_persistent_native.c",
+  "entry": "pb_app_entry",
+  "defines": [
+    "-DPB_OBSERVE_FTP=1"
+  ],
+  "code_sha256": "d11fed67aacbe2acddf39bfa3db5a2dadfe3d4dc5d7a19b3619a9cb28775b1b7",
+  "version": "2.0.0",
+  "version_code": 20000,
+  "app_id": "com.powerbox.ftp",
+  "aux_bytes": 0,
+  "kind": "plugin",
+  "package_sha256": "1f529e207f22e02bf29cef068ffde5c2a1eb30061653f1894b06facdc970254b"
+}

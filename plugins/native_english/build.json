@@ -1,0 +1,12 @@
+{
+  "source": "pb_app_native_english.c",
+  "entry": "pb_app_entry",
+  "defines": [],
+  "code_sha256": "5f788de00145563e7385904e924e54cccf29c3fdf80ed510f674db975c3e7dca",
+  "version": "2.0.0",
+  "version_code": 20000,
+  "app_id": "com.powerbox.native_english",
+  "aux_bytes": 0,
+  "kind": "plugin",
+  "package_sha256": "478429123dc149a13d9eb5bd480c4ea7c805c0baf32bb98dbb267585353af52f"
+}

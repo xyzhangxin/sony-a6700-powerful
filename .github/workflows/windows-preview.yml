@@ -2,10 +2,10 @@ name: Windows 开发预览构建
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['应用/**', '.github/workflows/windows-preview.yml']
+    paths: ['legacy/powerful6700/**', '.github/workflows/windows-preview.yml']
   push:
     branches: ['feature/windows-preview']
-    paths: ['应用/**', '.github/workflows/windows-preview.yml']
+    paths: ['legacy/powerful6700/**', '.github/workflows/windows-preview.yml']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
       PYTHONIOENCODING: utf-8
     defaults:
       run:
-        working-directory: 应用
+        working-directory: legacy/powerful6700
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,9 +68,9 @@ jobs:
         with:
           name: Powerful6700-Windows-preview
           path: |
-            应用/dist/Windows/*.zip
-            应用/dist/Windows/*.json
-            应用/dist/Windows/*.png
-            应用/dist/Windows/SHA256SUMS.txt
+            legacy/powerful6700/dist/Windows/*.zip
+            legacy/powerful6700/dist/Windows/*.json
+            legacy/powerful6700/dist/Windows/*.png
+            legacy/powerful6700/dist/Windows/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

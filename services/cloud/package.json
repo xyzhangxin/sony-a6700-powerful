@@ -1,0 +1,24 @@
+{
+  "name": "powerful6700-cloud",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "check": "node scripts/contracts.mjs --check && tsc --noEmit",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "dev": "node scripts/local.mjs serve",
+    "migration:local": "node scripts/local.mjs migrate",
+    "build": "wrangler deploy --dry-run --outdir .wrangler/build",
+    "contracts": "node scripts/contracts.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261107.1",
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260730.0",
+    "typescript": "7.0.2",
+    "wrangler": "4.158.0"
+  }
+}

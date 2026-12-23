@@ -1,0 +1,15 @@
+{
+  "source": "pb_app_cine_ei_release.c",
+  "entry": "pb_app_entry",
+  "defines": [
+    "-DPB_PREPARE_REMOVE=1"
+  ],
+  "code_sha256": "4c9eddab345ead3d3dba893246c0d6465bf443b0cc7f5a8d1ad9bb8eeb5ae03f",
+  "version": "2.1.1",
+  "version_code": 20101,
+  "app_id": "com.powerbox.cine_ei",
+  "aux_bytes": 30096,
+  "kind": "plugin",
+  "package_sha256": "a713f98b0ba4d8d1d964fc3908d9ce3ee8fd2ed7c5f6a3beebfc66ef4602579b",
+  "aux_sha256": "d8e1c025017e1de2365a072da669fd3b95db0dc6abc9efb9e413ea4d7d27d505"
+}

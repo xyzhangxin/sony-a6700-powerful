@@ -1,0 +1,19 @@
+{
+  "source": "core.c",
+  "entry": "fl23_fast_publish_core",
+  "defines": [],
+  "cflags": [
+    "-O2",
+    "-mgeneral-regs-only",
+    "-mstrict-align",
+    "-fPIC",
+    "-fvisibility=hidden",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-fno-stack-protector"
+  ],
+  "app_id": "com.powerbox.fl23.aux",
+  "version": "1.6.10",
+  "kind": "auxiliary",
+  "code_sha256": "b180adf1f31a4b20e95856b9364fcba76d9dcdebf29d81d19e101559096ace80"
+}

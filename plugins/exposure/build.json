@@ -1,0 +1,14 @@
+{
+  "source": "pb_app_exposure.c",
+  "entry": "pb_app_entry",
+  "defines": [
+    "-DPB_PREPARE_REMOVE=1"
+  ],
+  "code_sha256": "8c317be4ef5738d1e7c102bcdaa0623a358a1caa7079a3953ed80a5c823a4fd3",
+  "version": "2.1.1",
+  "version_code": 20101,
+  "app_id": "com.powerbox.exposure",
+  "aux_bytes": 0,
+  "kind": "plugin",
+  "package_sha256": "f79814ab88c1b0409a8d40fb5f15368a06501df29c0ae6d4e06227cc62b224db"
+}

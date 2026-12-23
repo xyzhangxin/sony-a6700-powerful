@@ -1,0 +1,86 @@
+{
+  "cine_ei": {
+    "version": "2.1.1",
+    "version_code": 20101,
+    "app_id": "com.powerbox.cine_ei",
+    "aux_bytes": 30096,
+    "kind": "plugin",
+    "package_sha256": "a713f98b0ba4d8d1d964fc3908d9ce3ee8fd2ed7c5f6a3beebfc66ef4602579b",
+    "code_sha256": "4c9eddab345ead3d3dba893246c0d6465bf443b0cc7f5a8d1ad9bb8eeb5ae03f",
+    "aux_sha256": "d8e1c025017e1de2365a072da669fd3b95db0dc6abc9efb9e413ea4d7d27d505"
+  },
+  "custom_sound": {
+    "version": "1.0.18",
+    "version_code": 10018,
+    "app_id": "com.powerbox.custom_sound",
+    "aux_bytes": 389536,
+    "kind": "plugin",
+    "package_sha256": "e4c9e6015875fe4641b753b7b0d717edec326e6e664951d3de17a892b6e55dbb",
+    "code_sha256": "d01357a1a369c6796a8203dc7ac3abdbf998a44ad6546cfe1a53b14faa017110",
+    "aux_sha256": "f616559e290192a7065ba09395be8c443af72e33e03007d109756a28674c4d23"
+  },
+  "exposure": {
+    "version": "2.1.1",
+    "version_code": 20101,
+    "app_id": "com.powerbox.exposure",
+    "aux_bytes": 0,
+    "kind": "plugin",
+    "package_sha256": "f79814ab88c1b0409a8d40fb5f15368a06501df29c0ae6d4e06227cc62b224db",
+    "code_sha256": "8c317be4ef5738d1e7c102bcdaa0623a358a1caa7079a3953ed80a5c823a4fd3"
+  },
+  "fl23": {
+    "version": "1.6.10",
+    "version_code": 10610,
+    "app_id": "com.powerbox.fl23",
+    "aux_bytes": 929880,
+    "kind": "plugin",
+    "package_sha256": "b628fa2f923f759f77cc78aa8a7fd137ef55791d6389ba8b424a8b95597d68d7",
+    "code_sha256": "a2e82e5d9800b897b0796baf46e989a74e12f3707294d14b8efb31fd26d0f913",
+    "aux_sha256": "b180adf1f31a4b20e95856b9364fcba76d9dcdebf29d81d19e101559096ace80"
+  },
+  "ftp": {
+    "version": "2.0.0",
+    "version_code": 20000,
+    "app_id": "com.powerbox.ftp",
+    "aux_bytes": 0,
+    "kind": "plugin",
+    "package_sha256": "1f529e207f22e02bf29cef068ffde5c2a1eb30061653f1894b06facdc970254b",
+    "code_sha256": "d11fed67aacbe2acddf39bfa3db5a2dadfe3d4dc5d7a19b3619a9cb28775b1b7"
+  },
+  "look_names_zh": {
+    "version": "2.1.0",
+    "version_code": 20100,
+    "app_id": "com.powerbox.look_names_zh",
+    "aux_bytes": 0,
+    "kind": "plugin",
+    "package_sha256": "810b9421419f5e0cf347503b110a6e34a0aeb95492f6b73cb805d5c8bef6c778",
+    "code_sha256": "d404b13833021a7e3d8433da44bf30971bf21bf66dc69012cf05d6bd0c533fd3"
+  },
+  "looks": {
+    "version": "3.3.3",
+    "version_code": 30303,
+    "app_id": "com.powerbox.looks",
+    "aux_bytes": 0,
+    "kind": "plugin",
+    "package_sha256": "c63a60edad1f42c1bf6f20d81c1e1c1fe554c54d2f42d70c17f20a9917a8d64e",
+    "code_sha256": "8f35b912f3fba6ec92402f2842c344a1ffb7ab621d0701400bccb9a34ad1f100"
+  },
+  "native_english": {
+    "version": "2.0.0",
+    "version_code": 20000,
+    "app_id": "com.powerbox.native_english",
+    "aux_bytes": 0,
+    "kind": "plugin",
+    "package_sha256": "478429123dc149a13d9eb5bd480c4ea7c805c0baf32bb98dbb267585353af52f",
+    "code_sha256": "5f788de00145563e7385904e924e54cccf29c3fdf80ed510f674db975c3e7dca"
+  },
+  "shutter_off": {
+    "version": "2.0.0",
+    "version_code": 20000,
+    "app_id": "com.powerbox.shutter_off",
+    "aux_bytes": 0,
+    "kind": "plugin",
+    "package_sha256": "40d383ebba1aafb4fc0263a8ee17ee3499c7044c921405fb86e3dc1303685201",
+    "code_sha256": "bbd4d94127530a6009f7649becb20859b490f63eb2cb04fa43d1836eda7fcfce"
+  }
+}

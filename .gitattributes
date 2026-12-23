@@ -7,7 +7,13 @@
 *.icns binary
 
 # Frozen generated header deliberately ends in a blank line; preserve bytes.
-应用/src/a6700_unlock/data/fl23/runtime/core/main-preparation-profile.h whitespace=-blank-at-eof
+legacy/powerful6700/src/a6700_unlock/data/fl23/runtime/core/main-preparation-profile.h whitespace=-blank-at-eof
 
 # Preserve verbatim third-party license formatting.
-应用/desktop/windows/licenses/LGPL-2.1-or-later.txt whitespace=-blank-at-eof,-blank-at-eol
+legacy/powerful6700/desktop/windows/licenses/LGPL-2.1-or-later.txt whitespace=-blank-at-eof,-blank-at-eol
+
+# Retain the original trailing newline of upstream GPL copies and generated C input.
+legacy/powerful6700/src/a6700_unlock/data/legal/LICENSE.txt whitespace=-blank-at-eof
+plugins/fl23/auxiliary/main-preparation-profile.h whitespace=-blank-at-eof
+skills/powerbox-acceptance/licenses/fl23_container/LICENSE whitespace=-blank-at-eof
+skills/powerbox-plugin/licenses/fl23_container/LICENSE whitespace=-blank-at-eof

@@ -1,0 +1,12 @@
+{
+  "source": "pb_app_look_names_standalone.c",
+  "entry": "pb_app_entry",
+  "defines": [],
+  "code_sha256": "d404b13833021a7e3d8433da44bf30971bf21bf66dc69012cf05d6bd0c533fd3",
+  "version": "2.1.0",
+  "version_code": 20100,
+  "app_id": "com.powerbox.look_names_zh",
+  "aux_bytes": 0,
+  "kind": "plugin",
+  "package_sha256": "810b9421419f5e0cf347503b110a6e34a0aeb95492f6b73cb805d5c8bef6c778"
+}

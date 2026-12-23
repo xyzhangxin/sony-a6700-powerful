@@ -1,0 +1,15 @@
+{
+  "source": "pb_app_fl23_cleanup.c",
+  "entry": "pb_app_entry",
+  "defines": [
+    "-DFL23_RUNTIME_SERVICE=\"pb.fl23.runtime\""
+  ],
+  "code_sha256": "a2e82e5d9800b897b0796baf46e989a74e12f3707294d14b8efb31fd26d0f913",
+  "version": "1.6.10",
+  "version_code": 10610,
+  "app_id": "com.powerbox.fl23",
+  "aux_bytes": 929880,
+  "kind": "plugin",
+  "package_sha256": "b628fa2f923f759f77cc78aa8a7fd137ef55791d6389ba8b424a8b95597d68d7",
+  "aux_sha256": "b180adf1f31a4b20e95856b9364fcba76d9dcdebf29d81d19e101559096ace80"
+}

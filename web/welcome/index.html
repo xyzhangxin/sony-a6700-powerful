@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<script>
+try{const t=localStorage.getItem('pb_theme');if(t==='dark'||t==='light')document.querySelector('meta[name="color-scheme"]').content=t;}catch(_){}
+</script>
+<meta name="referrer" content="no-referrer">
+<title>PowerBox · Sony α6700 无线控制台</title>
+<meta name="description" content="连接同一 Wi-Fi 下的 Sony α6700，无线管理功能、胶片 LUT 与自定义快门声。">
+<link rel="stylesheet" href="/portal.css?v=112-10">
+<link rel="stylesheet" href="/wifi-guide.css?v=112-7">
+<link rel="stylesheet" href="/web-report.css?v=112">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#connect">
+      <span class="mark" aria-hidden="true">PB</span>
+      <span>PowerBox</span>
+    </a>
+    <nav class="elevator" aria-label="页面目录">
+      <a href="#connect" class="is-active" data-nav="connect" data-i18n="navConnect">连接相机</a>
+      <a href="#markets" data-nav="markets" data-i18n="navMarkets">在线市场</a>
+      <a href="#guide" data-nav="guide" data-i18n="navGuide">使用指南</a>
+      <a href="#download" data-nav="download" data-i18n="navDownload">客户端下载</a>
+      <a href="#plugin-kit" data-nav="plugin-kit" data-i18n="navSkill">开发 Skill</a>
+    </nav>
+    <div class="topbar-right">
+      <button id="top-status" class="status-pill" type="button" aria-live="polite">
+        <span class="status-dot is-scanning" aria-hidden="true"></span>
+        <span class="status-text">查找中…</span>
+      </button>
+      <button id="lang-toggle" class="lang-btn" type="button" aria-label="切换中英文" title="Switch language">EN</button>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换浅色或深色主题" title="切换深浅主题">
+        <svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8Z"/></svg>
+        <svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2m0 14.6v2.2M4.7 4.7l1.6 1.6m11.4 11.4 1.6 1.6M2.5 12h2.2m14.6 0h2.2M4.7 19.3l1.6-1.6m11.4-11.4 1.6-1.6"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap page-main">
+  <!-- 1. 连接相机 + 胶片实时对比 -->
+  <section id="connect" class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="kicker">SONY α6700 · FW 2.00</p>
+      <h1 id="hero-title" data-i18n="heroTitle">无线连接 α6700</h1>
+      <p class="hero-desc" data-i18n="heroDesc">局域网直连，无线管理功能、胶片 LUT 与快门声。</p>
+      <div id="results" class="connect-dock">
+        <div class="scan-copy" role="status">
+          <strong id="scan-bar" data-i18n="findingCamera">正在查找相机…</strong>
+          <strong id="empty-state" hidden>暂未发现相机</strong>
+        </div>
+        <button class="wifi-help" type="button" data-wifi-help aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.6 2.6 0 1 1 4 2.2c-1 .6-1.4 1-1.4 2"/><path d="M12 16.5h.01"/></svg>
+          <span data-i18n="wifiHelp">Wi-Fi 设置</span>
+        </button>
+        <p id="discovery-status" class="discovery-status">请确认相机和本设备已连接同一 Wi-Fi。</p>
+        <ul id="cameras" class="camera-list" aria-live="polite" hidden></ul>
+        <p class="device-revisit" data-i18n="revisit">同一 Wi-Fi 下，地址不变即可直接访问上方网址。</p>
+        <div class="scan-actions">
+          <button id="discover" class="scan-action" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1.2 6.1M20 4v6h-6"/></svg>
+            <span data-i18n="rescan">重新扫描</span>
+          </button>
+          <button type="button" class="scan-action" data-ip-help aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 13 4-4m-1 7-2 2a4.95 4.95 0 0 1-7-7l3-3a5 5 0 0 1 6.5-.5M11 8l2-2a4.95 4.95 0 1 1 7 7l-3 3a5 5 0 0 1-6.5.5"/></svg>
+            <span data-i18n="ipGuide">手动连接</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="lut-stage" aria-label="胶片 LUT 实时对比预览">
+      <div id="lut-compare" class="compare" style="--pos:44%">
+        <img id="compare-after" class="compare-img compare-after" src="/looks/covers/NC-feature.webp" alt="NC 经典负片效果" fetchpriority="high" width="960" height="640">
+        <div class="compare-before-wrap">
+          <img id="compare-before" class="compare-img compare-before" src="/looks/covers/NC-original.webp" alt="Sony 原片效果" fetchpriority="high" width="960" height="640">
+        </div>
+        <div class="compare-divider" aria-hidden="true"><span class="compare-knob">⇄</span></div>
+        <span class="compare-tag is-left" data-i18n="compareOrig">原片</span>
+        <span id="compare-label" class="compare-tag is-right">NC 经典负片</span>
+        <input id="compare-range" class="compare-range" type="range" min="0" max="100" value="44" aria-label="拖动对比原片与胶片直出效果">
+      </div>
+      <div class="lut-bar">
+        <div id="hero-lut-pills" class="lut-pills" role="group" aria-label="切换预览预设">
+          <button type="button" class="lpill is-active" data-look="NC">NC</button>
+          <button type="button" class="lpill" data-look="CC">CC</button>
+          <button type="button" class="lpill" data-look="VLV">VLV</button>
+          <button type="button" class="lpill" data-look="BW+">BW+</button>
+          <button type="button" class="lpill" data-look="GD">GD</button>
+        </div>
+        <a id="hero-lut-more" class="lut-more" href="/looks/samples/#NC"><span data-i18n="onlineTry">在线试色</span> <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 在线市场 -->
+  <section id="markets" class="markets" aria-labelledby="markets-title">
+    <div class="sec-hd">
+      <h2 id="markets-title" data-i18n="marketsTitle">在线市场</h2>
+      <span data-i18n="marketsSub">免连接即可浏览实机功能、试听音效与切换样片</span>
+    </div>
+
+    <div class="grid-3">
+      <!-- Card 1: 功能市场（实机截图轮播） -->
+      <article class="mcard">
+        <div class="mcard-hd">
+          <h3 data-i18n="featMarket">功能市场</h3>
+          <div class="pager" aria-label="切换功能截图">
+            <span id="shot-index" class="pager-num">1 / 4</span>
+            <button id="shot-prev" class="pbtn" type="button" aria-label="上一张功能截图">‹</button>
+            <button id="shot-next" class="pbtn" type="button" aria-label="下一张功能截图">›</button>
+          </div>
+        </div>
+        <a id="shot-stage" class="fshot" href="/online/?tab=features" aria-label="查看功能市场全部实机功能">
+          <img class="fshot-img is-active" src="/feature-shots/cine-ei.webp" alt="Cine EI 实机菜单" width="640" height="480" data-title="Cine EI / 快速" data-title-en="Cine EI / Quick" data-badge="0 扇区" data-badge-en="0 Sectors">
+          <img class="fshot-img" src="/feature-shots/fl23.webp" alt="FL2 / FL3 创意外观实机菜单" loading="lazy" fetchpriority="low" width="640" height="480" data-title="FL2 / FL3 创意外观" data-title-en="FL2 / FL3 Creative Looks" data-badge="影像风格" data-badge-en="Creative Look">
+          <img class="fshot-img" src="/feature-shots/exposure.webp" alt="视频灵活曝光自定义键实机菜单" loading="lazy" fetchpriority="low" width="640" height="480" data-title="视频灵活曝光" data-title-en="Flexible Exposure" data-badge="自定义键" data-badge-en="Custom Key">
+          <img class="fshot-img" src="/feature-shots/shutter-sound.webp" alt="自定义电子快门声音实机菜单" loading="lazy" fetchpriority="low" width="640" height="480" data-title="自定义快门声" data-title-en="Custom Shutter Sound" data-badge="10 槽音频" data-badge-en="10 Slots">
+          <div class="fshot-grad" aria-hidden="true"></div>
+          <div class="fshot-bar">
+            <span class="fshot-title"><span id="shot-title">Cine EI / 快速</span> <em id="shot-badge">0 扇区</em></span>
+            <span id="shot-dots" class="cdots" aria-hidden="true">
+              <i class="is-active"></i><i></i><i></i><i></i>
+            </span>
+          </div>
+        </a>
+        <div class="mcard-ft">
+          <a href="/online/?tab=features" id="feat-all-link">全部 <span id="feature-count">9</span> 项功能 <span class="arrow" aria-hidden="true">→</span></a>
+          <small data-i18n="featSub">按需无线装卸</small>
+        </div>
+      </article>
+
+      <!-- Card 2: 快门声市场（同源 WAV 点按试听） -->
+      <article class="mcard">
+        <div class="mcard-hd">
+          <h3 data-i18n="soundMarket">快门声市场</h3>
+          <span id="sound-hint" class="mcard-meta">点按试听</span>
+        </div>
+        <div class="slist" role="list">
+          <button class="srow" type="button" data-sound-id="3fb1a166-0412-4c9f-ac1b-0fe09a0dc630" data-duration="95 ms">
+            <span class="srow-l"><span class="play-ic" aria-hidden="true">▶</span><b data-i18n="sound1">A1 电子快门清脆声</b></span>
+            <span class="srow-r">95 ms</span>
+          </button>
+          <button class="srow" type="button" data-sound-id="37196b11-bf69-46da-949e-93cba7f9d749" data-duration="80 ms">
+            <span class="srow-l"><span class="play-ic" aria-hidden="true">▶</span><b data-i18n="sound2">中画幅镜间快门</b></span>
+            <span class="srow-r">80 ms</span>
+          </button>
+          <button class="srow" type="button" data-sound-id="ebedf04c-6c88-44e2-a20a-f322c82a6ef9" data-duration="115 ms">
+            <span class="srow-l"><span class="play-ic" aria-hidden="true">▶</span><b data-i18n="sound3">经典旁轴轻柔机械</b></span>
+            <span class="srow-r">115 ms</span>
+          </button>
+        </div>
+        <div class="mcard-ft">
+          <a href="/online/?tab=sounds"><span data-i18n="moreSounds">更多快门声</span> <span class="arrow" aria-hidden="true">→</span></a>
+          <small data-i18n="soundSub">10 槽自定义</small>
+        </div>
+      </article>
+
+      <!-- Card 3: LUT 市场（点图联动首屏对比） -->
+      <article class="mcard">
+        <div class="mcard-hd">
+          <h3 data-i18n="lutMarket">LUT 市场</h3>
+          <span class="mcard-meta" data-i18n="tapPreview">点图预览</span>
+        </div>
+        <div id="market-lut-grid" class="lgrid" role="group" aria-label="精选 LUT 缩略图">
+          <button class="ltile is-active" type="button" data-look="NC" aria-label="预览 NC 经典负片">
+            <img src="/looks/covers/NC-thumb.webp" alt="NC 经典负片" width="320" height="213"><span>NC</span>
+          </button>
+          <button class="ltile" type="button" data-look="CC" aria-label="预览 CC 经典正片">
+            <img src="/looks/covers/CC-thumb.webp" alt="CC 经典正片" width="320" height="213"><span>CC</span>
+          </button>
+          <button class="ltile" type="button" data-look="VLV" aria-label="预览 VLV 鲜艳胶片">
+            <img src="/looks/covers/VLV-thumb.webp" alt="VLV 鲜艳胶片" width="320" height="213"><span>VLV</span>
+          </button>
+          <button class="ltile" type="button" data-look="BW+" aria-label="预览 BW+ 高反差黑白">
+            <img src="/looks/covers/BW+-thumb.webp" alt="BW+ 高反差黑白" width="320" height="213"><span>BW+</span>
+          </button>
+          <button class="ltile" type="button" data-look="GD" aria-label="预览 GD 柔金胶片">
+            <img src="/looks/covers/GD-thumb.webp" alt="GD 柔金胶片" width="320" height="213"><span>GD</span>
+          </button>
+          <button class="ltile" type="button" data-look="NN" aria-label="预览 NN 柔和负片">
+            <img src="/looks/covers/NN-thumb.webp" alt="NN 柔和负片" width="320" height="213"><span>NN</span>
+          </button>
+        </div>
+        <div class="mcard-ft">
+          <a href="/looks/samples/"><span data-i18n="onlineTry">在线试色</span> <span class="arrow" aria-hidden="true">↗</span></a>
+          <a class="mcard-ft-sub" href="/online/?tab=looks" id="lut-all-link">全部 <span id="lut-count">11</span> 款 →</a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- 3. 使用指南 & 客户端下载（深色收束舞台） -->
+  <section class="dark-stage" aria-label="使用指南与客户端下载">
+    <div id="guide" class="guide-col">
+      <div>
+        <p class="stage-kicker">GETTING STARTED</p>
+        <h2 data-i18n="guideTitle">三步开始使用</h2>
+        <ol class="timeline">
+          <li class="tstep is-first">
+            <span class="tnum" aria-hidden="true">1</span>
+            <div>
+              <strong data-i18n="step1Title">USB 安装或升级基座</strong>
+              <p data-i18n="step1Desc">用桌面助手安装或升级 PowerBox，之后可无线管理插件。</p>
+            </div>
+          </li>
+          <li class="tstep">
+            <span class="tnum" aria-hidden="true">2</span>
+            <div>
+              <strong data-i18n="step2Title">让相机连上 Wi-Fi</strong>
+              <p data-i18n="step2Desc">将「网络 → Wi-Fi → Wi-Fi 连接」设为「开」。首次连接或换网络，再到「访问点手动设置」选择与手机或电脑相同的 Wi-Fi。</p>
+            </div>
+          </li>
+          <li class="tstep">
+            <span class="tnum" aria-hidden="true">3</span>
+            <div>
+              <strong data-i18n="step3Title">回到本页自动进入</strong>
+              <p data-i18n="step3Desc">自动识别相机后输入 4 位固定 PIN，即可装卸功能与写入 LUT。</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+
+      <details class="trouble">
+        <summary><span data-i18n="troubleTitle">连不上相机？</span><span data-i18n="troubleMore">展开常见排查</span></summary>
+        <ul>
+          <li data-i18n="trouble1">确认手机/电脑与相机连接同一局域网 Wi-Fi（或手机个人热点），并暂时关闭 VPN 对局域网段的代理。</li>
+          <li data-i18n="trouble2">如浏览器拦截本地网络探测，请在网站权限中放行「本地网络」后点击重新扫描。</li>
+          <li data-i18n-html="trouble3">找不到相机时，点击「手动连接」，在弹窗中输入机身显示的 <code>IP:端口</code>。</li>
+        </ul>
+      </details>
+    </div>
+
+    <div id="download" class="dl-card">
+      <div class="dl-top">
+        <h3 data-i18n="dlTitle">客户端下载</h3>
+        <div class="os-seg" role="tablist" aria-label="选择客户端系统">
+          <button type="button" role="tab" aria-selected="true" class="os-tab is-active" data-os="macos">macOS</button>
+          <button type="button" role="tab" aria-selected="false" class="os-tab" data-os="windows">Windows</button>
+          <button type="button" role="tab" aria-selected="false" class="os-tab" data-os="android">Android</button>
+        </div>
+      </div>
+
+      <div class="dl-body">
+        <div class="dl-os-title">
+          <strong id="dl-name">PowerBox 助手 1.1.0</strong>
+          <span id="dl-current-tag" class="cur-tag" hidden data-i18n="curDevice">当前设备</span>
+        </div>
+        <p id="dl-meta" class="dl-meta">macOS 13+ · Apple Silicon (M1–M4) · .zip（4.6 MB · 内置核心 1.1.2）</p>
+        <p id="dl-note" class="dl-note">支持 USB 安装、迁移和一键升级。若 PowerBox 菜单消失，可通过 USB 升级，保留已装插件和配置。</p>
+      </div>
+
+      <div class="dl-actions">
+        <a id="dl-cta" class="dl-cta" href="/downloads/powerbox-v1.1.0/PowerBox-Installer-1.1.0-macOS-arm64.zip" download>下载 macOS 版（1.1.0）</a>
+        <div class="dl-foot">
+          <span id="dl-foot-links">已开放：macOS · Windows 1.1.0 · <a href="https://github.com/xyzhangxin/sony-a6700-powerful/releases" target="_blank" rel="noopener">GitHub</a> · <a href="/downloads/powerbox-v1.1.0/SHA256SUMS.txt" target="_blank" rel="noopener">SHA-256</a></span>
+          <span data-i18n="factorySupport">支持恢复原厂</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="plugin-kit" id="plugin-kit" aria-labelledby="kit-title">
+    <div class="kit-card">
+      <div class="kit-main">
+        <div class="kit-intro">
+          <svg class="kit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+          <h2 id="kit-title" data-i18n="kitTitle">插件开发与验收 Skill</h2>
+          <p data-i18n="kitIntro">把指令交给 Agent，结合你的工程和需求，查阅 PowerBox 框架、固件接口和实机经验，开发并验证 α6700 插件。</p>
+          <button type="button" id="kit-copy" aria-describedby="kit-status">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H5"/></svg>
+            <span data-i18n="kitCopy">复制 Agent 指令</span>
+          </button>
+          <p id="kit-status" role="status"></p>
+        </div>
+        <div class="kit-preview">
+          <label for="kit-text"><span aria-hidden="true">&gt;_</span> <span data-i18n="kitPreview">指令预览</span></label>
+          <textarea id="kit-text" rows="7" readonly spellcheck="false" autocapitalize="off"></textarea>
+        </div>
+      </div>
+      <div class="kit-manual">
+        <span data-i18n="kitManualLabel">手动下载</span>
+        <a class="kit-download" download href="/downloads/powerbox-skills-v0.2.0/powerbox-plugin.zip" data-i18n="kitDownload">开发包 ↓</a>
+        <a class="kit-acceptance" download href="/downloads/powerbox-skills-v0.2.0/powerbox-acceptance.zip" data-i18n="kitAcceptance">验收包 ↓</a>
+      </div>
+      <details>
+        <summary data-i18n="kitHow">开发前需要核对哪些条件？</summary>
+        <ol>
+          <li data-i18n="kitSetup">适用 Sony α6700 固件 2.00、PBA 1.1.0、PBC 1.1.2 和 Host ABI 1。PBP 版本按插件分别核对。</li>
+          <li data-i18n="kitBuild">先确认事件来源、可用服务和退出条件。第三方插件支持手动启动和热停。需要安装包时用 --third-party 签名并独立复编验收，更新时沿用作者私钥。</li>
+          <li data-i18n="kitImport">机主在机身「PowerBox → 高级设置 → 开发者模式」确认风险后，刷新已配对的网页，核对本地 .pb 的来源，再确认安装并手动启动。</li>
+        </ol>
+        <p class="kit-warning" data-i18n="kitTrust">插件与相机共用进程。签名只能验证文件和更新来源，请仅安装你信任的代码。</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap site-footer">
+  <span>PowerBox · ILCE-6700 (FW 2.00)</span>
+  <div class="footer-links">
+    <a href="/looks/samples/"><span data-i18n="footSamples">在线样片</span> ↗</a>
+    <a href="/online/?tab=features"><span data-i18n="footMarket">在线市场</span> ↗</a>
+  </div>
+</footer>
+
+<script src="/web-report.js?v=112" defer></script>
+<script src="/wifi-guide.js?v=112-7"></script>
+<script type="module" src="/portal.js?v=112-11"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 310" fill="none">
+<defs>
+ <linearGradient id="body" x2="0" y2="1"><stop stop-color="#656764"/><stop offset=".05" stop-color="#3c3d3b"/><stop offset=".42" stop-color="#232321"/><stop offset="1" stop-color="#0c0d0c"/></linearGradient>
+ <linearGradient id="grip"><stop stop-color="#151615"/><stop offset=".23" stop-color="#3d3d3a"/><stop offset=".78" stop-color="#181917"/><stop offset="1" stop-color="#090a09"/></linearGradient>
+ <linearGradient id="edge" x2=".8" y2=".9"><stop stop-color="#b0b1ab"/><stop offset=".23" stop-color="#181917"/><stop offset=".65" stop-color="#080909"/><stop offset=".92" stop-color="#565652"/><stop offset="1" stop-color="#181817"/></linearGradient>
+ <radialGradient id="glass" cx=".45" cy=".42" r=".59"><stop stop-color="#05090c"/><stop offset=".46" stop-color="#101720"/><stop offset=".56" stop-color="#232837"/><stop offset=".72" stop-color="#0e1816"/><stop offset=".87" stop-color="#174339"/><stop offset="1" stop-color="#050707"/></radialGradient>
+ <linearGradient id="light" x2=".3" y2="1"><stop stop-color="#c1f6ff" stop-opacity=".72"/><stop offset="1" stop-color="#539cbd" stop-opacity="0"/></linearGradient>
+ <radialGradient id="shadow"><stop stop-color="#141610" stop-opacity=".32"/><stop offset="1" stop-color="#141610" stop-opacity="0"/></radialGradient>
+ <pattern id="leather" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".85" fill="#050506" opacity=".58"/></pattern>
+ <pattern id="knurl" width="3" height="2" patternUnits="userSpaceOnUse"><path stroke="#666" d="M0 0v2"/></pattern>
+</defs>
+<ellipse cx="242" cy="277" rx="207" ry="20" fill="url(#shadow)"/>
+<g stroke="#8f918b" opacity=".62"><path d="M27 65V40h25m375 0h25v25M27 244v25h25m375 0h25v-25"/></g>
+<g stroke="#121311" stroke-width="2">
+<rect x="74" y="44" width="68" height="20" rx="5" fill="url(#grip)"/><rect x="74" y="46" width="68" height="12" fill="url(#knurl)"/>
+<rect x="220" y="47" width="79" height="15" rx="3" fill="#232421"/><rect x="330" y="49" width="68" height="17" rx="5" fill="url(#body)"/>
+<rect x="52" y="84" width="374" height="15" rx="4" fill="url(#edge)"/>
+<rect x="64" y="57" width="350" height="205" rx="17" fill="url(#body)"/>
+<path d="M65 116h348v126q0 18-18 18H79q-14 0-14-18Z" fill="url(#leather)"/>
+<rect x="58" y="90" width="95" height="172" rx="26" fill="url(#grip)"/><rect x="59" y="97" width="91" height="163" rx="25" fill="url(#leather)"/>
+<rect x="68" y="71" width="71" height="34" rx="15" fill="url(#body)"/>
+<rect x="75" y="78" width="57" height="17" rx="8" fill="url(#knurl)"/>
+<circle cx="177" cy="90" r="7" fill="#31170c"/><circle cx="177" cy="90" r="3" fill="#ff6827" stroke="none"/>
+<rect x="360" y="202" width="15" height="37" rx="7" fill="url(#body)"/>
+</g>
+<g fill="#eee" font-family="Helvetica,sans-serif"><text x="205" y="79" font-size="13" font-weight="700" letter-spacing="1">POWERBOX</text><text x="375" y="92" font-size="24">α</text><text x="369" y="108" font-size="10" letter-spacing="1">6700</text></g>
+<g transform="translate(261 178)">
+<circle r="100" fill="#10110f" stroke="#080807" stroke-width="4"/><circle r="99" stroke="#cc6929" stroke-width="3"/>
+<circle r="95" stroke="url(#edge)" stroke-width="5"/><circle r="90" stroke="#444" stroke-width="6" stroke-dasharray="1.3 2.2"/>
+<circle r="85" fill="url(#body)" stroke="#050505" stroke-width="3"/>
+<circle r="78" fill="#181916" stroke="#646560"/><circle r="66" stroke="#0a0a09" stroke-width="6"/>
+<circle r="62" stroke="#41413f"/><circle r="57" fill="url(#glass)" stroke="#080908" stroke-width="6"/>
+<circle r="48" stroke="#869a70" opacity=".28"/><circle r="36" stroke="#5c444d" opacity=".53"/>
+<circle r="24" fill="#060709" stroke="#193a42"/><path d="M-47-11Q-32-57 12-46L-5-9-34 9Z" fill="url(#light)"/>
+<ellipse transform="rotate(-42)" cx="3" cy="36" rx="19" ry="7" fill="#9267b3" opacity=".24"/>
+<circle cx="-13" cy="-14" r="5" fill="#d2f5ef" opacity=".4"/><circle cx="24" cy="16" r="3" fill="#b9efb3" opacity=".45"/>
+<path id="type" d="M-73 0a73 73 0 1 1 146 0"/>
+<text font-size="7.5" fill="#d1d0c8" font-family="monospace" letter-spacing="2"><textPath href="#type" startOffset="50%" text-anchor="middle">E  1:1.4  /  56 mm</textPath></text>
+<text y="74" text-anchor="middle" font-size="8" fill="#c7c8c1" font-family="monospace" letter-spacing="2">Ø55</text>
+</g></svg>

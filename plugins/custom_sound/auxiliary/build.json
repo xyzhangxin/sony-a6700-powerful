@@ -1,0 +1,19 @@
+{
+  "source": "coordinator.c",
+  "entry": "csnd_autoload_start",
+  "defines": [],
+  "cflags": [
+    "-O2",
+    "-mgeneral-regs-only",
+    "-mstrict-align",
+    "-fPIC",
+    "-fvisibility=hidden",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-fno-stack-protector"
+  ],
+  "app_id": "com.powerbox.custom_sound.aux",
+  "version": "1.0.18",
+  "kind": "auxiliary",
+  "code_sha256": "f616559e290192a7065ba09395be8c443af72e33e03007d109756a28674c4d23"
+}

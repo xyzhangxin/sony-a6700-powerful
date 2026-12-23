@@ -1,0 +1,13 @@
+{
+  "source": "pb_app_custom_sound.c",
+  "entry": "pb_app_entry",
+  "defines": [],
+  "code_sha256": "d01357a1a369c6796a8203dc7ac3abdbf998a44ad6546cfe1a53b14faa017110",
+  "version": "1.0.18",
+  "version_code": 10018,
+  "app_id": "com.powerbox.custom_sound",
+  "aux_bytes": 389536,
+  "kind": "plugin",
+  "package_sha256": "e4c9e6015875fe4641b753b7b0d717edec326e6e664951d3de17a892b6e55dbb",
+  "aux_sha256": "f616559e290192a7065ba09395be8c443af72e33e03007d109756a28674c4d23"
+}

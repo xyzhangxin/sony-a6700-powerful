@@ -1,0 +1,16 @@
+{
+  "source": "pb_loader_core.c",
+  "entry": "pb_core_boot",
+  "defines": [
+    "-DPB_DEVICE_DEV=1",
+    "-DPB_CORE_VERSION_STR=\"1.1.2\"",
+    "-DPB_CORE_VERSION_CODE=10102ULL",
+    "-DPB_GUARDED_LIFECYCLE=1",
+    "-DPB_WIFI_DIRECT_COMPAT=1",
+    "-DPB_DEFAULT_REMOTE_UI_BASE=\"https://pb.susukele.com\""
+  ],
+  "code_sha256": "b553fe9c720930dbb055af500902dd4ddca2f7f3f7227577626b8ca6d757f19a",
+  "version": "1.1.2",
+  "version_code": 10102,
+  "kind": "core"
+}

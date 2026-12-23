@@ -1,0 +1,4 @@
+interface:
+  display_name: "PowerBox 插件开发"
+  short_description: "评估 α6700 固件和 PBC 接口，复用实机经验，开发与验证 PBP"
+  default_prompt: "使用 $powerbox-plugin 阅读我的需求和现有工程，结合 PowerBox 框架与历史案例评估实现路径。目标不明确时先问我想实现的机身行为。"

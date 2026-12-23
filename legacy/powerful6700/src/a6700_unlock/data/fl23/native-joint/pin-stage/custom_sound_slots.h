@@ -1,0 +1,6 @@
+#ifndef CUSTOM_SOUND_SLOTS_H
+#define CUSTOM_SOUND_SLOTS_H
+
+#define CSND_SLOT_COUNT 10u
+
+#endif

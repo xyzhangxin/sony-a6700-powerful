@@ -1,0 +1,4 @@
+interface:
+  display_name: "PowerBox 插件验收"
+  short_description: "复核第三方插件包和源码，离线回放启停流程并检查机身状态记录"
+  default_prompt: "使用 $powerbox-acceptance 检查当前 PowerBox 插件的源码、签名包、构建报告与离线启停结果。"

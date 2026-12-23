@@ -1,0 +1,66 @@
+name: PowerBox offline checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - run: python -m pip install -r core/requirements.txt cryptography unicorn
+      - run: python -B tools/check_sources.py
+      - run: python -B core/build.py --plugins plugins --out build/all
+      - run: python -B plugins/tests/test_names.py -v
+      - working-directory: skills/powerbox-plugin
+        run: |
+          work=$(mktemp -d)
+          clang -Iassets/include assets/service-check/test_host.c -o "$work/host"
+          "$work/host"
+          HOME="$work" python -I -B scripts/build.py assets/service-check "$work/build" --third-party
+          python -I -B ../powerbox-acceptance/scripts/accept.py assets/service-check "$work/build"
+      - run: |
+          for file in web/*.js web/online/*.js; do
+            node --input-type=module --check < "$file"
+          done
+  installer:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - run: go test ./...
+      - run: python -B scripts/test_component_refresh.py
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/PBA.exe" ./cmd/powerbox-installer
+  cloud:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/cloud
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run check && npm test && npm run build

@@ -1,0 +1,1866 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>PowerBox</title>
+<style>
+:root{
+  --bg-l:#f7f7f5;--bg-d:#09090b;
+  --sf-l:#ffffff;--sf-d:#0e0f13;
+  --sf2-l:#efefec;--sf2-d:#15171d;
+  --ln-l:#d4d4d0;--ln-d:#232630;
+  --ln2-l:#9d9d96;--ln2-d:#3b4050;
+  --tx-l:#111114;--tx-d:#f1f2f4;
+  --mt-l:#63656e;--mt-d:#848998;
+  --ac:#ff5500;--ac-t:#ffffff;
+  --ok:#16a34a;--wn:#d97706;--er:#dc2626;--in:#2563eb;
+  --bg:var(--bg-l);--sf:var(--sf-l);--sf2:var(--sf2-l);--ln:var(--ln-l);--ln2:var(--ln2-l);--tx:var(--tx-l);--mt:var(--mt-l);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:var(--bg-d);--sf:var(--sf-d);--sf2:var(--sf2-d);--ln:var(--ln-d);--ln2:var(--ln2-d);--tx:var(--tx-d);--mt:var(--mt-d);--ok:#22c55e;--wn:#f59e0b;--er:#ef4444;--in:#60a5fa}
+}
+@supports (color:light-dark(white,black)){
+  :root{
+    --bg:light-dark(var(--bg-l),var(--bg-d));--sf:light-dark(var(--sf-l),var(--sf-d));
+    --sf2:light-dark(var(--sf2-l),var(--sf2-d));--ln:light-dark(var(--ln-l),var(--ln-d));
+    --ln2:light-dark(var(--ln2-l),var(--ln2-d));--tx:light-dark(var(--tx-l),var(--tx-d));--mt:light-dark(var(--mt-l),var(--mt-d));
+  }
+}
+:root[data-theme="dark"]{color-scheme:dark;--bg:var(--bg-d);--sf:var(--sf-d);--sf2:var(--sf2-d);--ln:var(--ln-d);--ln2:var(--ln2-d);--tx:var(--tx-d);--mt:var(--mt-d);--ok:#22c55e;--wn:#f59e0b;--er:#ef4444;--in:#60a5fa}
+:root[data-theme="light"]{color-scheme:light;--bg:var(--bg-l);--sf:var(--sf-l);--sf2:var(--sf2-l);--ln:var(--ln-l);--ln2:var(--ln2-l);--tx:var(--tx-l);--mt:var(--mt-l);--ok:#16a34a;--wn:#d97706;--er:#dc2626;--in:#2563eb}
+
+*{box-sizing:border-box}
+html{accent-color:var(--ac)}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--tx);font:13.5px/1.5 var(--sans);-webkit-font-smoothing:antialiased;border-radius:0;overflow-x:clip}
+body{background-image:radial-gradient(var(--ln) 1px,transparent 1px);background-size:24px 24px}
+button,input,select{font:inherit;color:inherit;border-radius:0}
+input::file-selector-button{border:1px solid var(--ln2);background:var(--sf2);color:var(--tx);padding:4px 10px;border-radius:0;cursor:pointer;font:600 12px/1.2 var(--sans);margin-right:8px}
+.hide{display:none!important}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.mut{color:var(--mt);font-size:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp{justify-content:space-between}
+
+.frame{
+  width:100%;max-width:1120px;margin:0 auto;min-height:100dvh;
+  background:var(--sf);border-left:1px solid var(--ln);border-right:1px solid var(--ln);border-radius:0;
+  display:flex;flex-direction:column;overflow-x:clip;
+}
+
+.rail{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:0 16px;min-height:48px;border-bottom:1px solid var(--ln);background:var(--sf);
+  position:sticky;top:0;z-index:20;
+}
+.brand{display:flex;align-items:center;gap:10px}
+.sq{width:22px;height:22px;background:var(--ac);color:var(--ac-t);display:grid;place-items:center;font:800 10px/1 var(--mono);letter-spacing:-.5px}
+.brand-t{font:700 14px/1 var(--sans);letter-spacing:.02em}
+.sep{color:var(--ln2);font-family:var(--mono)}
+.dot{width:7px;height:7px;display:inline-block;background:var(--mt);flex-shrink:0}
+.dot.ok{background:var(--ok)}.dot.wn{background:var(--wn)}.dot.er{background:var(--er)}.dot.ac{background:var(--ac)}.dot.in{background:var(--in)}
+.rail-r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.rail-mode-tag{min-width:74px;text-align:center}
+.bt-ref{width:82px;justify-content:center;padding:3px 6px;flex-shrink:0}
+.bt-lang{width:48px;justify-content:center;padding:3px 6px;flex-shrink:0}
+.bt-theme{width:76px;justify-content:center;padding:3px 6px;flex-shrink:0}
+.bt-mode{width:78px;justify-content:center;padding:3px 6px;flex-shrink:0}
+
+.bt{
+  appearance:none;border:1px solid var(--ln);background:transparent;color:var(--tx);
+  padding:5px 10px;border-radius:0;cursor:pointer;font-size:12px;font-weight:600;
+  display:inline-flex;align-items:center;gap:6px;line-height:1.25;white-space:nowrap;
+  text-decoration:none;transition:border-color .12s,background .12s,color .12s;
+}
+.bt:hover:not(:disabled){border-color:var(--tx);background:var(--sf2)}
+.bt:disabled{opacity:.38;cursor:not-allowed}
+.bt.pri{background:var(--ac);border-color:var(--ac);color:var(--ac-t)}
+.bt.pri:hover:not(:disabled){filter:brightness(1.08);background:var(--ac);border-color:var(--ac)}
+.bt.er{border-color:var(--er);color:var(--er)}
+.bt.er:hover:not(:disabled){background:var(--er);color:#fff}
+.bt.on{border-color:var(--ac);color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,transparent)}
+.bt.wn-on{border-color:var(--wn);color:var(--wn);background:color-mix(in srgb,var(--wn) 10%,transparent)}
+.bt.sm{padding:3px 8px;font-size:11.5px}
+
+.inp,.sel{border:1px solid var(--ln2);background:var(--bg);color:var(--tx);padding:5px 10px;border-radius:0;font-size:12.5px;min-width:0;outline:none}
+.inp:focus,.sel:focus{border-color:var(--ac)}
+.code{border:1px solid var(--ln);background:var(--bg);padding:10px 12px;font:12px/1.45 var(--mono);white-space:pre-wrap;word-break:break-all}
+
+/* Shared Info "i" Hover + Focus Wireframe Tooltip */
+.tip{position:relative;display:inline-flex;align-items:center;vertical-align:middle}
+.tip-btn{
+  appearance:none;width:15px;height:15px;padding:0;border:1px solid var(--ln2);background:transparent;
+  color:var(--mt);font:700 10px/1 var(--mono);display:inline-grid;place-items:center;cursor:help;
+  border-radius:0;flex-shrink:0;transition:border-color .12s,color .12s;
+}
+.tip:hover .tip-btn,.tip:focus-within .tip-btn{border-color:var(--ac);color:var(--ac)}
+.tip-pop{
+  display:none;position:absolute;bottom:calc(100% + 8px);left:0;z-index:60;
+  width:256px;max-width:74vw;padding:9px 11px;
+  border:1px solid var(--ln2);background:var(--sf);color:var(--tx);
+  font:400 12px/1.5 var(--sans);white-space:normal;text-align:left;pointer-events:none;
+}
+.tip.tip-r .tip-pop{left:auto;right:0}
+.tip.tip-b .tip-pop{bottom:auto;top:calc(100% + 8px)}
+.tip:hover .tip-pop,.tip:focus-within .tip-pop{display:block}
+@media (max-width:640px){
+  .tip .tip-pop,.tip.tip-r .tip-pop,.tip.tip-b .tip-pop{
+    position:fixed;left:12px;right:12px;bottom:12px;top:auto;width:auto;max-width:none;z-index:90;
+  }
+}
+
+.toast{
+  position:fixed;right:16px;bottom:16px;z-index:80;
+  display:flex;align-items:center;gap:8px;max-width:min(380px,calc(100vw - 32px));
+  padding:9px 12px;border:1px solid var(--ln2);background:var(--sf);color:var(--tx);
+  font-size:12px;cursor:pointer;
+}
+.toast.ok{border-color:var(--ok);color:var(--ok)}
+.toast.wn{border-color:var(--wn);color:var(--wn)}
+.toast.er{border-color:var(--er);color:var(--er)}
+
+.splash-wrap{flex:1;display:grid;place-items:center;padding:24px}
+.box{width:100%;max-width:420px;border:1px solid var(--ln);background:var(--sf);position:relative;padding:26px 24px}
+.box::before,.box::after{content:"+";position:absolute;font:400 12px/1 var(--mono);color:var(--ln2);pointer-events:none}
+.box::before{top:-7px;left:-4px}.box::after{bottom:-6px;right:-4px}
+.kicker{font:700 11.5px/1 var(--sans);letter-spacing:.04em;color:var(--mt);display:flex;align-items:center;gap:7px}
+.track{height:2px;background:var(--ln);overflow:hidden;margin:16px 0}
+.track i{display:block;height:100%;width:38%;background:var(--ac);animation:pb-scan 1s linear infinite}
+@keyframes pb-scan{0%{transform:translateX(-110%)}100%{transform:translateX(270%)}}
+@media (prefers-reduced-motion:reduce){.track i{animation:none;width:100%}}
+
+.pin-in{
+  width:100%;border:1px solid var(--ln2);background:var(--bg);color:var(--tx);
+  font:700 24px/1 var(--mono);letter-spacing:.45em;text-align:center;
+  padding:12px 10px 12px 20px;margin:14px 0;border-radius:0;outline:none;
+}
+.pin-in:focus{border-color:var(--ac)}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--ln)}
+.kpi{padding:11px 16px;border-right:1px solid var(--ln);min-width:0}
+.kpi:last-child{border-right:none}
+.kpi-k{font:600 11px/1.2 var(--sans);color:var(--mt);margin-bottom:5px}
+.kpi-v{font:700 13.5px/1.25 var(--sans);display:flex;align-items:center;gap:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.tabs{display:flex;align-items:stretch;border-bottom:1px solid var(--ln);background:var(--sf2);overflow-x:auto}
+.tab{
+  appearance:none;border:none;border-right:1px solid var(--ln);background:transparent;color:var(--mt);
+  padding:10px 16px;cursor:pointer;font:700 12.5px/1 var(--sans);
+  display:inline-flex;align-items:center;gap:7px;white-space:nowrap;position:relative;flex-shrink:0;
+}
+.tab:hover{color:var(--tx);background:var(--sf)}
+.tab[aria-current="page"]{color:var(--tx);background:var(--sf)}
+.tab[aria-current="page"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ac)}
+.tab-right{margin-left:auto;border-right:none;border-left:1px solid var(--ln);font-weight:600}
+.net-gate{flex:1;display:grid;place-items:center;padding:32px 20px}
+
+.work{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px}
+.col-l{border-right:1px solid var(--ln);display:flex;flex-direction:column;min-width:0}
+.col-r{display:flex;flex-direction:column;min-width:0;background:var(--sf)}
+
+.sec-hd{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  padding:9px 16px;border-bottom:1px solid var(--ln);background:var(--sf2);
+}
+.sec-hd h2{margin:0;font:700 12px/1 var(--sans);letter-spacing:.03em;color:var(--tx);display:flex;align-items:center;gap:7px}
+.sec-num{font-family:var(--mono);color:var(--mt);font-weight:700}
+.tag{font:600 11px/1 var(--sans);padding:2px 6px;border:1px solid var(--ln2);color:var(--mt);white-space:nowrap}
+.tag.ok{border-color:var(--ok);color:var(--ok)}.tag.er{border-color:var(--er);color:var(--er)}.tag.wn{border-color:var(--wn);color:var(--wn)}.tag.ac{border-color:var(--ac);color:var(--ac)}.tag.in{border-color:var(--in);color:var(--in)}
+button.tag{background:transparent;cursor:pointer}
+button.tag:hover{background:var(--sf2)}
+
+.mod-list{display:flex;flex-direction:column}
+.mod-row{
+  display:grid;grid-template-columns:minmax(0,1fr) 136px 172px;gap:10px 12px;align-items:center;
+  padding:11px 16px;border-bottom:1px solid var(--ln);transition:background .1s;
+}
+.mod-row:hover{background:var(--sf2)}
+.mod-info{min-width:0}
+.mod-name{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:7px;min-width:0}
+.mod-name .nm-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mod-meta{font:11.5px/1.3 var(--mono);color:var(--mt);margin-top:3px;display:flex;align-items:center;gap:5px;flex-wrap:nowrap;min-width:0}
+.mod-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mod-hot{flex-shrink:0;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+
+.seg{display:inline-flex;border:1px solid var(--ln);justify-self:center;width:fit-content}
+.seg button{
+  appearance:none;border:none;border-right:1px solid var(--ln);background:transparent;color:var(--mt);
+  padding:4px 8px;font-size:11.5px;font-weight:600;cursor:pointer;line-height:1.2;white-space:nowrap;
+}
+.seg button:last-child{border-right:none}
+.seg button:hover{color:var(--tx);background:var(--sf2)}
+.seg button[aria-pressed="true"]{background:var(--tx);color:var(--sf)}
+.mod-act{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:nowrap}
+
+.ingest{padding:14px 16px;border-bottom:1px solid var(--ln)}
+.drop{
+  border:1px dashed var(--ln2);background:var(--bg);padding:16px 14px;
+  display:flex;flex-direction:column;gap:10px;transition:border-color .15s,background .15s;
+}
+.drop.over{border-color:var(--ac);border-style:solid;background:color-mix(in srgb,var(--ac) 7%,var(--bg))}
+.drop-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.drop-meta{font:12px/1.4 var(--sans);color:var(--mt)}
+.drop-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--ln)}
+
+.sw-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:13px 16px;border-bottom:1px solid var(--ln);
+}
+.sw-hd{display:flex;align-items:center;gap:6px}
+.sw-row b{font-size:13px;font-weight:600}
+.sw-row small{display:block;font-size:11.5px;color:var(--mt);margin-top:2px}
+
+.ft{
+  margin-top:auto;padding:8px 16px;border-top:1px solid var(--ln);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  font:11.5px/1.3 var(--sans);color:var(--mt);background:var(--sf);
+}
+
+dialog{
+  border:1px solid var(--ln2);border-radius:0;background:var(--sf);color:var(--tx);
+  padding:0;max-width:560px;width:calc(100% - 24px);box-shadow:none;overflow:visible;
+}
+#pb-asset-dlg.looks{max-width:740px}
+.looks #pb-asset-dir{display:none}
+.looks .pb-slot-grid{width:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:solid var(--ln);border-width:1px 0 0 1px}
+.looks .pb-slot{border:solid var(--ln);border-width:0 1px 1px 0;background:var(--bg);padding:9px;text-align:left;display:grid;gap:5px;min-width:0;cursor:pointer;color:inherit}
+.looks .pb-slot[data-sel="1"]{background:var(--sf2);outline:2px solid var(--ac);outline-offset:-2px}
+.looks .pb-slot .mut{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.looks .pb-slot>div{display:flex;align-items:center;justify-content:space-between;min-width:0}
+.looks .ast-row>div{min-width:0;overflow-wrap:anywhere}
+.looks input[type=file]{max-width:100%}
+.looks [role=status]{padding:10px;background:var(--sf2);overflow-wrap:anywhere}
+@media(max-width:600px){.looks .pb-slot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.looks .ast-row{flex-wrap:wrap}}
+dialog:modal{overscroll-behavior:contain}
+dialog::backdrop{background:rgba(0,0,0,.62);overflow:hidden;overscroll-behavior:contain}
+.dlg-hd{padding:10px 16px;border-bottom:1px solid var(--ln);background:var(--sf2);font:700 12px/1 var(--sans);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dlg-bd{padding:16px;max-height:70dvh;overflow:auto}
+.dlg-bd h1{margin:0 0 8px;font-size:15px}
+.dlg-bd p{margin:0;color:var(--mt);font-size:13px}
+.dlg-ft{padding:10px 16px;border-top:1px solid var(--ln);display:flex;justify-content:flex-end;gap:8px;background:var(--sf2)}
+.ast-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--ln);margin-top:6px;font-size:12px}
+
+@media (max-width:860px){
+  .frame{border-left:none;border-right:none}
+  .rail{padding:8px 12px;gap:8px}
+  .tab{padding:10px 11px;font-size:12px}
+  .tab-right{margin-left:0;border-left:none}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi{padding:10px 12px}
+  .kpi-v{font-size:12.5px}
+  .kpi:nth-child(2){border-right:none}
+  .kpi:nth-child(1),.kpi:nth-child(2){border-bottom:1px solid var(--ln)}
+  .work{grid-template-columns:1fr}
+  .col-l{border-right:none}
+  .mod-row{grid-template-columns:1fr;justify-items:start;gap:8px}
+  .mod-info{width:100%}
+  .seg{justify-self:start}
+  .mod-act{justify-content:flex-start;flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<div class="frame">
+  <!-- Single Shared Top Status Rail -->
+  <header class="rail">
+    <div class="brand">
+      <div class="sq" aria-hidden="true">PB</div>
+      <span class="brand-t">PowerBox</span>
+      <span class="sep">/</span>
+      <span id="of-mode-tag" class="tag wn rail-mode-tag">离线控制台</span>
+      <span id="of-hw" class="mut mono hide"></span>
+    </div>
+    <div class="rail-r">
+      <button id="of-refresh" type="button" class="bt sm bt-ref hide">↻ 刷新</button>
+      <button id="of-lang" type="button" class="bt sm mono bt-lang" title="切换中/英文">EN</button>
+      <button id="of-theme" type="button" class="bt sm bt-theme" title="切换深浅主题">◐ 自动</button>
+      <button id="of-mode-switch" type="button" class="bt sm bt-mode">↗ 在线版</button>
+    </div>
+  </header>
+
+  <!-- Single Shared Transient Toast -->
+  <div id="of-toast" class="toast hide" role="status" aria-live="polite" title="点击关闭">
+    <span id="of-tick-dot" class="dot"></span>
+    <span id="of-tick-txt"></span>
+  </div>
+
+  <!-- Stage 1: Remote Extension Bootstrap Splash -->
+  <section id="pb-boot" class="splash-wrap" aria-live="polite">
+    <div class="box">
+      <div class="kicker"><span class="dot ac"></span><span id="t-boot-k">引导加载 · 远端市场扩展</span></div>
+      <h1 id="t-boot-h" style="margin:12px 0 6px;font-size:18px;letter-spacing:-.2px">正在连接 PowerBox 在线服务</h1>
+      <p id="pb-boot-msg" class="mut" style="margin:0">2.5 秒内未响应将自动进入机内离线模式，相机管理功能不受任何影响。</p>
+      <div class="track" aria-hidden="true"><i></i></div>
+      <div class="row sp">
+        <span id="t-boot-sub" class="mut mono">本机 :6700</span>
+        <button id="pb-skip-remote" type="button" class="bt pri">立即进入离线模式</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stage 2: Single Shared Auth Gate -->
+  <section id="of-auth" class="splash-wrap hide">
+    <div class="box">
+      <div class="kicker"><span class="dot wn"></span><span id="t-auth-k">身份配对 · 需要机身 PIN</span></div>
+      <h1 id="t-auth-h" style="margin:12px 0 6px;font-size:17px">输入机身 4 位固定 PIN</h1>
+      <p id="t-auth-p" class="mut" style="margin:0">查看路径：机身菜单 → 设置 → 设置选项 → PowerBox</p>
+      <form id="of-auth-form" method="post" action="/api/auth">
+        <input id="of-pin" name="pin" class="pin-in" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="one-time-code" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" aria-label="4位机身PIN" required>
+        <button id="t-auth-btn" type="submit" class="bt pri" style="width:100%;justify-content:center;padding:10px">建立本地会话 →</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Stage 3: Single Shared Main Console (Online & Offline share identical Home + Tabs) -->
+  <main id="of-main" class="hide" style="flex:1;display:flex;flex-direction:column">
+    <section class="kpis" id="of-kpis" aria-label="机身状态"></section>
+
+    <nav class="tabs" aria-label="主导航">
+      <button id="of-tab-manage" type="button" class="tab" aria-current="page">01 相机管理</button>
+      <button id="of-tab-features" type="button" class="tab">
+        <span id="of-tab-features-lbl">02 功能市场</span>
+        <span id="of-tab-features-badge" class="tag ac hide"></span>
+      </button>
+      <button id="of-tab-sounds" type="button" class="tab">03 快门声市场</button>
+      <button id="of-tab-looks" type="button" class="tab">04 LUT 市场</button>
+      <button id="of-tab-dev" type="button" class="tab tab-right hide">日志与开发</button>
+    </nav>
+
+    <!-- Online Extension Mount Point (only active on Features / Sounds / Dev when online) -->
+    <div id="of-online-pane" class="hide" style="flex:1;display:flex;flex-direction:column"></div>
+
+    <!-- Offline Market Gate (shown when clicking Markets in Offline mode) -->
+    <section id="of-net-gate" class="net-gate hide">
+      <div class="box" style="max-width:480px">
+        <div class="kicker"><span class="dot wn"></span><span id="of-gate-k">离线模式 · 需要联网</span></div>
+        <h2 id="of-gate-h" style="margin:12px 0 8px;font-size:17px">请先联网后访问功能市场</h2>
+        <p id="of-gate-p" class="mut" style="margin:0 0 16px;font-size:13px;line-height:1.6">当前处于离线模式，仅执行本机「相机管理」操作。请确保手机或电脑已联网，再切换至在线版浏览与下载。</p>
+        <div class="row">
+          <button id="of-gate-online" type="button" class="bt pri">联网切换在线版 →</button>
+          <button id="of-gate-looks" type="button" class="bt hide">管理本机 LUT 槽位</button>
+          <button id="of-gate-back" type="button" class="bt">返回相机管理</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Single Shared Home Page: 01 相机管理 -->
+    <div id="of-work" class="work">
+      <div class="col-l">
+        <div id="of-acc-host"></div>
+
+        <div class="sec-hd">
+          <h2><span class="dot ac"></span><span class="sec-num">01</span><span id="t-sec-mods">已安装功能 (.pb)</span></h2>
+          <span id="of-app-cnt" class="tag">0 个已装</span>
+        </div>
+        <div id="of-apps" class="mod-list"></div>
+
+        <div class="sec-hd">
+          <h2>
+            <span class="dot"></span>
+            <span class="sec-num">02</span>
+            <span id="t-sec-in">本地安装 (.pb / .pbs)</span>
+            <span class="tip tip-b" id="tip-ingest"></span>
+          </h2>
+          <span id="t-sec-sig" class="tag">机内 Ed25519 验签</span>
+        </div>
+        <div class="ingest">
+          <div id="of-drop" class="drop">
+            <div class="drop-top">
+              <div>
+                <strong id="t-drop-h" style="font-size:13px">拖放本地 .pb 插件或 .pbs 调度表到此，或点选文件</strong>
+                <div id="of-drop-meta" class="drop-meta">机内独立 Ed25519 验签 · 快门声/LUT 等资源请从对应插件「管理资源」导入</div>
+              </div>
+              <button id="of-pick-btn" type="button" class="bt">选择文件…</button>
+              <input id="of-file" type="file" class="hide" accept=".pb,.p67,.pbs,.p67s">
+            </div>
+            <div id="of-staged" class="drop-bar hide">
+              <span id="of-staged-tag" class="tag ac">PB</span>
+              <span id="of-staged-name" class="mono" style="font-size:12px;flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              <button id="of-clear-file" type="button" class="bt sm">清除</button>
+              <button id="of-upload-btn" type="button" class="bt pri sm">验签并写入 →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="col-r">
+        <div class="sec-hd">
+          <h2><span class="dot ok"></span><span class="sec-num">03</span><span id="t-sec-sw">系统设置</span></h2>
+          <span id="t-sec-live" class="tag">实时</span>
+        </div>
+        <div id="of-switches"></div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="ft">
+    <span class="mono">PowerBox</span>
+    <span id="of-ft-ip" class="mono">:6700</span>
+  </footer>
+</div>
+
+<!-- Shared Native Confirmation Dialog -->
+<dialog id="pb-confirm" aria-labelledby="pb-confirm-title">
+  <div id="t-dlg-hd" class="dlg-hd">安全确认</div>
+  <div class="dlg-bd">
+    <h1 id="pb-confirm-title">确认操作</h1>
+    <p id="pb-confirm-desc"></p>
+  </div>
+  <form method="dialog" class="dlg-ft">
+    <button id="t-dlg-cancel" value="cancel" class="bt" autofocus>取消</button>
+    <button value="ok" class="bt pri" id="pb-confirm-ok">确认</button>
+  </form>
+</dialog>
+
+<!-- Shared Unified Declarative Plugin Asset Dialog (WAV slots / LUT files / future plugin assets) -->
+<dialog id="pb-asset-dlg" aria-labelledby="pb-asset-hd">
+  <div class="dlg-hd">
+    <span id="pb-asset-hd">插件资源管理</span>
+    <span id="pb-asset-dir" class="tag mono"></span>
+  </div>
+  <div class="dlg-bd" id="pb-asset-body"></div>
+  <div class="dlg-ft">
+    <button type="button" class="bt" id="pb-asset-close">关闭</button>
+  </div>
+</dialog>
+
+<!-- Shared Factory Uninstall Confirmation Dialog -->
+<dialog id="pb-factory-dlg" aria-labelledby="pb-fac-title">
+  <div id="pb-fac-hd" class="dlg-hd">危险操作 · 完全卸载 PowerBox</div>
+  <div class="dlg-bd">
+    <h1 id="pb-fac-title">恢复 100% 纯原厂 2.00</h1>
+    <p id="pb-fac-desc"></p>
+    <div style="display:grid;gap:10px;margin-top:12px;">
+      <label class="row" style="font-size:12px;color:var(--t2);cursor:pointer;">
+        <input id="pb-fac-keep" type="checkbox">
+        <span id="pb-fac-keep-lbl">保留已上传的快门声等插件资源文件（/setting/pb/assets/）</span>
+      </label>
+      <div>
+        <label id="pb-fac-pin-lbl" for="pb-fac-pin" style="display:block;font-size:12px;color:var(--t2);margin-bottom:5px;">请输入当前 4 位固定 PIN 确认卸载</label>
+        <input id="pb-fac-pin" class="inp mono" type="password" inputmode="numeric" maxlength="4" placeholder="····" autocomplete="off" style="width:140px;letter-spacing:0.3em;text-align:center;">
+      </div>
+    </div>
+  </div>
+  <div class="dlg-ft">
+    <button type="button" class="bt" id="pb-fac-cancel">取消</button>
+    <button type="button" class="bt er" id="pb-fac-go" disabled>确认完全卸载</button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  const TOKEN_KEY = 'pb_session_token';
+  const THEME_KEY = 'pb_theme';
+  const LANG_KEY = 'pb_lang';
+
+  const T = {
+    zh: {
+      pageOnline: 'PowerBox · 在线控制台', pageOffline: 'PowerBox · 离线控制台',
+      modeOnline: '在线控制台', modeOffline: '离线控制台',
+      swToOnline: '↗ 在线版', swToOffline: '离线版',
+      refresh: '↻ 刷新', langBtn: 'EN',
+      theme: { auto: '◐ 自动', dark: '● 深色', light: '○ 浅色' },
+      bootK: '引导加载 · 远端市场扩展', bootH: '正在连接 PowerBox 在线服务',
+      bootMsg: '2.5 秒内未响应将自动进入机内离线模式，相机管理功能不受任何影响。',
+      bootSub: '本机 :6700', skipRemote: '立即进入离线模式',
+      authK: '身份配对 · 需要机身 PIN', authH: '输入机身 4 位固定 PIN',
+      authP: '默认固定 PIN 可在机身菜单查看：设置 → 设置选项 → PowerBox',
+      authBtn: '建立本地会话 →',
+      tabManage: '01 相机管理', tabFeat: '02 功能市场', tabSound: '03 快门声市场', tabLooks: '04 LUT 市场', tabDev: '日志与开发',
+      gateK: '离线模式 · 需要联网',
+      gateFeatH: '请先联网后访问「功能市场」',
+      gateSoundH: '请先联网后访问「快门声市场」',
+      gateLooksH: '请先联网后访问「LUT 市场」',
+      gateLooksBtn: '管理本机 LUT 槽位 / 导入 .pblook',
+      gateP: '当前处于离线模式，仅执行本机「相机管理」操作。请确保手机或电脑已连接互联网，再切换至在线版浏览与下载。',
+      gateOnline: '联网切换在线版 →', gateBack: '返回相机管理',
+      secMods: '已安装功能 (.pb)', secIn: '本地安装 (.pb / .pbs)',
+      secSig: '机内 Ed25519 验签', secSw: '系统设置', secLive: '实时',
+      tipIngest: '此处仅用于安装已签名的 .pb 功能模块或 .pbs 开机调度表（机内独立 Ed25519 验签）。自定义快门声 WAV、监看 LUT 等插件专属资源，请点击对应插件行的「管理资源」按钮导入。',
+      dropH: '拖放本地 .pb 插件或 .pbs 调度表到此，或点选文件',
+      dropMeta: '机内独立 Ed25519 验签 · 快门声/LUT 等资源请从对应插件「管理资源」导入',
+      pickBtn: '选择文件…', clearBtn: '清除',
+      upPb: '验签并安装 .pb →', upPbs: '验签并更新 .pbs →',
+      dlgHd: '安全确认', dlgTitle: '确认操作', assetHd: '插件资源管理', cancel: '取消', ok: '确认', close: '关闭',
+      kpiBody: '机身 / 核心', kpiBoot: '启动代次 / 调度', kpiMenu: '机内菜单', kpiRun: '已装 / 运行中',
+      menuOn: 'PowerBox 正常', menuQ: '异常已隔离', menuOff: '未就绪',
+      stSafe: '安全模式', stDev: '开发者', stNorm: '标准', runUnit: '运行',
+      cntInstalled: (n) => n + ' 个已装',
+      emptyMods: '尚未安装任何 .pb 功能——可在下方拖放本地 .pb 文件，或前往「02 功能市场」按需解锁。',
+      stTagRun: '运行中', stTagStop: '未运行', stTagQ: '已隔离',
+      hotYes: '支持热启停', hotNo: '禁用后重启生效',
+      tipNoHot: '该模块涉及运行期核心表指针，不能直接热停；如需停用，请先切为「禁用」再重启相机。',
+      modes: [[1, '自启'], [2, '手动'], [0, '禁用']],
+      btnStart: '立即启用', btnStop: '停止', btnAsset: '管理资源', btnDel: '卸载',
+      updBadge: (v) => '有更新 v' + v,
+      swWifi: '开机自启无线', swWifiSub: '日常建议关，高频调试时开',
+      tipWifi: '默认关闭以省电并减少端口暴露，需要时在相机「设置 → 设置选项 → PowerBox」手动开启；居家折腾或频繁传资源期间可开启，开机即自动开放 :6700。',
+      swDev: '开发者模式', swDevSub: '放行测试签名与 RAM 热调试',
+      tipDev: '默认关闭，仅允许官方正式签名的 .pb 插件。开启后放行开发者自签测试包、无线 RAM 沙盒热推（不写闪存、断电自动消失）及实时只读内存查表。',
+      swSafe: '下次安全模式', swSafeSub: '下次开机跳过插件，保留调试台',
+      tipSafe: '一次性生效。下次开机将跳过全部业务 .pb 插件，以接近纯原厂状态启动，但仍保留 PowerBox 调试台 (:6700) 便于排查或卸载异常插件；再下次开机自动恢复正常，不会删除已装插件。',
+      swPin: '固定访问 PIN', swPinSub: '多次连接免反复查码，可随时修改',
+      tipPin: '固定 4 位数字密码并持久化保存在机内配置中，重启相机不变；忘记时可在机身「设置 → 设置选项 → PowerBox」菜单中直接查看。',
+      btnPin: '修改 PIN', dlgPinT: '修改固定访问 PIN', dlgPinD: '请输入新的 4 位数字 PIN（重启后保持不变）：', dlgPinOk: '保存 PIN',
+      msgPinOk: '固定访问 PIN 已更新（立即生效并持久化保存）', msgPinBad: 'PIN 须为 4 位数字（0000–9999）',
+      swCore: 'PowerBox 核心版本', swCoreSub: (v) => '当前 v' + v + ' · 支持网页在线/离线升级',
+      swCoreUpdSub: (cur, next) => '当前 v' + cur + ' → 可升级至 v' + next,
+      swCorePendSub: (cur, pend) => '当前 v' + cur + ' · 待启用 v' + pend + '（请断电重启）',
+      swCoreRbSub: (cur, bad) => '当前 v' + cur + ' · v' + bad + ' 启动失败已自动回退',
+      tipCore: '离线网页支持免重启热更新；核心升级写入双槽并独立回读后提示重启，重启自检通过后才正式确认，若坏版本崩溃将永久自动回退到上一个已确认版本。',
+      btnCoreUpd: (v) => '升级 v' + v, btnCoreLocal: '导入升级包',
+      msgCoreUpdOk: (v) => '已准备 v' + v + '，请断电重启查看版本号',
+      swFactory: '卸载 PowerBox', swFactorySub: '恢复 100% 纯原厂 2.00（需重启）',
+      swFactoryDone: '已恢复纯原厂 · 请正常关机重启',
+      tipFactory: '严格按「先还原 2 个启动入口扇区 → 清零 11 个驻留区扇区 → 清理 /setting/fl23 与 /setting/pb/」原子顺序执行，恢复 100% 纯原厂 2.00。也可在相机「PowerBox」菜单中两步确认卸载。',
+      btnFactory: '恢复原厂', btnFactoryDone: '已卸载',
+      facHd: '危险操作 · 完全卸载 PowerBox', facTitle: '完全卸载并恢复纯原厂 2.00',
+      facDesc: '此操作将先核验全部 13 个驻留扇区守卫哈希，随后还原启动入口并清除 /setting/fl23 与 /setting/pb/ 配置文件。完成后请正常关闭相机电源开关并重新开机，相机将回到 100% 纯原厂固件 2.00。',
+      facKeep: '保留已上传的快门声等插件资源文件（/setting/pb/assets/）',
+      facPinLbl: '请输入当前 4 位固定 PIN 以确认卸载',
+      facGo: '确认完全卸载', facBusy: '正在核验并恢复原厂…',
+      msgFacOk: (s, f) => '已恢复 ' + s + ' 个原厂扇区并清理 ' + f + ' 个文件，请正常关机后重新开机',
+      on: '开启', off: '关闭', armed: '已预约', arm: '预约',
+      assetTitle: (n) => n + ' · 资源管理',
+      assetEmpty: '当前目录下暂无已上传资源。',
+      assetUpload: '写入到插件目录 →', assetDel: '删除', slotLbl: '槽位',
+      dlgDelT: '卸载功能模块', dlgDelD: (n) => '确定从相机移除「' + n + '」及其专属资源？若有下游插件依赖此项将被安全拦截。', dlgDelOk: '确认卸载',
+      dlgSafeT: '预约下次安全模式', dlgSafeD: '下次开机将跳过全部业务 .pb 插件，但仍保留 PowerBox 调试台 (:6700) 方便排查与卸载；再下次开机自动恢复正常。', dlgSafeOk: '确认预约',
+      msgNoRemote: '未配置远端地址，已进入离线模式',
+      msgTimeout: '远端连接超时 (2.5s)，已自动进入离线模式',
+      msgErrRemote: '远端不可达，已自动进入离线模式',
+      msgAuthOk: 'PIN 验证通过，已建立本地会话',
+      msgAuthErr: (e) => '验证失败：' + e,
+      msgSync: '机身状态已刷新',
+      msgMode: (id, l) => '已切换 ' + id + ' → ' + l,
+      msgStarted: (id) => '已启用 ' + id,
+      msgStopped: (id) => '已停止 ' + id,
+      msgDel: (id) => '已卸载 ' + id,
+      msgCfg: (k, on) => '已更新 ' + k + ' → ' + (on ? '开启' : '关闭'),
+      msgSafeOn: '已预约下次安全模式（仍保留调试台 :6700）',
+      msgSafeOff: '已取消下次安全模式预约',
+      msgBadFile: '此处仅支持 .pb 功能模块或 .pbs 调度表（快门声/LUT 请点对应插件的「管理资源」）',
+      msgStaged: (n) => '已载入文件：' + n,
+      msgUpPb: (n) => '机内验签并安装成功：' + n,
+      msgBaseMissing: '相机当前缺少此功能包声明的安装前提。',
+      msgExecUnsupported: '当前 PowerBox 底座不支持此包声明的执行能力。',
+      msgUpPbs: (n) => '机内验签并更新调度表：' + n,
+      msgAssetOk: (n) => '已写入插件目录：' + n,
+      msgAssetDel: '已删除该资源文件',
+      msgErr: (e) => '操作失败：' + e,
+      fwPrefix: '固件', corePrefix: '核心', schedDef: '默认',
+    },
+    en: {
+      pageOnline: 'PowerBox · Online Console', pageOffline: 'PowerBox · Offline Console',
+      modeOnline: 'ONLINE', modeOffline: 'OFFLINE',
+      swToOnline: '↗ Online', swToOffline: 'Offline',
+      refresh: '↻ Refresh', langBtn: '中文',
+      theme: { auto: '◐ Auto', dark: '● Dark', light: '○ Light' },
+      bootK: 'BOOTSTRAP · REMOTE MARKETS', bootH: 'Connecting to PowerBox Online',
+      bootMsg: 'Auto-falls back to embedded offline mode after 2.5s; camera management always works.',
+      bootSub: 'Local :6700', skipRemote: 'Use Offline Mode Now',
+      authK: 'AUTH · CAMERA PIN REQUIRED', authH: 'Enter 4-Digit Fixed PIN',
+      authP: 'View on camera: MENU → Setup → Setup Option → PowerBox',
+      authBtn: 'Unlock Local Session →',
+      tabManage: '01 Camera', tabFeat: '02 Features', tabSound: '03 Shutter Sounds', tabLooks: '04 LUT Market', tabDev: 'Logs & Dev',
+      gateK: 'OFFLINE MODE · INTERNET REQUIRED',
+      gateFeatH: 'Connect to Internet for Feature Market',
+      gateSoundH: 'Connect to Internet for Shutter Sound Market',
+      gateLooksH: 'Connect to Internet for LUT Market',
+      gateLooksBtn: 'Manage Camera LUT Slots / Import .pblook',
+      gateP: 'You are in offline mode (local camera management only). Connect your phone or computer to the internet and switch to Online mode to browse and download.',
+      gateOnline: 'Switch to Online Mode →', gateBack: 'Back to Camera',
+      secMods: 'Installed Modules (.pb)', secIn: 'Local Install (.pb / .pbs)',
+      secSig: 'On-Camera Ed25519', secSw: 'System Settings', secLive: 'Live',
+      tipIngest: 'Install signed .pb modules or .pbs boot schedules verified on-camera via Ed25519. Module-specific assets (WAV shutter sounds, LUTs) upload via each module’s "Assets" button.',
+      dropH: 'Drop a local .pb module or .pbs schedule here, or choose file',
+      dropMeta: 'On-camera Ed25519 verification · Upload WAV/LUT assets inside each module row',
+      pickBtn: 'Choose File…', clearBtn: 'Clear',
+      upPb: 'Verify & Install .pb →', upPbs: 'Verify & Update .pbs →',
+      dlgHd: 'Confirmation', dlgTitle: 'Confirm Action', assetHd: 'Module Assets', cancel: 'Cancel', ok: 'Confirm', close: 'Close',
+      kpiBody: 'Body / Core', kpiBoot: 'Boot Gen / Schedule', kpiMenu: 'Camera Menu', kpiRun: 'Modules Running',
+      menuOn: 'PowerBox OK', menuQ: 'Quarantined', menuOff: 'Not Ready',
+      stSafe: 'Safe Mode', stDev: 'Dev', stNorm: 'Normal', runUnit: 'Run',
+      cntInstalled: (n) => n + ' Installed',
+      emptyMods: 'No .pb modules installed. Drop a local .pb below or unlock features in "02 Features".',
+      stTagRun: 'Running', stTagStop: 'Stopped', stTagQ: 'Quarantined',
+      hotYes: 'Hot start/stop', hotNo: 'Reboot to stop',
+      tipNoHot: 'This module hooks active runtime tables and cannot be safely hot-stopped. Set mode to Off and reboot camera.',
+      modes: [[1, 'Auto'], [2, 'Manual'], [0, 'Off']],
+      btnStart: 'Start Now', btnStop: 'Stop', btnAsset: 'Assets', btnDel: 'Remove',
+      updBadge: (v) => 'Update v' + v,
+      swWifi: 'Auto-Start Wireless', swWifiSub: 'Off daily; on when tuning',
+      tipWifi: 'Off by default to save power and keep port :6700 closed until opened from the camera PowerBox menu. Enable during active setup/testing to auto-start on boot.',
+      swDev: 'Developer Mode', swDevSub: 'Dev-signed .pb & RAM sandbox',
+      tipDev: 'Off by default (official signed .pb only). Enabling permits dev-signed test packages, ephemeral RAM hot-push (cleared on reboot), and read-only memory inspection.',
+      swSafe: 'Safe Mode Next Boot', swSafeSub: 'Skip plugins once; keeps :6700',
+      tipSafe: 'One-shot flag. Skips all .pb modules on the next boot so the camera starts clean while keeping the PowerBox console (:6700) reachable to disable or remove faulty modules.',
+      swPin: 'Fixed Access PIN', swPinSub: 'Persistent 4-digit PIN across reboots',
+      tipPin: 'Saved persistently on-camera so repeated connections do not require checking a new code. Always viewable in camera Setup → Setup Option → PowerBox.',
+      btnPin: 'Change PIN', dlgPinT: 'Change Fixed Access PIN', dlgPinD: 'Enter a new 4-digit numeric PIN (persists across reboots):', dlgPinOk: 'Save PIN',
+      msgPinOk: 'Fixed access PIN updated & saved', msgPinBad: 'PIN must be exactly 4 digits (0000–9999)',
+      swCore: 'PowerBox Core', swCoreSub: (v) => 'Current v' + v + ' · Web online/offline upgrade',
+      swCoreUpdSub: (cur, next) => 'Current v' + cur + ' → v' + next + ' available',
+      swCorePendSub: (cur, pend) => 'Current v' + cur + ' · Pending v' + pend + ' (power-cycle to activate)',
+      swCoreRbSub: (cur, bad) => 'Current v' + cur + ' · Auto-rolled back from failed v' + bad,
+      tipCore: 'Offline Web UI updates hot-reload with zero reboot. Core upgrades stage into an A/B slot with readback, confirm only after boot self-check passes, and permanently roll back to the last confirmed version on crash.',
+      btnCoreUpd: (v) => 'Upgrade v' + v, btnCoreLocal: 'Import .pb',
+      msgCoreUpdOk: (v) => 'Prepared v' + v + '; power-cycle camera to check version',
+      swFactory: 'Uninstall PowerBox', swFactorySub: 'Restore 100% pure stock 2.00',
+      swFactoryDone: 'Factory restored · Power off & reboot',
+      tipFactory: 'Restores the 2 Stage-0 entry hooks first, zeroes 11 padding sectors with full SHA-256 pre-checks, and removes /setting/fl23 and /setting/pb/. Also available in the on-camera PowerBox menu.',
+      btnFactory: 'Factory Reset', btnFactoryDone: 'Uninstalled',
+      facHd: 'DANGER · COMPLETE UNINSTALL', facTitle: 'Uninstall PowerBox & Restore Stock 2.00',
+      facDesc: 'Verifies all 13 resident sectors against stock guard hashes, restores the 2 entry hooks first, zeroes padding sectors, and removes /setting/fl23 and /setting/pb/. Turn the camera power switch OFF and ON after completion.',
+      facKeep: 'Keep uploaded plugin assets such as shutter sounds (/setting/pb/assets/)',
+      facPinLbl: 'Enter current 4-digit fixed PIN to confirm',
+      facGo: 'Uninstall PowerBox', facBusy: 'Verifying & restoring stock…',
+      msgFacOk: (s, f) => 'Restored ' + s + ' stock sectors & removed ' + f + ' files. Power off & reboot now.',
+      on: 'ON', off: 'OFF', armed: 'Armed', arm: 'Schedule',
+      assetTitle: (n) => n + ' · Assets',
+      assetEmpty: 'No assets uploaded in this module directory yet.',
+      assetUpload: 'Upload to Module →', assetDel: 'Delete', slotLbl: 'Slot',
+      dlgDelT: 'Uninstall Module', dlgDelD: (n) => 'Remove "' + n + '" and its assets? Blocked if required by another module.', dlgDelOk: 'Uninstall',
+      dlgSafeT: 'Schedule Safe Mode', dlgSafeD: 'Next boot skips all .pb modules while keeping the PowerBox console (:6700) reachable. Reverts automatically on the following boot.', dlgSafeOk: 'Schedule',
+      msgNoRemote: 'No remote URL configured; entered offline mode',
+      msgTimeout: 'Remote UI timed out (2.5s); entered offline mode',
+      msgErrRemote: 'Remote UI unreachable; entered offline mode',
+      msgAuthOk: 'PIN verified; local session active',
+      msgAuthErr: (e) => 'Auth failed: ' + e,
+      msgSync: 'Camera status synced',
+      msgMode: (id, l) => 'Mode updated: ' + id + ' → ' + l,
+      msgStarted: (id) => 'Started: ' + id,
+      msgStopped: (id) => 'Stopped: ' + id,
+      msgDel: (id) => 'Uninstalled: ' + id,
+      msgCfg: (k, on) => 'Updated ' + k + ' → ' + (on ? 'ON' : 'OFF'),
+      msgSafeOn: 'Safe mode armed for next boot (:6700 remains available)',
+      msgSafeOff: 'Safe mode schedule cancelled',
+      msgBadFile: 'Only .pb modules or .pbs schedules are accepted here (use module "Assets" for WAV/LUT)',
+      msgStaged: (n) => 'Staged file: ' + n,
+      msgUpPb: (n) => 'Verified & installed: ' + n,
+      msgBaseMissing: 'The camera does not meet this package’s declared prerequisites.',
+      msgExecUnsupported: 'This PowerBox version cannot execute a capability declared by the package.',
+      msgUpPbs: (n) => 'Verified & updated schedule: ' + n,
+      msgAssetOk: (n) => 'Asset written to module directory: ' + n,
+      msgAssetDel: 'Asset removed',
+      msgErr: (e) => 'Failed: ' + e,
+      fwPrefix: 'FW', corePrefix: 'Core', schedDef: 'Default',
+    },
+  };
+
+  let lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'zh';
+  let token = sessionStorage.getItem(TOKEN_KEY) || '';
+  let theme = localStorage.getItem(THEME_KEY) || 'auto';
+  let lastStatus = null;
+  let bootMeta = null;
+  let onlineExt = null;
+  let fallbackTimer = null;
+  let stagedFile = null;
+  let openAssetAppId = null;
+  let activeTab = ['features', 'sounds', 'looks'].includes(qs.get('tab')) ? qs.get('tab') : 'manage';
+
+  const t = () => T[lang];
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  function makeTip(text, alignClass = '') {
+    const w = el('span', 'tip' + (alignClass ? ' ' + alignClass : ''));
+    const b = el('button', 'tip-btn', 'i');
+    b.type = 'button';
+    b.setAttribute('aria-label', text);
+    const p = el('span', 'tip-pop', text);
+    p.setAttribute('role', 'tooltip');
+    w.append(b, p);
+    return w;
+  }
+
+  function applyTheme(m) {
+    theme = m;
+    localStorage.setItem(THEME_KEY, m);
+    if (m === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', m);
+    $('of-theme').textContent = t().theme[m] || t().theme.auto;
+  }
+
+  function updateModeHeader() {
+    const s = t();
+    const isOn = Boolean(onlineExt);
+    document.title = isOn ? s.pageOnline : s.pageOffline;
+    const tag = $('of-mode-tag');
+    tag.textContent = isOn ? s.modeOnline : s.modeOffline;
+    tag.className = 'tag rail-mode-tag ' + (isOn ? 'ok' : 'wn');
+    $('of-mode-switch').textContent = isOn ? s.swToOffline : s.swToOnline;
+    $('of-tab-dev').classList.toggle('hide', !isOn);
+  }
+
+  function applyLang(l) {
+    lang = l === 'en' ? 'en' : 'zh';
+    localStorage.setItem(LANG_KEY, lang);
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    const s = t();
+    updateModeHeader();
+    $('of-refresh').textContent = s.refresh;
+    $('of-lang').textContent = s.langBtn;
+    $('of-theme').textContent = s.theme[theme] || s.theme.auto;
+    $('t-boot-k').textContent = s.bootK;
+    $('t-boot-h').textContent = s.bootH;
+    $('pb-boot-msg').textContent = s.bootMsg;
+    $('t-boot-sub').textContent = s.bootSub;
+    $('pb-skip-remote').textContent = s.skipRemote;
+    $('t-auth-k').textContent = s.authK;
+    $('t-auth-h').textContent = s.authH;
+    $('t-auth-p').textContent = s.authP;
+    $('t-auth-btn').textContent = s.authBtn;
+    $('of-tab-manage').textContent = s.tabManage;
+    $('of-tab-features-lbl').textContent = s.tabFeat;
+    $('of-tab-sounds').textContent = s.tabSound;
+    $('of-tab-looks').textContent = s.tabLooks;
+    $('of-tab-dev').textContent = s.tabDev;
+    $('of-gate-k').textContent = s.gateK;
+    $('of-gate-p').textContent = s.gateP;
+    $('of-gate-online').textContent = s.gateOnline;
+    $('of-gate-looks').textContent = s.gateLooksBtn;
+    $('of-gate-back').textContent = s.gateBack;
+    $('t-sec-mods').textContent = s.secMods;
+    $('t-sec-in').textContent = s.secIn;
+    $('t-sec-sig').textContent = s.secSig;
+    $('t-drop-h').textContent = s.dropH;
+    $('of-drop-meta').textContent = s.dropMeta;
+    $('of-pick-btn').textContent = s.pickBtn;
+    $('of-clear-file').textContent = s.clearBtn;
+    $('t-sec-sw').textContent = s.secSw;
+    $('t-sec-live').textContent = s.secLive;
+    $('t-dlg-hd').textContent = s.dlgHd;
+    $('pb-confirm-title').textContent = s.dlgTitle;
+    $('t-dlg-cancel').textContent = s.cancel;
+    $('pb-confirm-ok').textContent = s.ok;
+    $('pb-asset-hd').textContent = s.assetHd;
+    $('pb-asset-close').textContent = s.close;
+    $('pb-fac-hd').textContent = s.facHd;
+    $('pb-fac-title').textContent = s.facTitle;
+    $('pb-fac-keep-lbl').textContent = s.facKeep;
+    $('pb-fac-pin-lbl').textContent = s.facPinLbl;
+    $('pb-fac-cancel').textContent = s.cancel;
+    $('pb-fac-go').textContent = s.facGo;
+
+    const tipIn = $('tip-ingest');
+    tipIn.textContent = '';
+    tipIn.append(makeTip(s.tipIngest, 'tip-b'));
+
+    if (stagedFile) $('of-upload-btn').textContent = stagedFile.kind === 'pb' ? s.upPb : s.upPbs;
+    if (lastStatus) renderConsole(lastStatus);
+    renderActiveTab();
+  }
+
+  function renderActiveTab() {
+    const s = t();
+    $('of-tab-manage').setAttribute('aria-current', activeTab === 'manage' ? 'page' : 'false');
+    $('of-tab-features').setAttribute('aria-current', activeTab === 'features' ? 'page' : 'false');
+    $('of-tab-sounds').setAttribute('aria-current', activeTab === 'sounds' ? 'page' : 'false');
+    $('of-tab-looks').setAttribute('aria-current', activeTab === 'looks' ? 'page' : 'false');
+    $('of-tab-dev').setAttribute('aria-current', activeTab === 'dev' ? 'page' : 'false');
+
+    const pane = $('of-online-pane');
+    if (activeTab === 'manage') {
+      $('of-work').classList.remove('hide');
+      $('of-net-gate').classList.add('hide');
+      pane.classList.add('hide');
+      if (onlineExt?.onLeaveOnlineTab) onlineExt.onLeaveOnlineTab();
+      return;
+    }
+
+    $('of-work').classList.add('hide');
+    if (onlineExt) {
+      $('of-net-gate').classList.add('hide');
+      pane.classList.remove('hide');
+      onlineExt.renderTab(activeTab, pane);
+    } else {
+      pane.classList.add('hide');
+      $('of-net-gate').classList.remove('hide');
+      $('of-gate-h').textContent = activeTab === 'features' ? s.gateFeatH : activeTab === 'looks' ? s.gateLooksH : s.gateSoundH;
+      const lookApp = lastStatus?.apps?.find(a => a.app_id === 'com.powerbox.looks');
+      const canManageLooks = activeTab === 'looks' && lookApp?.asset_spec?.kind === 'look_slots' && lookApp.asset_spec.look_format === 2 && !lookApp.needs_reboot && !lookApp.quarantined;
+      $('of-gate-looks').classList.toggle('hide', !canManageLooks);
+    }
+  }
+
+  function setTab(tab) {
+    activeTab = tab;
+    renderActiveTab();
+  }
+
+  $('of-tab-manage').addEventListener('click', () => setTab('manage'));
+  $('of-tab-features').addEventListener('click', () => setTab('features'));
+  $('of-tab-sounds').addEventListener('click', () => setTab('sounds'));
+  $('of-tab-looks').addEventListener('click', () => setTab('looks'));
+  $('of-tab-dev').addEventListener('click', () => setTab('dev'));
+  $('of-gate-looks').addEventListener('click', () => window.__POWERBOX_SHELL__.openLookSlots());
+  $('of-gate-back').addEventListener('click', () => setTab('manage'));
+  $('of-gate-online').addEventListener('click', () => {
+    const u = new URL(location.href);
+    u.searchParams.delete('mode');
+    location.href = u.toString();
+  });
+
+  $('of-theme').addEventListener('click', () => applyTheme(theme === 'auto' ? 'dark' : theme === 'dark' ? 'light' : 'auto'));
+  $('of-lang').addEventListener('click', () => applyLang(lang === 'zh' ? 'en' : 'zh'));
+
+  function confirmBox(title, desc, okText, danger = false) {
+    return new Promise((resolve) => {
+      const dlg = $('pb-confirm');
+      $('pb-confirm-title').textContent = title;
+      $('pb-confirm-desc').textContent = desc;
+      const okBtn = $('pb-confirm-ok');
+      okBtn.textContent = okText || t().ok;
+      okBtn.className = danger ? 'bt er' : 'bt pri';
+      dlg.addEventListener('close', () => {
+        const v = dlg.returnValue;
+        dlg.returnValue = '';
+        resolve(v === 'ok');
+      }, { once: true });
+      dlg.showModal();
+    });
+  }
+
+  let toastTimer = null;
+  function tick(text, kind = '') {
+    const elT = $('of-toast');
+    if (!text) { elT.classList.add('hide'); return; }
+    elT.className = 'toast' + (kind ? ' ' + kind : '');
+    $('of-tick-dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('of-tick-txt').textContent = text;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => elT.classList.add('hide'), kind === 'er' || kind === 'wn' ? 4500 : 2400);
+  }
+  $('of-toast').addEventListener('click', () => $('of-toast').classList.add('hide'));
+
+  async function removalCheck(app, live, read, en, hint) {
+    const ei = app.app_id === 'com.powerbox.cine_ei' && app.version_code >= 20100;
+    const exposure = app.app_id === 'com.powerbox.exposure' && [20000,20100,20101].includes(app.version_code);
+    if (!ei && !exposure) return {};
+    const unknown = {message: en ? 'Cannot verify settings. Refresh camera status.' : '无法确认本次开机的设置，请刷新相机状态后重试。'};
+    const info = await read('/api/app/asset?app_id='+app.app_id+'&name=status', {cache:'no-store'});
+    if (!Number.isInteger(live.boot_gen) || !Number.isInteger(info?.preflight_rc)) return unknown;
+    if (exposure) {
+      // Exposure schema 2 omits boot. Verify the same boot and version after reading.
+      const after = await read('/api/status', {cache:'no-store'});
+      if (after.boot_gen !== live.boot_gen || info.schema !== 2 || info.verified !== 1 ||
+          !after.apps.some(x => x.app_id === app.app_id && x.version_code === app.version_code)) return unknown;
+    } else if (info.boot !== live.boot_gen) return unknown;
+    const mode = ei ? info.log_live : info.mode_live;
+    const saved = ei ? info.log_saved : info.mode_saved;
+    const needMode = ei ? [2,3].includes(mode) && saved === mode : mode === 1 && saved === mode;
+    const safeMode = ei ? [0,1].includes(mode) && saved === mode : mode === 0 && saved === mode;
+    const mask = Number.isInteger(info.conflict_mask) && info.conflict_mask >= 0 && info.conflict_mask < 1024 ? info.conflict_mask : -1;
+    const keyLabels = ['C1','C2','C3',en?'Center':'中央键',en?'Left':'左键',en?'Right':'右键',en?'Down':'下键','AF-ON','MOVIE',en?'Focus hold':'对焦保持键'];
+    const conflictKeys = mask >= 0 ? keyLabels.filter((_,i)=>mask & (1<<i)) : [];
+    if (app.version_code === 20101 && info.prepare_mode === 1 && [-34,-35].includes(info.preflight_rc) &&
+        info.idle === 1 && info.recall_inactive === 1 && (needMode || safeMode) &&
+        mask >= 0 && conflictKeys.length === info.keys_bound && (needMode || conflictKeys.length > 0)) {
+      const actions = [];
+      if (needMode) actions.push(ei ? (en ? 'turn Log Shooting off' : '将「Log 拍摄」设为「关」')
+        : (en ? 'restore Exposure Ctrl Type to P/A/S/M' : '将「曝光控制类型」恢复为 P/A/S/M'));
+      if (conflictKeys.length > 0) actions.push(en
+        ? 'reset conflicting movie custom keys (' + conflictKeys.join(', ') + ') to Follow Custom (Still)'
+        : '将冲突视频自定义键（' + conflictKeys.join('、') + '）恢复为「遵照自定义（相机图标）」');
+      const name = ei ? 'Cine EI' : (en ? 'Flexible Exposure' : '灵活曝光');
+      const prompt = en
+        ? actions[0][0].toUpperCase() + actions[0].slice(1) + (actions[1] ? ' and ' + actions[1] : '') + ', then uninstall ' + name + '?'
+        : actions.join('，并') + '，再卸载' + name + '？';
+      const expectedMode = needMode ? 0 : mode;
+      const prepare = async () => {
+        const same = async () => {
+          const st = await read('/api/status',{cache:'no-store'});
+          const now = st.apps.find(x=>x.app_id===app.app_id);
+          if (st.boot_gen!==live.boot_gen || !now || now.version_code!==app.version_code ||
+              now.mode!==app.mode || now.running || now.needs_reboot || now.quarantined) throw Error(unknown.message);
+        };
+        await same();
+        const data = new DataView(new ArrayBuffer(16));
+        [20101,live.boot_gen,mode,mask].forEach((x,i)=>data.setUint32(i*4,x,true));
+        const path = '/api/app/asset?app_id='+app.app_id+'&name=';
+        const stopped = en ? 'Settings not confirmed. Uninstall stopped. Refresh before retrying.' : '未确认设置已恢复，已停止卸载。请刷新核对设置，勿重复提交。';
+        try {
+          await read(path+(ei?'prepare-ei-off':'prepare-pasm'),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:data.buffer});
+        } catch (e) {
+          if (e.code !== -115) throw Error(stopped);
+        }
+        for (let i=0; i<6; i++) {
+          if (i) await new Promise(r=>setTimeout(r,300));
+          const result = await read(path+'status',{cache:'no-store'});
+          await same();
+          if (result.preflight_rc===0 && result.keys_bound===0 && (result.conflict_mask ?? 0)===0 &&
+              result.idle===1 && result.recall_inactive===1 &&
+              (ei ? result.boot===live.boot_gen && result.log_live===expectedMode && result.log_saved===expectedMode :
+               result.schema===2 && result.verified===1 && result.mode_live===expectedMode && result.mode_saved===expectedMode)) return;
+          if (![0,-34,-35,-11].includes(result.preflight_rc)) break;
+        }
+        throw Error(stopped);
+      };
+      return {info,prompt,prepare};
+    }
+    if (!info.preflight_rc) return {info};
+    return {info, message: hint(app,info.preflight_rc,info,en) ||
+      (en ? 'Check camera settings. Code ' : '请核对机身设置，预检返回码 ') + info.preflight_rc};
+  }
+
+  function removalHint(a, rc, state, en, detail = {}) {
+    const say = (zh, english) => en ? english : zh;
+    const id = a.app_id;
+    if (detail.rollback_attempted && !detail.rollback_verified)
+      return say('回滚尚未核实。保持供电，保存日志并联系维护人员，请勿重试。','Rollback is unconfirmed. Keep power on, save logs and contact support. Do not retry.');
+    if (id === 'com.powerbox.meta_repair' && a.version_code === 3)
+      return say('这是旧版元数据修复工具，不支持普通卸载。请保持禁用并联系维护人员核对修复记录。','This legacy repair tool cannot be removed normally. Keep it disabled and ask support to verify the repair records.');
+    if (a.needs_reboot) return say('上次更改尚未生效。请重启相机，刷新状态后再卸载。','Restart the camera and refresh before removing this app.');
+    if (a.running && !['com.powerbox.ftp','com.powerbox.shutter_off','com.powerbox.exposure'].includes(id)) {
+      if (a.hot_stop) return say('功能仍在运行。请先点击「停止」，确认未运行后再卸载。','Click Stop and wait for the app to stop before uninstalling.');
+      return a.mode === 0 ? say('已禁用，但本次开机仍在运行。请重启相机，刷新后再卸载。','Disabled but still running. Restart the camera, refresh, then uninstall.')
+        : say('功能仍在运行。请先选择「禁用」，重启相机后再卸载。','Disable this app, restart the camera, then uninstall.');
+    }
+    if (rc === -16 && (state?.idle === 0 || state?.recall_inactive === 0))
+      return say('请停止录制并退出存储调用，等待相机空闲。','Stop recording, exit memory recall and wait for the camera to be idle.');
+    const ei = id === 'com.powerbox.cine_ei';
+    if ((ei || id === 'com.powerbox.exposure') && [-34,-35].includes(rc)) {
+      const live = ei ? state?.log_live : state?.mode_live;
+      const saved = ei ? state?.log_saved : state?.mode_saved;
+      const count = state?.keys_bound;
+      const steps = [];
+      // The native guard reports mode first. Also show every key conflict in this snapshot.
+      if (rc === -34) {
+        if (state && (live !== saved || (ei ? [0,1].includes(live) : live === 0)))
+          return say((ei ? 'Log 拍摄设置' : '曝光控制类型')+'尚未保存或同步，请稍后刷新。','Settings are still being saved or synchronized. Refresh shortly.');
+        if (ei) {
+          const mode = ({2:'Cine EI Quick',3:'Cine EI'})[live];
+          steps.push((mode ? mode+' · ' : '') + say('请在视频模式将「Log 拍摄」设为「关」。原厂「灵活 ISO」也可保留。','Set Log Shooting to Off in Movie mode. Flexible ISO can be kept.'));
+        } else {
+          steps.push(say('请在视频模式将「曝光控制类型」改回 P/A/S/M 模式。','Set Exposure Ctrl Type to P/A/S/M Mode in Movie mode.'));
+        }
+      }
+      if (rc === -35 || count > 0) {
+        const n = Number.isInteger(count) && count > 0 && count <= 10 ? count : null;
+        const mask = state?.conflict_mask;
+        if (a.version_code===20101 && Number.isInteger(mask) && mask>0 && mask<1024) {
+          const keys = ['C1','C2','C3',say('中央键','Center'),say('左键','Left'),say('右键','Right'),say('下键','Down'),'AF-ON','MOVIE',say('对焦保持键','Focus hold')].filter((_,i)=>mask & (1<<i));
+          if (keys.length===n) steps.push(say('冲突键为 ','Conflicting keys are ')+keys.join(en?', ':'、')+say('。','.'));
+        }
+        const label = ei ? say('Base ISO 切换','Base ISO Switch') : say('光圈、快门或 ISO 自动/手动切换','aperture, shutter or ISO auto/manual switching');
+        steps.push(say('将绑定「'+label+'」的'+(n ? ' '+n+' 个' : '')+'视频自定义键改为与拍照模式相同，或选择其他可用功能。',
+          'Reassign '+(n ? n+' ' : '')+'movie custom keys using '+label+' to match still photography or choose another available function.'));
+      }
+      return steps.join(' ') + say('等待保存后再卸载。',' Wait for settings to save before uninstalling.');
+    }
+    if (id === 'com.powerbox.native_english' && rc === -34) return say('请将相机语言切回简体中文并等待保存。','Select Simplified Chinese on the camera and wait for it to save.');
+    if (id === 'com.powerbox.ftp' && [-16,-34,-35].includes(rc)) return rc === -35 ? say('请解除所有 FTP 自定义按键绑定。','Unassign FTP from all custom keys.') : say('请停止传输、断开 FTP 连接并关闭 FTP，等待存储卡空闲。','Stop transfers, disconnect and disable FTP, then wait for the card to be idle.');
+    if (id === 'com.powerbox.shutter_off' && [-34,-35].includes(rc)) return rc === -35 ? say('请先关闭静音模式下的快门帘联动。','Disable silent mode shutter linkage.') : say('请先关闭「关机时快门」。','Turn off Shutter When Power OFF.');
+    if (rc === -16) return say('相机忙或其他功能仍在使用此项。请结束当前操作并检查依赖功能，再刷新状态。','Camera busy or a dependency is in use. Finish active operations and check dependent apps.');
+    if (rc === -11) return say('机身设置正在变化。等待保存完成后刷新状态。','Settings are changing. Wait for saving to finish and refresh.');
+    if (rc === -95) return say('当前版本不支持此卸载操作。请核对功能版本并联系维护人员。','Removal is unsupported. Check the app version and contact support.');
+    if (rc === -74 || rc === -125) return say('机身状态或上次写入记录未通过校验。请保留日志，暂停操作并联系维护人员。','Device or transaction verification failed. Stop and save the logs for support.');
+    return '';
+  }
+
+  async function api(path, opt = {}) {
+    const hdr = Object.assign({}, opt.headers || {});
+    if (token) hdr['X-PB-Token'] = token;
+    const { responseType, ...requestOpt } = opt;
+    const res = await fetch(path, Object.assign({}, requestOpt, { headers: hdr }));
+    if (res.ok && responseType === 'bytes') return new Uint8Array(await res.arrayBuffer());
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok || data.ok === false) {
+      if (res.status === 401) {
+        token = '';
+        sessionStorage.removeItem(TOKEN_KEY);
+        $('of-main').classList.add('hide');
+        $('of-refresh').classList.add('hide');
+        $('of-auth').classList.remove('hide');
+      }
+      throw Object.assign(new Error(data.error || ('HTTP ' + res.status)), {code:data.code, detail:data, http:res.status});
+    }
+    return data;
+  }
+
+  function fmtBytes(n) {
+    return !n ? '0 B' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+  }
+  const APP_NAMES_EN = {
+    'com.powerbox.fl23': 'FL2 / FL3 Creative Look',
+    'com.powerbox.looks': 'Custom LUT',
+    'com.powerbox.look_names_zh': 'Chinese Look Names',
+    'com.powerbox.custom_sound': 'Custom Shutter Sound',
+    'com.powerbox.cine_ei': 'Cine EI / EI Quick',
+    'com.powerbox.shutter_off': 'Shutter When Power Off',
+    'com.powerbox.ftp': 'FTP Transfer',
+    'com.powerbox.native_english': 'English Menu',
+    'com.powerbox.exposure': 'Flexible Exposure',
+  };
+  function appTitle(a) {
+    if (lang === 'en') {
+      if (a.display_name_en) return a.display_name_en;
+      if (APP_NAMES_EN[a.app_id]) return APP_NAMES_EN[a.app_id];
+    }
+    if (a.app_id === 'com.powerbox.custom_sound') return '自定义快门声';
+    return a.display_name || a.app_id;
+  }
+
+  // PBLF v2 preview. The owner independently validates the file before touching a slot.
+  const lookName = value => {
+    if(value==='A6700 ST Identity') return lang==='en'?'ST reference test':'标准对照测试';
+    if(value==='A6700 Stage4 Grid Test') return lang==='en'?'Color grid test':'色彩网格测试';
+    return String(value || '').replace(/\s*(?:\(理论\)|（理论）)$/u,'');
+  };
+  function lookCard(buf) {
+    const fail = (zh,en) => { throw Error(lang==='en' ? en : zh); };
+    if (buf.byteLength<=11246 || buf.byteLength>11486)
+      fail('需要带图标和描述的新版 .pblook。旧文件请先用 catalog-copy 补全。','Use catalog-copy to add a description and icon to an older .pblook.');
+    const bytes=new Uint8Array(buf), dv=new DataView(buf), u32=i=>dv.getUint32(i,true);
+    const decode=b=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b);
+    function field(i,n) {
+      const a=bytes.subarray(i,i+n), end=a.indexOf(0);
+      if(end<1) fail('文件字段为空或过长','Missing or oversized field');
+      return decode(a.subarray(0,end));
+    }
+    if (decode(bytes.subarray(0,8))!=='PBLF0001' || u32(8)!==2 || (u32(12)&31)!==31 ||
+        u32(20)!==bytes.length || u32(172)!==494 || field(32,16)!=='ILCE-6700' || field(48,16)!=='2.00')
+      fail('外观版本、机型或图标尺寸不匹配','Incorrect format, camera or icon size');
+    let crc=0xffffffff;
+    for(let i=64;i<bytes.length;i++){
+      crc^=bytes[i];
+      for(let j=0;j<8;j++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+    if((~crc>>>0)!==u32(24)) fail('外观文件校验失败','Invalid checksum');
+    const name=field(64,64), label=field(128,8), desc=decode(bytes.subarray(11246)), mask=bytes.subarray(192,686);
+    if(!/[\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{2fa1f}]/u.test(name) ||
+       !/^[A-Z0-9][A-Z0-9+=-]{0,3}$/.test(label) || !desc.trim() ||
+       /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(name+desc+label) ||
+       !mask.some(b=>b!==mask[0])) fail('请检查图标、中文名称、简称和描述','Check the icon, Chinese name, short label and description');
+    return {name:lookName(name),label,desc,mask};
+  }
+
+  function showLookCard(box, data) {
+    const icon=el('canvas','');
+    icon.width=26; icon.height=19;
+    icon.style.cssText='width:78px;height:57px;image-rendering:pixelated;background:#111;flex:none';
+    icon.setAttribute('aria-label',data.label);
+    const ctx=icon.getContext('2d'), im=ctx.createImageData(26,19);
+    data.mask.forEach((v,i)=>im.data.set([v,v,v,255],i*4));
+    ctx.putImageData(im,0,0);
+    const info=el('div','');
+    info.style.overflowWrap='anywhere';
+    info.append(el('strong','',data.label+' · '+data.name),el('div','mut',data.desc));
+    box.replaceChildren(icon,info);
+  }
+
+  /* Shared Declarative Plugin Asset Dialog */
+  function openAssetDialog(app) {
+    openAssetAppId = app.app_id;
+    renderAssetDialog(app);
+    const dlg = $('pb-asset-dlg');
+    if (!dlg.open) dlg.showModal();
+  }
+  function renderAssetDialog(app) {
+    const s = t(), spec = app.asset_spec;
+    if (!spec) return;
+    $('pb-asset-hd').textContent = s.assetTitle(appTitle(app));
+    $('pb-asset-dir').textContent = spec.target_dir || '';
+    const bd = $('pb-asset-body');
+    bd.textContent = '';
+    bd.append(el('p', 'mut', (lang === 'en' && spec.hint_en) ? spec.hint_en : (spec.hint || '')));
+
+    const form = el('div', '');
+    form.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0;padding:10px;border:1px dashed var(--ln2);background:var(--bg)';
+    const isLook=spec.kind==='look_slots';
+    $('pb-asset-dlg').classList.toggle('looks',isLook);
+    let slotSel = null;
+    if (spec.kind === 'wav_slots') {
+      const lbl = el('label', '');
+      lbl.style.cssText = 'display:inline-flex;align-items:center;gap:5px;font-size:12px';
+      slotSel = el('select', 'sel');
+      for (let i = 1; i <= Number(spec.slots || 10); i++) {
+        const o = el('option', '', String(i).padStart(2, '0'));
+        o.value = String(i);
+        slotSel.append(o);
+      }
+      lbl.append(el('span', 'mut', s.slotLbl), slotSel);
+      form.append(lbl);
+    }
+    const finp = el('input', '');
+    finp.type = 'file';
+    if (spec.accept) finp.accept = spec.accept;
+    finp.style.cssText = 'flex:1;min-width:140px;font-size:12px';
+
+    const upBtn = el('button', 'bt pri sm', s.assetUpload);
+    upBtn.type = 'button';
+
+    let stagedLook=null;
+    if(isLook) {
+      const card=el('div','');
+      card.setAttribute('role','status');
+      card.style.cssText='display:flex;align-items:center;gap:14px;width:100%;font-size:13px';
+      const slots=new Map((app.assets||[]).map(a=>[Number(a.slot),a]));
+      const grid=el('div','pb-slot-grid');
+      grid.setAttribute('role','group');
+      const prompt=lang==='en'?'Select target slot (01–10)':'选择目标槽位（01–10，橙框为当前目标）';
+      grid.setAttribute('aria-label',prompt);
+      slotSel=el('fieldset','');
+      slotSel.style.cssText='margin:0;padding:0;border:0;width:100%;min-width:0';
+      slotSel.append(el('legend','mut',prompt),grid);
+      const choose=n=>{
+        slotSel.value=String(n);
+        for(const b of grid.children){
+          const sel=b.value===slotSel.value;
+          b.dataset.sel=sel?'1':'0';
+          b.setAttribute('aria-pressed',String(sel));
+        }
+        upBtn.textContent=(lang==='en'?'Write to slot ':'写入槽位 ')+String(n).padStart(2,'0')+' →';
+      };
+      for(let n=1;n<=10;n++){
+        const cur=slots.get(n), b=el('button','pb-slot'), top=el('div','');
+        b.type='button';
+        b.value=String(n);
+        top.append(el('strong','mono',String(n).padStart(2,'0')),
+          el('span',cur?'tag ok':'tag',cur?(cur.label||(lang==='en'?'Used':'已用')):(lang==='en'?'Empty':'空')));
+        b.title=cur?lookName(cur.name):(lang==='en'?'Select':'点击选中');
+        b.append(top,el('span','mut',b.title));
+        b.addEventListener('click',()=>choose(n));
+        grid.append(b);
+      }
+      choose(Array.from({length:10},(_,i)=>i+1).find(n=>!slots.has(n))||1);
+      form.style.cssText='display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0';
+      form.append(finp,card,slotSel);
+      upBtn.style.marginLeft='auto';
+      const ready=spec.look_format===2;
+      upBtn.disabled=true;
+      finp.disabled=!ready;
+      card.textContent=ready ? (lang==='en'?'Choose a v2 .pblook with an icon, Chinese name, label and description.':'请选择包含图标、中文名称、简称和描述的新版 .pblook。') :
+        (lang==='en'?'Update the Looks module before uploading v2 assets.':'现有外观插件不支持四项资料，请升级外观插件后再写入。');
+      finp.addEventListener('change',async()=>{
+        const f=finp.files[0];
+        stagedLook=null;
+        upBtn.disabled=true;
+        card.replaceChildren();
+        if(!f || !ready) return;
+        try {
+          if(f.size>16384) throw Error(lang==='en'?'File exceeds 16 KiB':'文件超过 16 KiB');
+          const buf=await f.arrayBuffer();
+          if(finp.files[0]!==f) return;
+          showLookCard(card,lookCard(buf));
+          stagedLook={file:f,buf};
+          upBtn.disabled=false;
+        } catch(e) { if(finp.files[0]===f) card.textContent=e.message; }
+      });
+    }
+    const generation=lastStatus?.boot_gen;
+    const slotKey=(a,n)=>{
+      const item=a.assets?.find(it=>String(it.slot)===n);
+      return JSON.stringify(item?[item.name,item.label,item.bytes,item.sha256]:null);
+    };
+    upBtn.addEventListener('click', async () => {
+      const f = finp.files[0];
+      if (!f || (isLook && stagedLook?.file!==f)) return;
+      const body=isLook?stagedLook.buf:null;
+      const target=slotSel?.value;
+      if(isLook && app.assets?.some(it=>String(it.slot)===target)) {
+        const yes=await confirmBox(lang==='en'?'Replace look in slot '+target+'?':'覆盖槽位 '+target+' 的外观？',
+          lang==='en'?'Keep a backup. Reload Looks and the editor, then reselect the look in each linked Custom slot.':
+          '请先备份原文件。更新后需重新加载外观和编辑器，并在已绑定的自订中重新选择该外观。',s.assetUpload,true);
+        if(!yes || !upBtn.isConnected || slotSel.value!==target || stagedLook?.buf!==body) return;
+      }
+      upBtn.disabled = finp.disabled = true;
+      if(slotSel) slotSel.disabled=true;
+      try {
+        if(isLook){
+          const fresh=await api('/api/status',{cache:'no-store'});
+          const current=fresh.apps?.find(a=>a.app_id===app.app_id);
+          if(!upBtn.isConnected || !$('pb-asset-dlg').open || fresh.boot_gen!==generation ||
+             !Array.isArray(current?.assets) || current.asset_spec?.look_format!==2 ||
+             current.version_code!==app.version_code || slotKey(current,target)!==slotKey(app,target))
+            throw Error(lang==='en'?'Slot changed. Refresh before writing.':'相机或槽位状态已变化，请刷新后再写入。');
+        }
+        const q = 'app_id=' + encodeURIComponent(app.app_id) + (slotSel ? '&slot=' + encodeURIComponent(slotSel.value) : '');
+        await api('/api/app/asset?' + q, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream', 'X-PB-Filename': encodeURIComponent(f.name) },
+          body: body || await f.arrayBuffer(),
+        });
+        if(isLook) {
+          const read=await api('/api/app/asset?'+q,{responseType:'bytes',cache:'no-store'});
+          const sent=new Uint8Array(body);
+          if(read.length!==sent.length || read.some((x,i)=>x!==sent[i]))
+            throw Error(lang==='en'?'Readback differs. Check the slot before retrying.':'回读不一致，请先核对槽位，勿重复提交。');
+        }
+        tick(t().msgAssetOk(f.name), 'ok');
+        await refreshConsole();
+      } catch (e) { tick(t().msgErr(e.message), 'er'); }
+      finally {
+        if(slotSel) slotSel.disabled=false;
+        finp.disabled=false;
+        upBtn.disabled=isLook;
+        if(isLook){ stagedLook=null; finp.value=''; }
+      }
+    });
+    if (!isLook) form.append(finp);
+    form.append(upBtn);
+    bd.append(form);
+
+    const items = app.assets || [];
+    const lookBytes = slot => api('/api/app/asset?app_id='+encodeURIComponent(app.app_id)+'&slot='+slot,
+      {responseType:'bytes',cache:'no-store'});
+    const sameBytes=(a,b)=>a.length===b.length && a.every((x,i)=>x===b[i]);
+    async function verifySlots(remaining){
+      const fresh=await api('/api/status',{cache:'no-store'});
+      const current=fresh.apps?.find(a=>a.app_id===app.app_id);
+      if(!current || generation!==fresh.boot_gen || app.version_code!==current.version_code ||
+          current.assets?.length!==remaining.length || remaining.some(x=>
+            slotKey(current,String(x.slot))!==slotKey(app,String(x.slot))))
+        throw Error(lang==='en'?'Slots changed. Refresh to verify.':'槽位状态变化，请刷新核对，勿重复提交。');
+    }
+    let removing=false;
+    if (!items.length) bd.append(el('p', 'mut', s.assetEmpty));
+    else for (const it of items) {
+      const row = el('div', 'ast-row');
+      const left = el('div', '');
+      left.append(
+        el('strong', '', (it.slot ? '[' + String(it.slot).padStart(2, '0') + '] ' : '') + (isLook?lookName(it.name):it.name)),
+        el('div', 'mut mono', (it.duration_ms ? it.duration_ms + ' ms · ' : '') + fmtBytes(it.bytes || 0)),
+      );
+      const del = el('button', 'bt sm er', s.assetDel);
+      del.type = 'button';
+      del.addEventListener('click', async () => {
+        if(removing) return;
+        removing=true;
+        del.disabled=true;
+        try {
+          const payload = it.slot ? { app_id: app.app_id, slot: it.slot } : { app_id: app.app_id, name: it.name };
+          const others=items.filter(x=>x.slot!==it.slot);
+          const before=new Map();
+          if(isLook){
+            if(!Number.isInteger(it.slot)||it.slot<1||it.slot>10||others.length!==items.length-1)
+              throw Error('Invalid slot');
+            await verifySlots(items);
+            const target=await lookBytes(it.slot);
+            const yes=await confirmBox((lang==='en'?'Delete slot ':'删除槽位 ')+it.slot+' · '+lookName(it.name)+'？',
+              lang==='en'?'Other slots keep their numbers. Reload Looks and the editor to restore linked Custom rows to stock.':
+                '仅删除这一份。其他槽位不移动。重新加载外观和编辑器后，引用它的自订项将回到原厂底色。',s.assetDel,true);
+            if(!yes) return;
+            for(const x of others) before.set(x.slot,await lookBytes(x.slot));
+            await verifySlots(items);
+            const view=await api('/api/app/asset?app_id='+encodeURIComponent(app.app_id)+'&name=preview_slot',{cache:'no-store'});
+            if(!Number.isInteger(view.preview_slot)||view.preview_slot===it.slot)
+              throw Error(lang==='en'?'Close the active LUT preview first.':'请先关闭当前 LUT 预览。');
+            if(target.length!==it.bytes || !sameBytes(target,await lookBytes(it.slot)) ||
+                !del.isConnected || !$('pb-asset-dlg').open) throw Error(lang==='en'?'Refresh before deleting.':'内容已变化，请刷新后再删除。');
+          }
+          await api('/api/app/asset/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          if(isLook){
+            await verifySlots(others);
+            for(const x of others) if(!sameBytes(before.get(x.slot),await lookBytes(x.slot)))
+              throw Error(lang==='en'?'Other slot changed. Check before retrying.':'其他槽位内容变化，请核对，勿重复提交。');
+          }
+          await refreshConsole();
+          tick(isLook?(lang==='en'?'Slot cleared. Other files verified.':'已清空槽位 '+it.slot+'，其余文件已回读一致。'):t().msgAssetDel, 'ok');
+        } catch (e) { tick(t().msgErr(e.message), 'er'); }
+        finally { removing=false; del.disabled=false; }
+      });
+      row.append(left);
+      if(isLook && spec.look_format===2 && it.bytes>11246) {
+        const inspect=el('button','bt sm',lang==='en'?'Preview':'预览');
+        inspect.type='button';
+        inspect.addEventListener('click',async()=>{
+          inspect.disabled=true;
+          try {
+            const q='app_id='+encodeURIComponent(app.app_id)+'&slot='+encodeURIComponent(it.slot);
+            const bytes=await api('/api/app/asset?'+q,{responseType:'bytes',cache:'no-store'});
+            const data=lookCard(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+            const card=el('div','');
+            card.style.cssText='display:flex;align-items:center;gap:12px;margin-top:6px';
+            showLookCard(card,data);
+            left.append(card);
+            inspect.remove();
+          } catch(e) { inspect.disabled=false; tick(t().msgErr(e.message),'er'); }
+        });
+        row.append(inspect);
+      }
+      row.append(del);
+      bd.append(row);
+    }
+  }
+
+  $('pb-asset-close').addEventListener('click', () => { openAssetAppId = null; $('pb-asset-dlg').close(); });
+  $('pb-asset-dlg').addEventListener('close', () => { openAssetAppId = null; });
+
+  function renderConsole(st) {
+    lastStatus = st;
+    const s = t();
+    const hw = $('of-hw');
+    hw.textContent = (st.model || 'ILCE-6700') + ' · ' + s.fwPrefix + ' ' + (st.firmware || '2.00');
+    hw.classList.remove('hide');
+    $('of-ft-ip').textContent = (st.wlan_ip || location.hostname) + ':6700 · ' + s.corePrefix + ' ' + (st.core_version || '2.0');
+
+    const kpis = $('of-kpis');
+    kpis.textContent = '';
+    const apps = st.apps || [];
+    const runCnt = apps.filter((a) => a.running).length;
+    const modeName = st.safe_mode ? s.stSafe : (st.dev_mode ? s.stDev : s.stNorm);
+    const cells = [
+      [s.kpiBody, (st.model || 'ILCE-6700') + ' · ' + (st.core_version || '2.0'), 'ok', true],
+      [s.kpiBoot, '#' + (st.boot_gen ?? '-') + ' · ' + (st.schedule_version || s.schedDef), 'ac', true],
+      [s.kpiMenu, st.menu_mounted ? s.menuOn : (st.menu_quarantined ? s.menuQ : s.menuOff), st.menu_mounted ? 'ok' : st.menu_quarantined ? 'er' : 'wn', false],
+      [s.kpiRun, modeName + ' · ' + runCnt + '/' + apps.length + ' ' + s.runUnit, st.safe_mode ? 'wn' : 'ok', false],
+    ];
+    for (const [k, v, d, mono] of cells) {
+      const box = el('div', 'kpi');
+      const val = el('div', 'kpi-v' + (mono ? ' mono' : ''));
+      val.append(el('span', 'dot ' + d), el('span', '', v));
+      box.append(el('div', 'kpi-k', k), val);
+      kpis.append(box);
+    }
+
+    // Update count badge on "02 功能市场" tab if online extension provides it
+    const updCnt = onlineExt?.getUpdateCount ? onlineExt.getUpdateCount(st) : 0;
+    const fBadge = $('of-tab-features-badge');
+    if (updCnt > 0) { fBadge.textContent = String(updCnt); fBadge.classList.remove('hide'); }
+    else fBadge.classList.add('hide');
+
+    // Optional acceptance checklist slot (only populated right after installing from market)
+    const accHost = $('of-acc-host');
+    accHost.textContent = '';
+    if (onlineExt?.renderAcceptance) onlineExt.renderAcceptance(accHost);
+
+    $('of-app-cnt').textContent = s.cntInstalled(apps.length);
+    const list = $('of-apps');
+    list.textContent = '';
+    if (!apps.length) {
+      const emp = el('div', 'mod-row');
+      emp.append(el('div', 'mut', s.emptyMods));
+      list.append(emp);
+    } else {
+      for (const a of apps) {
+        const row = el('div', 'mod-row');
+        row.dataset.appId = a.app_id;
+        // Persistent native packages expose a read-only status resource, not user slots.
+        const native = ['com.powerbox.shutter_off', 'com.powerbox.ftp', 'com.powerbox.native_english', 'com.powerbox.exposure'].includes(a.app_id) && Number(a.version_code) >= 20000;
+        const nativeState = a.needs_reboot ? (lang === 'en' ? 'Restart required' : '待重启生效')
+          : (lang === 'en' ? 'Enabled' : '已启用');
+        const info = el('div', 'mod-info');
+        const nm = el('div', 'mod-name');
+        nm.append(
+          el('span', 'dot ' + (a.quarantined ? 'er' : native ? (a.needs_reboot ? 'wn' : 'ok') : a.running ? 'ok' : '')),
+          el('span', 'nm-txt', appTitle(a)),
+          el('span', 'tag ' + (a.quarantined ? 'er' : native ? (a.needs_reboot ? 'wn' : 'ok') : a.running ? 'ok' : ''), a.quarantined ? s.stTagQ : native ? nativeState : a.running ? s.stTagRun : s.stTagStop),
+        );
+        const updInfo = onlineExt?.getAppUpdate ? onlineExt.getAppUpdate(a) : null;
+        if (updInfo) {
+          const ub = el('button', 'tag ac', s.updBadge(updInfo.version));
+          ub.type = 'button';
+          ub.addEventListener('click', () => onlineExt.openPkgDetail(updInfo));
+          nm.append(ub);
+        }
+
+        const meta = el('div', 'mod-meta');
+        const idEl = el('span', 'mod-id', a.app_id + ' · v' + (a.version || a.version_code));
+        idEl.title = a.app_id + ' · v' + (a.version || a.version_code);
+        const hotEl = el('span', 'mod-hot', '· ' + (a.hot_stop ? s.hotYes : s.hotNo));
+        if (native) hotEl.textContent = lang === 'en' ? '· Firmware feature' : '· 固件写入';
+        else if (!a.hot_stop) hotEl.append(makeTip(s.tipNoHot, 'tip-r'));
+        meta.append(idEl, hotEl);
+        info.append(nm, meta);
+
+        const seg = el('div', 'seg');
+        seg.setAttribute('role', 'group');
+        if (a.personal) {
+          seg.className = 'mut';
+          seg.removeAttribute('role');
+          seg.textContent = a.personal_locked ? (lang === 'en' ? 'Developer Mode off' : '开发者模式已关闭') :
+            (lang === 'en' ? 'Third-party · Manual' : '第三方 · 手动');
+        } else if (native) {
+          seg.className = 'mut';
+          seg.removeAttribute('role');
+          seg.textContent = lang === 'en' ? 'Switch in camera menu' : '在相机菜单中开关';
+        }
+        for (const [val, lbl] of (native || a.personal) ? [] : s.modes) {
+          const b = el('button', '', lbl);
+          b.type = 'button';
+          b.setAttribute('aria-pressed', String(Number(a.mode) === val));
+          b.addEventListener('click', async () => {
+            if (Number(a.mode) === val) return;
+            try {
+              await api('/api/app/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app_id: a.app_id, mode: val }) });
+              tick(t().msgMode(appTitle(a), lbl), 'ok');
+              await refreshConsole();
+            } catch (e) { tick(t().msgErr(e.message), 'er'); }
+          });
+          seg.append(b);
+        }
+
+        const act = el('div', 'mod-act');
+        if (!native && !a.running && a.needs_reboot) {
+          const bWait = el('button', 'bt sm', lang === 'en' ? 'Reboot Required' : '待重启生效');
+          bWait.type = 'button';
+          bWait.disabled = true;
+          bWait.title = lang === 'en' ? 'Flash sectors written; power-cycle camera before starting' : '已写入闪存，请断电重启后再启用';
+          act.append(bWait);
+        } else if (!native && !a.running) {
+          const bStart = el('button', 'bt sm pri', s.btnStart);
+          bStart.type = 'button'; bStart.disabled = !!a.personal_locked;
+          bStart.addEventListener('click', async () => {
+            try {
+              await api('/api/app/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app_id: a.app_id }) });
+              tick(t().msgStarted(appTitle(a)), 'ok');
+              await refreshConsole();
+            } catch (e) { tick(t().msgErr(e.message), 'er'); }
+          });
+          act.append(bStart);
+        } else if (!native && a.hot_stop) {
+          const bStop = el('button', 'bt sm', s.btnStop);
+          bStop.type = 'button';
+          bStop.addEventListener('click', async () => {
+            try {
+              await api('/api/app/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app_id: a.app_id }) });
+              tick(t().msgStopped(appTitle(a)), 'ok');
+              await refreshConsole();
+            } catch (e) { tick(t().msgErr(e.message), 'er'); }
+          });
+          act.append(bStop);
+        }
+
+        if (!native && a.asset_spec && a.asset_spec.slot_count !== 0) {
+          const bAst = el('button', 'bt sm on', s.btnAsset + (a.assets?.length ? ' (' + a.assets.length + ')' : ''));
+          bAst.type = 'button';
+          bAst.dataset.action = 'assets';
+          bAst.addEventListener('click', () => openAssetDialog(a));
+          act.append(bAst);
+        }
+
+        const bDel = el('button', 'bt sm er', s.btnDel);
+        bDel.type = 'button';
+        bDel.addEventListener('click', async () => {
+          if (bDel.disabled) return;
+          bDel.disabled = true;
+          const en = lang === 'en';
+          const explain = async message => {
+            const cancel = $('t-dlg-cancel');
+            cancel.classList.add('hide');
+            try { await confirmBox(en ? 'Cannot uninstall' : '暂时无法卸载', message, en ? 'OK' : '知道了'); }
+            finally { cancel.classList.remove('hide'); }
+          };
+          let current = a, info, sent = false, removed = false;
+          try {
+            const live = await api('/api/status', {cache:'no-store'});
+            current = live.apps.find(x => x.app_id === a.app_id);
+            if (!current || live.boot_gen !== st.boot_gen || current.version_code !== a.version_code) {
+              await refreshConsole();
+              return await explain(en ? 'Camera state changed. Check the refreshed list.' : '相机或功能版本已变化，请核对刷新后的列表。');
+            }
+            const reason = removalHint(current, null, null, en);
+            if (reason) return await explain(reason);
+            const check = await removalCheck(current, live, api, en, removalHint);
+            info = check.info;
+            if (check.message) return await explain(check.message);
+            const text = (check.prompt || t().dlgDelD(appTitle(a))) + (native ? (en ? ' Restart after removal.' : '移除后须重启相机。') : '');
+            if (!await confirmBox(t().dlgDelT, text, check.prepare ? (en?'Restore and uninstall':'恢复并卸载') : t().dlgDelOk, true)) return;
+            if (check.prepare) await check.prepare();
+            sent = true;
+            await api('/api/app/uninstall', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app_id: a.app_id }) });
+            removed = true;
+            await refreshConsole();
+            tick(t().msgDel(appTitle(a)), 'ok');
+          } catch (e) {
+            if (removed || (sent && !e.http)) {
+              tick(en ? 'Refresh to verify removal. Do not submit again.' : '请刷新核对卸载结果，确认前请勿重复提交。', 'wn');
+            } else {
+              const why = sent && removalHint(current,e.code,info,en,e.detail);
+              await explain(why || (e.http===401 ? (en?'Reconnect the camera.':'登录已失效，请重新连接相机。') :
+                (en?'Refresh and check logs. ':'请刷新状态并检查日志。') + e.message + (Number.isInteger(e.code)?' ('+e.code+')':'')));
+            }
+          } finally { bDel.disabled = false; }
+        });
+        act.append(bDel);
+
+        row.append(info, seg, act);
+        list.append(row);
+
+        if (openAssetAppId === a.app_id && $('pb-asset-dlg').open) renderAssetDialog(a);
+      }
+    }
+
+    const sw = $('of-switches');
+    sw.textContent = '';
+    const swItems = [
+      {
+        title: s.swWifi, sub: s.swWifiSub, tip: s.tipWifi,
+        label: st.wifi_on_boot ? s.on : s.off, cls: st.wifi_on_boot ? ' on' : '',
+        onClick: () => postCfg({ wifi_on_boot: st.wifi_on_boot ? 0 : 1 }, s.swWifi, !st.wifi_on_boot),
+      },
+      {
+        title: s.swDev, sub: lang === 'en' ? 'Change on camera in PowerBox → Advanced' : '请在机身 PowerBox → 高级设置中开关', tip: s.tipDev,
+        label: st.dev_mode ? s.on : s.off, cls: st.dev_mode ? ' on' : '',
+        readOnly: true,
+      },
+      {
+        title: s.swSafe, sub: s.swSafeSub, tip: s.tipSafe,
+        label: st.safe_next_boot ? s.armed : s.arm, cls: st.safe_next_boot ? ' wn-on' : '',
+        onClick: async () => {
+          if (st.safe_next_boot) { await postCfg({ safe_next_boot: 0 }, t().msgSafeOff); return; }
+          if (!await confirmBox(t().dlgSafeT, t().dlgSafeD, t().dlgSafeOk)) return;
+          await postCfg({ safe_next_boot: 1 }, t().msgSafeOn);
+        },
+      },
+      {
+        title: s.swPin, sub: s.swPinSub, tip: s.tipPin,
+        label: s.btnPin, cls: '',
+        onClick: async () => {
+          const val = prompt(t().dlgPinD, '');
+          if (val === null) return;
+          const pin = val.trim();
+          if (!/^[0-9]{4}$/.test(pin)) { tick(t().msgPinBad, 'er'); return; }
+          await postCfg({ pin }, t().msgPinOk);
+        },
+      },
+      (() => {
+        const curVer = String(st.core_version || '2.0.0').replace(/-.*$/, '');
+        const coreUpd = onlineExt?.getCoreUpdate ? onlineExt.getCoreUpdate(st) : null;
+        const subTxt = st.pending_core_status === 'staged' && st.pending_core_version
+          ? s.swCorePendSub(curVer, st.pending_core_version)
+          : st.pending_core_status === 'rolled_back' && st.failed_core_version
+            ? s.swCoreRbSub(curVer, st.failed_core_version)
+            : coreUpd ? s.swCoreUpdSub(curVer, coreUpd.version) : s.swCoreSub(curVer);
+        return {
+          title: s.swCore,
+          sub: subTxt,
+          tip: s.tipCore,
+          label: coreUpd ? s.btnCoreUpd(coreUpd.version) : s.btnCoreLocal,
+          cls: coreUpd ? ' pri' : '',
+          onClick: async () => {
+            if (coreUpd && onlineExt?.upgradeCore) {
+              await onlineExt.upgradeCore(coreUpd);
+            } else {
+              $('of-file').click();
+            }
+          },
+        };
+      })(),
+      {
+        title: s.swFactory,
+        sub: st.factory_uninstalled ? s.swFactoryDone : s.swFactorySub,
+        tip: s.tipFactory,
+        label: st.factory_uninstalled ? s.btnFactoryDone : s.btnFactory,
+        cls: st.factory_uninstalled ? '' : ' er',
+        onClick: async () => {
+          if (st.factory_uninstalled) return;
+          openFactoryDialog();
+        },
+      },
+    ];
+    for (const item of swItems) {
+      const r = el('div', 'sw-row');
+      const l = el('div');
+      const hd = el('div', 'sw-hd');
+      hd.append(el('b', '', item.title), makeTip(item.tip, 'tip-r'));
+      l.append(hd, el('small', '', item.sub));
+      const b = el('button', 'bt sm' + item.cls, item.label);
+      b.type = 'button';
+      if (item.readOnly) b.disabled = true; else b.addEventListener('click', () => item.onClick().catch((e) => tick(t().msgErr(e.message), 'er')));
+      r.append(l, b);
+      sw.append(r);
+    }
+  }
+
+  async function postCfg(patch, label, nextVal) {
+    await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    tick(nextVal === undefined ? label : t().msgCfg(label, nextVal), 'ok');
+    await refreshConsole();
+  }
+
+  function openFactoryDialog() {
+    const s = t();
+    $('pb-fac-hd').textContent = s.facHd;
+    $('pb-fac-title').textContent = s.facTitle;
+    $('pb-fac-desc').textContent = s.facDesc;
+    $('pb-fac-keep-lbl').textContent = s.facKeep;
+    $('pb-fac-pin-lbl').textContent = s.facPinLbl;
+    $('pb-fac-cancel').textContent = s.cancel;
+    $('pb-fac-go').textContent = s.facGo;
+    $('pb-fac-keep').checked = false;
+    $('pb-fac-pin').value = '';
+    $('pb-fac-go').disabled = true;
+    $('pb-factory-dlg').showModal();
+    $('pb-fac-pin').focus();
+  }
+  $('pb-fac-cancel').addEventListener('click', () => $('pb-factory-dlg').close());
+  $('pb-fac-pin').addEventListener('input', () => {
+    $('pb-fac-go').disabled = !/^[0-9]{4}$/.test($('pb-fac-pin').value.trim());
+  });
+  $('pb-fac-go').addEventListener('click', async () => {
+    const btn = $('pb-fac-go');
+    const pin = $('pb-fac-pin').value.trim();
+    if (!/^[0-9]{4}$/.test(pin)) return;
+    btn.disabled = true;
+    btn.textContent = t().facBusy;
+    try {
+      const r = await api('/api/system/factory-uninstall', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pin,
+          confirm: 'UNINSTALL_POWERBOX',
+          keep_assets: $('pb-fac-keep').checked ? 1 : 0,
+        }),
+      });
+      $('pb-factory-dlg').close();
+      tick(t().msgFacOk(r.sectors_restored ?? 13, r.files_removed ?? 0), 'ok');
+      await refreshConsole();
+    } catch (e) {
+      tick(t().msgErr(e.message), 'er');
+      btn.textContent = t().facGo;
+      btn.disabled = false;
+    }
+  });
+
+  async function refreshConsole() {
+    const st = await api('/api/status');
+    $('of-auth').classList.add('hide');
+    $('of-main').classList.remove('hide');
+    $('of-refresh').classList.remove('hide');
+    if (onlineExt?.onBeforeRender) await onlineExt.onBeforeRender(st);
+    renderConsole(st);
+    renderActiveTab();
+  }
+
+  // Both file pickers share one confirmation. Only the camera can enable this mode.
+  let importingThirdParty = false;
+  async function personalImport(file, body, required = true) {
+    const en = lang === 'en';
+    if (body.byteLength < 168 || String.fromCharCode(...new Uint8Array(body,96,8)) !== 'PBUSR001') {
+      if (!required) return false;
+      throw Error(en ? 'Select a signed third-party .pb plugin.' : '请选择已签名的第三方 .pb 插件。');
+    }
+    if (importingThirdParty) throw Error(en ? 'Import already in progress.' : '正在导入，请勿重复操作。');
+    importingThirdParty = true;
+    try {
+      const status = await api('/api/status');
+      if (!status.third_party_import || !status.dev_mode)
+        throw Error(en ? 'On camera, enable PowerBox → Advanced → Developer Mode.' :
+          '请在机身 PowerBox → 高级设置中开启开发者模式。');
+      const opt = {method:'POST',headers:{'Content-Type':'application/octet-stream'},body};
+      const check = await api('/api/install?dry_run=1',opt);
+      if (!check.ok || check.dry_run !== 1 || check.kind !== 2 || check.flash_tx || !check.app_id)
+        throw Error(en ? 'Plugin validation failed.' : '插件预检未通过。');
+      const msg = file.name + ' · ' + check.app_id + (en
+        ? '\nNative code runs inside the camera process. Install only from a source you trust. Manual start only.'
+        : '\n插件会在相机进程中运行。请确认来源可信，安装后需手动启动。');
+      if (!await confirmBox(en ? 'Install third-party plugin?' : '安装第三方插件？',msg,en?'Install':'安装',true)) return true;
+      const latest = await api('/api/status');
+      if (!latest.dev_mode || !latest.third_party_import || latest.boot_gen !== status.boot_gen)
+        throw Error(en ? 'Camera state changed. Refresh and try again.' : '相机状态已变化，请刷新后重试。');
+      const r = await api('/api/install',opt);
+      if (!r.ok || r.app_id !== check.app_id || r.version_code !== check.version_code || r.dry_run !== 0 || r.kind !== 2)
+        throw Error(en ? 'Check the installed list before retrying.' : '回执不一致，请先检查安装列表。');
+      tick(en ? 'Installed. Start manually.' : '安装完成，请手动启动。','ok');
+      if (!required) clearStaged();
+      await refreshConsole();
+      return true;
+    } finally { importingThirdParty = false; }
+  }
+
+  function stageFile(file) {
+    if (!file) return;
+    const low = file.name.toLowerCase();
+    let kind = null;
+    if (low.endsWith('.pb') || low.endsWith('.p67')) kind = 'pb';
+    else if (low.endsWith('.pbs') || low.endsWith('.p67s')) kind = 'pbs';
+    if (!kind) { tick(t().msgBadFile, 'er'); return; }
+    stagedFile = { file, kind };
+    $('of-staged-tag').textContent = kind.toUpperCase();
+    $('of-staged-name').textContent = file.name + ' (' + fmtBytes(file.size) + ')';
+    $('of-upload-btn').textContent = kind === 'pb' ? t().upPb : t().upPbs;
+    $('of-staged').classList.remove('hide');
+    tick(t().msgStaged(file.name), '');
+  }
+  function clearStaged() {
+    stagedFile = null;
+    $('of-file').value = '';
+    $('of-staged').classList.add('hide');
+  }
+
+  $('of-pick-btn').addEventListener('click', () => $('of-file').click());
+  $('of-file').addEventListener('change', (e) => stageFile(e.target.files[0]));
+  $('of-clear-file').addEventListener('click', clearStaged);
+
+  const drop = $('of-drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files?.[0]) stageFile(e.dataTransfer.files[0]); });
+
+  $('of-upload-btn').addEventListener('click', async () => {
+    if (!stagedFile) return;
+    const { file, kind } = stagedFile;
+    const btn = $('of-upload-btn');
+    btn.disabled = true;
+    try {
+      const body = await file.arrayBuffer();
+      const hdr = { 'Content-Type': 'application/octet-stream', 'X-PB-Filename': encodeURIComponent(file.name) };
+      if (kind === 'pb') {
+        if (await personalImport(file, body, false)) return;
+        const r = await api('/api/install', { method: 'POST', headers: hdr, body });
+        tick(r?.message || t().msgUpPb(file.name), 'ok');
+      } else {
+        await api('/api/schedule', { method: 'POST', headers: hdr, body });
+        tick(t().msgUpPbs(file.name), 'ok');
+      }
+      clearStaged();
+      await refreshConsole();
+    } catch (e) {
+      const messages = { base_capability_missing: t().msgBaseMissing,
+                         execution_capability_unsupported: t().msgExecUnsupported };
+      tick(messages[e.message] || t().msgErr(e.message), 'er');
+    }
+    finally { btn.disabled = false; }
+  });
+
+  function enterConsole(reason) {
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+    $('pb-boot').classList.add('hide');
+    updateModeHeader();
+    if (reason) tick(reason, 'wn');
+    if (token) {
+      refreshConsole().catch(() => {
+        $('of-auth').classList.remove('hide');
+        $('of-pin').focus();
+      });
+    } else {
+      $('of-auth').classList.remove('hide');
+      $('of-pin').focus();
+    }
+  }
+
+  $('pb-skip-remote').addEventListener('click', () => enterConsole(''));
+  $('of-mode-switch').addEventListener('click', () => {
+    const u = new URL(location.href);
+    if (onlineExt) u.searchParams.set('mode', 'offline');
+    else u.searchParams.delete('mode');
+    location.href = u.toString();
+  });
+  $('of-refresh').addEventListener('click', () => refreshConsole().then(() => tick(t().msgSync, 'ok')).catch((e) => tick(t().msgErr(e.message), 'er')));
+
+  let authBusy = false;
+  async function submitPinAuth() {
+    if (authBusy) return;
+    const pinEl = $('of-pin');
+    const btnEl = $('t-auth-btn');
+    const pin = pinEl.value.replace(/\D+/g, '').slice(0, 4);
+    if (pinEl.value !== pin) pinEl.value = pin;
+    if (!/^\d{4}$/.test(pin)) {
+      pinEl.setAttribute('aria-invalid', 'true');
+      pinEl.focus();
+      return;
+    }
+    authBusy = true;
+    btnEl.disabled = true;
+    try {
+      const r = await api('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+      token = r.token;
+      sessionStorage.setItem(TOKEN_KEY, token);
+      pinEl.removeAttribute('aria-invalid');
+      tick(t().msgAuthOk, 'ok');
+      await refreshConsole();
+    } catch (err) {
+      pinEl.setAttribute('aria-invalid', 'true');
+      tick(t().msgAuthErr(err.message), 'er');
+      pinEl.focus();
+      pinEl.select();
+    } finally {
+      authBusy = false;
+      btnEl.disabled = false;
+    }
+  }
+  $('of-auth-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitPinAuth();
+  });
+  $('of-pin').addEventListener('input', (e) => {
+    if (e.isComposing) return;
+    const pinEl = $('of-pin');
+    const clean = pinEl.value.replace(/\D+/g, '').slice(0, 4);
+    if (pinEl.value !== clean) pinEl.value = clean;
+    pinEl.removeAttribute('aria-invalid');
+    if (clean.length === 4) submitPinAuth();
+  });
+
+  /* Single Shared Shell Extension API — Online app.js plugs into this without duplicating any shell UI */
+  window.__POWERBOX_SHELL__ = {
+    getBootstrap: () => bootMeta,
+    removalHint, removalCheck,
+    getStatus: () => lastStatus,
+    getLang: () => lang,
+    api,
+    personalImport,
+    refresh: refreshConsole,
+    rerender: () => { if (lastStatus) renderConsole(lastStatus); renderActiveTab(); },
+    toast: tick,
+    confirm: confirmBox,
+    fmtBytes,
+    openTab: setTab,
+    openLookSlots: () => {
+      const app=lastStatus?.apps?.find(a=>a.app_id==='com.powerbox.looks');
+      if(app?.asset_spec?.kind==='look_slots' && app.asset_spec.look_format===2) openAssetDialog(app);
+    },
+    registerOnlineExtension: (ext) => {
+      onlineExt = ext;
+      enterConsole('');
+    },
+  };
+
+  applyTheme(theme);
+  applyLang(lang);
+
+  async function start() {
+    enterConsole('');
+    try {
+      const r = await fetch('/api/bootstrap', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+      if (r.ok) bootMeta = await r.json();
+    } catch (_) { bootMeta = {}; }
+
+    const forceOffline = qs.get('mode') === 'offline';
+    const remoteBase = (bootMeta?.remote_ui_base || '').replace(/\/+$/, '');
+    const remoteIntegrity = { script: '', style: '' };
+    if (forceOffline || !remoteBase) {
+      enterConsole(forceOffline ? '' : t().msgNoRemote);
+      return;
+    }
+
+    fallbackTimer = setTimeout(() => {
+      if (!onlineExt) enterConsole(t().msgTimeout);
+    }, 2500);
+
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = remoteBase + '/app.css';
+    css.crossOrigin = 'anonymous';
+    if (remoteIntegrity.style) css.integrity = remoteIntegrity.style;
+    document.head.append(css);
+
+    const sc = document.createElement('script');
+    sc.type = 'module';
+    sc.src = remoteBase + '/app.js';
+    sc.crossOrigin = 'anonymous';
+    if (remoteIntegrity.script) sc.integrity = remoteIntegrity.script;
+    sc.onerror = () => { if (!onlineExt) enterConsole(t().msgErrRemote); };
+    document.head.append(sc);
+  }
+  start();
+})();
+</script>
+</body>
+</html>

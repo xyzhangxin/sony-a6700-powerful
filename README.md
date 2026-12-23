@@ -1,46 +1,64 @@
-# PowerBox & Powerful6700
+# PowerBox for Sony α6700
 
-简体中文 · [English](README.en.md) · [Español](README.es.md)
+简体中文 · [English](docs/i18n/README.en.md) · [Español](docs/i18n/README.es.md)
 
-Sony A6700 固件、USB 维护协议与无线插件基座的个人研究项目。
+适用于 ILCE-6700 固件 2.00。安装 PowerBox 后，可用手机或电脑在同一局域网内管理相机功能、插件和创意外观。
 
-[下载 PowerBox 助手 1.1.0（推荐 · 最新版）](https://pb.susukele.com/) · [PowerBox 在线无线控制台](https://pb.susukele.com) · [Powerful6700 官网](https://6700.susukele.com) · [应用源码](应用/) · [Pico 接线](硬件说明.md) · [Pico 源码](源码/)
+**[在线控制台](https://pb.susukele.com/) · [下载安装器](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0) · [开发插件](https://pb.susukele.com/#plugin-kit) · [Pico 备份与救砖](pico/)**
 
-## PowerBox 助手 1.1.0 · 核心 1.1.2
+[![PowerBox 首页，可扫描相机、手动连接和对比 LUT 效果](docs/assets/powerbox/home-zh.png)](docs/assets/powerbox/home-zh.png)
 
-适用于 **Sony ILCE-6700 固件 2.00**。从[官网](https://pb.susukele.com/)下载 Windows 10/11 x64 或 macOS 13 及以上 Apple Silicon 版本，完整解压后运行。
+| 你的情况 | 从这里开始 |
+|---|---|
+| 相机已经安装 PowerBox | 在网页连接相机，直接更新核心，无需下载安装器。 |
+| 首次安装或此前安装器未能连接 | 下载 PBA 1.1.0，选择 Windows x64 或 Apple 芯片 Mac 版。 |
+| 使用 Powerful6700 | 使用助手检测并确认迁移条件。 |
+| 写入中断或未确认退出服务 | 保持供电与连接，不重复写入或自行断电。通过助手「意见反馈」提交诊断信息。 |
+| 准备做固件开发 | 先了解同机备份、恢复范围和已验证的 Pico 救砖案例。 |
 
-- 助手改进 USB 连接、静音设置和旧版本迁移兼容性，支持在线检查签名组件。写入中断或未确认退出服务时请保持供电与连接，不要重试写入，通过「意见反馈」提交日志。
-- 功能管理和高级设置采用原生七行菜单。安装后跟随首页的 Wi-Fi 指引，找不到相机时点击「手动连接」。首次写入 LUT 后可查看本次自订位置。需要冷重启时按网页提示操作。
-- 在[开发 Skill](https://pb.susukele.com/#plugin-kit)复制 Agent 指令，使用开发包和验收包在电脑上构建、测试插件。开启开发者模式后只导入可信的第三方插件。
+## 在线市场
 
-[发行说明与源码](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0)
+**[功能市场](https://pb.susukele.com/online/?tab=features)** · 查看 9 项功能的版本和安装要求。
 
-## Powerful6700（传统 USB 桌面版）
+[![功能市场中的 FL2 / FL3、自定义快门声、Cine EI 和灵活曝光等功能](docs/assets/powerbox/features-zh.png)](docs/assets/powerbox/features-zh.png)
 
-Powerful6700 通过 USB 维护接口读取相机状态，并按机型和固件校验结果在电脑端开启或还原受支持的功能（历史版本可在 [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases) 获取）。已安装 Powerful6700 的用户可直接使用 PowerBox 助手 1.1.0 一键迁移到无线基座。另有基于 Pico 与 Fastboot 的独立研究路线。
+**[LUT 市场](https://pb.susukele.com/online/?tab=looks)** · 浏览 11 款外观的样片，也可以导入自己的 LUT。
 
-[![Powerful6700 官网首页](图片/官网首页.png)](https://6700.susukele.com/zh-CN/)
+[![LUT 市场的柔光人像、金色日常和青幕电影等样片](docs/assets/powerbox/looks-zh.png)](docs/assets/powerbox/looks-zh.png)
 
-## 目录与声明
+## 相机菜单 · PBC 1.1.2
 
-| 目录 | 说明 |
-| --- | --- |
-| [应用/powerbox-installer/](应用/powerbox-installer/) | PowerBox 助手（macOS / Windows）跨平台安装与迁移器源码 |
-| [应用/services/cloud/](应用/services/cloud/) | 社区快门声、LUT 统计与诊断云端 Worker 服务源码 |
-| [应用/](应用/) | Powerful6700 桌面应用源码、测试与文档 |
-| [Pico 接线说明](硬件说明.md) | RP2040 Pico 材料清单、VBUS 接线图与通电前检查 |
-| [源码/](源码/) | 独立 Pico / Fastboot 研究源码 |
-| [已验证文件/](已验证文件/) | 固定引导文件、源码出处、校验值与许可 |
+在机身打开「设置 → PowerBox → PB 功能管理」，查看已安装的功能、运行状态和启动方式。
 
-仅适配 **Sony A6700 固件 2.00**。请完整解压后使用。修改固件可能影响保修、导致数据丢失或无法启动。本项目与 Sony 官方无关，使用前请阅读 [声明与使用边界](声明与使用边界.md)。
+<p align="center">
+  <a href="docs/assets/powerbox/pbc-menu.png"><img src="docs/assets/powerbox/pbc-menu.png" alt="α6700 实机上的 PowerBox 主菜单和版本号" width="400"></a>
+  <a href="docs/assets/powerbox/pbc-features.png"><img src="docs/assets/powerbox/pbc-features.png" alt="PB 功能管理的七行列表与运行状态" width="400"></a>
+</p>
 
-自有代码采用 GPL-3.0-only，第三方来源及许可见 [LICENSE](LICENSE)、[NOTICE](NOTICE) 和 [应用归属说明](应用/THIRD_PARTY_NOTICES.md)。
+## 开发与贡献
 
-[照片 PPLUT 研究交接](研究/照片PPLUT/README.md) 收录离线研究源码、实验和冷启动故障记录。
+- [安装器 PBA](installer/) · 电脑端识别、安装和迁移。
+- [核心 PBC](core/) · 机身菜单、插件调度、服务与版本兼容。
+- [插件 PBP](plugins/) · 官方插件目录、实现说明和测试覆盖。
+- [开发与验收 Skill](skills/) · 根据已有工程和目标开发、构建、离线复核。
+- [Pico](pico/) · 硬件说明、备份验证、故障分流和恢复案例。
+
+本项目与 Sony 官方无关。操作前请阅读[适用范围和风险说明](docs/safety.md)。
+
+[传统桌面版](legacy/powerful6700/) · [历史发行版](https://github.com/xyzhangxin/sony-a6700-powerful/releases) · [反馈问题](https://github.com/xyzhangxin/sony-a6700-powerful/issues)
+
+## 阅读源码
+
+当前公开工程对应助手 1.1.0、机身核心 1.1.2、九款插件和两份 0.2.0 Skill。[架构与信任边界](docs/architecture.md)说明各组件如何协作。[开发指南](docs/development.md)提供构建与验证步骤。
+
+- [网页控制台](web/) 与 [云服务](services/cloud/) 负责连接引导、功能管理和可选反馈。
+- 核心可以独立编译。插件目录附带主模块、辅助模块和发行摘要，构建结果供离线对照。官方发布凭据独立保管。
+- 使用已有发行包请前往 [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)。[许可](LICENSE) · [第三方归属](NOTICE)
 
 ## 支持项目
 
-如果这个项目对你有帮助，欢迎自愿支持一点 AI Token 费用，帮助加快开发与验证。
+如果 PowerBox 对你有帮助，欢迎自愿赞助 AI Token 费用，支持后续开发和实机验证。
 
-<img src="图片/支持项目.png" alt="支持项目二维码" width="600">
+<p align="center">
+  <a href="docs/assets/支持项目.png"><img src="docs/assets/支持项目.png" alt="微信支付和支付宝捐赠二维码" width="600"></a>
+</p>

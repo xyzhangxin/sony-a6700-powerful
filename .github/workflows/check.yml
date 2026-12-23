@@ -13,7 +13,7 @@ jobs:
         python: ['3.10', '3.13']
     defaults:
       run:
-        working-directory: 源码
+        working-directory: pico/源码
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,7 +42,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: 应用
+        working-directory: legacy/powerful6700
     steps:
       - uses: actions/checkout@v7
         with:

@@ -1,0 +1,12 @@
+import struct
+PB_PKG_FLAG_HOT_STOP = 1 << 0
+
+PB_PKG_FLAG_DEV_SIGNED = 1 << 1
+
+PKG_HEADER_PREFIX = struct.Struct('<8sIIIIQQIIIIII32s8s')
+
+PKG_HEADER = struct.Struct('<8sIIIIQQIIIIII32s8s64s')
+
+MANIFEST_HDR = struct.Struct('<32s48s16s16s32sQQIIII')
+
+PHASE_DESC = struct.Struct('<24sBBHIIIII16s')

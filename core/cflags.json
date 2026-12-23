@@ -1,0 +1,15 @@
+[
+  "-O2",
+  "-Wall",
+  "-Werror",
+  "-Wno-logical-op-parentheses",
+  "-Wno-unused-function",
+  "-fPIC",
+  "-fvisibility=hidden",
+  "-ffreestanding",
+  "-fno-builtin",
+  "-fno-stack-protector",
+  "-mgeneral-regs-only",
+  "-mstrict-align",
+  "-mno-outline-atomics"
+]
