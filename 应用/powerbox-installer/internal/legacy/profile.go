@@ -233,11 +233,13 @@ type GuardVolatileItem struct {
 }
 
 type GuardCompatFile struct {
-	Schema        int                         `json:"schema"`
-	Kind          string                      `json:"kind"`
-	ProfileSHA256 string                      `json:"profile_sha256"`
-	Source        struct{ Name string `json:"name"` } `json:"source"`
-	Records       map[string]GuardCompatItem  `json:"records"`
+	Schema        int    `json:"schema"`
+	Kind          string `json:"kind"`
+	ProfileSHA256 string `json:"profile_sha256"`
+	Source        struct {
+		Name string `json:"name"`
+	} `json:"source"`
+	Records map[string]GuardCompatItem `json:"records"`
 }
 
 type GuardCompatItem struct {
@@ -268,21 +270,24 @@ type NativeManifest struct {
 }
 
 type ProfileBundle struct {
-	Catalog       CatalogData
-	Profile       DeviceProfileData
-	ProfileSHA256 string
-	Volatile      map[int]volatileRule
-	Compat        map[int]map[string]CompatHit
-	ReaderELF     []byte
-	WriterELF     []byte
+	DisableSuperblockCompat, DisableFreeBlockCompat bool
+	Diagnostics                                     *Diagnostics `json:"-"`
+	Catalog                                         CatalogData
+	Profile                                         DeviceProfileData
+	ProfileSHA256                                   string
+	Volatile                                        map[int]volatileRule
+	Compat                                          map[int]map[string]CompatHit
+	ReaderELF                                       []byte
+	WriterELF                                       []byte
 
-	editsByID map[string]*CatalogEdit
+	ftpProfile bool
+	editsByID  map[string]*CatalogEdit
 }
 
 type volatileRule struct {
-	inodeSize      int
-	fields         [][2]int
-	normalizedSHA  string
+	inodeSize     int
+	fields        [][2]int
+	normalizedSHA string
 }
 
 type CompatHit struct {
@@ -574,7 +579,7 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 	// Pre-verify the 3 stock ext2 block-bitmap guards so free-block residue checks
 	// are strictly gated on an intact governing bitmap.
 	freeBitmapOK := make(map[uint64]bool, len(ext2StockFreeBitmaps))
-	if allowCompat {
+	if allowCompat && !b.DisableFreeBlockCompat {
 		for i, row := range b.Profile.Entries {
 			if row.Role != "guard" || row.Device != 0 {
 				continue
@@ -632,7 +637,8 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 		actualSHA := sha256Hex(normalized)
 		if actualSHA != expected {
 			if allowCompat {
-				if isExt2SuperblockRuntimeOnly(row, sec, expected) {
+				if !b.DisableSuperblockCompat && isExt2SuperblockRuntimeOnly(row, sec, expected) {
+					b.guard(row, expected, actualSHA, "ext2-superblock-runtime-fields")
 					compatHits = append(compatHits, CompatHit{
 						Index:   row.Index,
 						Source:  "ext2-superblock-runtime-fields",
@@ -640,27 +646,27 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 					})
 					continue
 				}
-				if label, ok := isExt2FreeBitmapMaskMatch(row, sec, expected); ok {
-					compatHits = append(compatHits, CompatHit{
-						Index:   row.Index,
-						Source:  Ext2FreeBlockCompatSource,
+				if label, ok := isExt2FreeBitmapMaskMatch(row, sec, expected); ok && !b.DisableFreeBlockCompat {
+					b.guard(row, expected, actualSHA, label)
+					compatHits = append(compatHits, CompatHit{Index: row.Index, Source: Ext2FreeBlockCompatSource,
 						Patches: []string{label},
 					})
 					continue
 				}
 				if label, ok := isExt2StockFreeDataBlock(row, expected, freeBitmapOK); ok {
-					compatHits = append(compatHits, CompatHit{
-						Index:   row.Index,
-						Source:  Ext2FreeBlockCompatSource,
+					b.guard(row, expected, actualSHA, label)
+					compatHits = append(compatHits, CompatHit{Index: row.Index, Source: Ext2FreeBlockCompatSource,
 						Patches: []string{label},
 					})
 					continue
 				}
 				if hit, ok := b.Compat[row.Index][actualSHA]; ok {
+					b.guard(row, expected, actualSHA, hit.Source)
 					compatHits = append(compatHits, hit)
 					continue
 				}
 			}
+			b.guard(row, expected, actualSHA, "")
 			_, knownFTP := b.Compat[row.Index][actualSHA]
 			issues = append(issues, SectorIssue{
 				Kind:         "sector-guard-mismatch",
@@ -685,6 +691,14 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 			actual[k] = sectors[secIdx][at%SectorSize]
 		}
 		st := e.State(actual)
+		if b.Diagnostics != nil && st != "disabled" && st != "neutral" {
+			row := b.Profile.Entries[idxByFile[fileKey{e.Image, (e.Offset / SectorSize) * SectorSize}]]
+			c := position(b.scope(), "field", st, b.Profile.Devices, row.Device, row.Index, row.DeviceOffset+uint64(e.Offset%SectorSize))
+			c.Image, c.Field, c.Feature, c.Length = e.Image, e.ID, e.Feature, len(actual)
+			c.Expected, c.Enabled, c.Actual = sha256Hex(e.Disabled), sha256Hex(e.Enabled), sha256Hex(actual)
+			c.Values = map[string]int64{"image_offset": int64(e.Offset)}
+			b.Diagnostics.Add(c)
+		}
 		featStatesMap[e.Feature] = append(featStatesMap[e.Feature], st)
 		if st == "unknown" {
 			issues = append(issues, SectorIssue{
@@ -706,6 +720,7 @@ func (b *ProfileBundle) InspectSectors(sectors [][]byte, action string, features
 	}
 	for _, f := range b.Catalog.Features {
 		st := combinedState(featStatesMap[f.ID])
+		b.Diagnostics.Add(Check{Scope: b.scope(), Kind: "feature", State: st, Feature: f.ID})
 		featureRows = append(featureRows, FeatureStatus{
 			ID:        f.ID,
 			Name:      f.Name,
@@ -844,8 +859,11 @@ func ParseTransactionResponse(raw []byte, nonce []byte, expectedCount int) (*Nat
 		return nil, fmt.Errorf("native error response sector count %d != 0/%d", count, expectedCount)
 	}
 	if flags&2 != 0 {
-		if len(raw) != baseSize+112 {
-			return nil, fmt.Errorf("native diagnostic trailer length mismatch: %d != %d", len(raw), baseSize+112)
+		if status == 0 {
+			return nil, errors.New("native diagnostic trailer on successful response")
+		}
+		if len(raw) != baseSize+nativeDetailLen {
+			return nil, fmt.Errorf("native diagnostic trailer length mismatch: %d != %d", len(raw), baseSize+nativeDetailLen)
 		}
 	} else if len(raw) != baseSize {
 		return nil, fmt.Errorf("native response length %d != %d", len(raw), baseSize)
@@ -886,13 +904,16 @@ func (b *ProfileBundle) ReadSectors(sess usb.CameraSession) ([][]byte, error) {
 	nonce := randomNonce16()
 	req, err := BuildTransactionRequest(b.ProfileSHA256, nonce, nil, nil, nil)
 	if err != nil {
+		b.Diagnostics.Native(b.scope()+".read", "request", nil, err)
 		return nil, err
 	}
 	raw, err := sess.Invoke(b.ReaderELF, req)
 	if err != nil {
+		b.Diagnostics.Native(b.scope()+".read", "invoke", nil, err)
 		return nil, err
 	}
 	res, err := ParseTransactionResponse(raw, nonce, len(b.Profile.Entries))
+	b.Diagnostics.Native(b.scope()+".read", "response", res, err)
 	if err != nil {
 		return nil, err
 	}
@@ -907,13 +928,16 @@ func (b *ProfileBundle) WriteSectors(sess usb.CameraSession, before, after [][]b
 	nonce := randomNonce16()
 	req, err := BuildTransactionRequest(b.ProfileSHA256, nonce, before, after, b.Masks(true))
 	if err != nil {
+		b.Diagnostics.Native(b.scope()+".write", "request", nil, err)
 		return nil, err
 	}
 	raw, err := sess.Invoke(b.WriterELF, req)
 	if err != nil {
+		b.Diagnostics.Native(b.scope()+".write", "invoke", nil, err)
 		return nil, err
 	}
 	res, err := ParseTransactionResponse(raw, nonce, 0)
+	b.Diagnostics.Native(b.scope()+".write", "response", res, err)
 	if err != nil {
 		return nil, err
 	}

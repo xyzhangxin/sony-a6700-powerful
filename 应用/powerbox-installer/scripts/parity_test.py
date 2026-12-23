@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Offline Python <-> Go parity & embedded 1.0.24 carrier verification.
+"""Offline Python <-> Go parity & embedded 1.1.2 carrier verification.
 
 Zero camera access. Verifies:
 1. Go SHA1Faulty & AES-128-CTR match Python sony_pmca & packet_builder byte-for-byte.
 2. Go --cli self-test bundle digests match Python upstream manifests.
-3. Embedded pb_carrier.bin (1.0.24) passes FL23A1R2 receipt & Stage-1/core validation.
+3. Embedded pb_carrier.bin (1.1.2) passes FL23A1R2 receipt & Stage-1/core validation.
 4. Go unit + mock-camera migration test suite passes cleanly.
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ def main() -> int:
         env = sdk_env()
         env['PB_PARITY_VECTORS'] = str(vec_path)
         proc = subprocess.run(
-            ['go', 'test', '-v', './...'],
+            ['go', 'test', '-count=1', '-v', './...'],
             cwd=INSTALLER,
             env=env,
             capture_output=True,
@@ -93,12 +93,12 @@ def main() -> int:
     with tarfile.open(bundle_path, 'r:gz') as tf:
         carrier = tf.extractfile('powerbox/pb_carrier.bin').read()
         pb_meta = json.loads(tf.extractfile('powerbox/manifest.json').read())
-    candidate = ROOT / 'output/运行/PowerBox/核心1024启动修复-20261221'
+    candidate = ROOT / 'output/运行/PowerBox/核心112第三方插件-20261222'
     build = json.loads((candidate / 'build-info.json').read_bytes())
-    runtime = (candidate / 'pb_core_1024.a1').read_bytes()
+    runtime = (candidate / 'pb_core_112.a1').read_bytes()
     upgrade = (candidate / build['filename']).read_bytes()
-    assert build['version'] == pb_meta['core_version'] == '1.0.24'
-    assert build['version_code'] == pb_meta['core_version_code'] == 10024
+    assert build['version'] == pb_meta['core_version'] == '1.1.2'
+    assert build['version_code'] == pb_meta['core_version_code'] == 10102
     assert hashlib.sha256(runtime).hexdigest() == pb_meta['core_a1_sha256'] == build['runtime_sha256']
     assert hashlib.sha256(upgrade).hexdigest() == build['sha256']
     assert carrier.count(runtime) == 1 and upgrade.endswith(runtime)

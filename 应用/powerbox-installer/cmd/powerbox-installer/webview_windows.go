@@ -17,9 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/sony-a6700-ftp/powerbox-installer/internal/migrator"
-	"github.com/sony-a6700-ftp/powerbox-installer/internal/web"
 )
 
 func validSessionToken(got, want string) bool {
@@ -29,7 +26,7 @@ func validSessionToken(got, want string) bool {
 // runGUI starts an ephemeral 127.0.0.1 loopback server protected by a random 256-bit
 // per-session token (zero unauthenticated access, zero persistent service) and opens
 // a dedicated Microsoft Edge app window (falling back to the default browser).
-func runGUI(eng *migrator.Engine) error {
+func runGUI(ui desktopWindow) error {
 	tokBytes := make([]byte, 32)
 	if _, err := rand.Read(tokBytes); err != nil {
 		return err
@@ -55,7 +52,7 @@ func runGUI(eng *migrator.Engine) error {
 		}
 		life.OnPageServed()
 		html := strings.Replace(
-			web.BundledHTML(),
+			ui.html,
 			"<script>",
 			fmt.Sprintf("<script>window.__PB_TOKEN__=%q;", token),
 			1,
@@ -152,7 +149,7 @@ func runGUI(eng *migrator.Engine) error {
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
@@ -166,7 +163,7 @@ func runGUI(eng *migrator.Engine) error {
 			logs = append(logs, line)
 			logMu.Unlock()
 		}
-		res, err := HandleRPC(eng, req.Method, req.Params, progress)
+		res, err := ui.dispatch(req.Method, req.Params, progress)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -185,7 +182,7 @@ func runGUI(eng *migrator.Engine) error {
 		seedCleanEdgeProfile(profileDir)
 		cmd := exec.Command(edge,
 			"--app="+appURL,
-			"--window-size=520,460",
+			fmt.Sprintf("--window-size=%d,%d", ui.width+40, ui.height+124),
 			"--user-data-dir="+profileDir,
 			"--no-first-run",
 			"--no-default-browser-check",

@@ -295,16 +295,19 @@ func enumSetupAPISony() ([]DeviceSummary, error) {
 	for idx := uint32(0); ; idx++ {
 		var info spDevInfoData
 		info.CbSize = uint32(unsafe.Sizeof(info))
-		ok, _, _ := procSetupDiEnumDeviceInfo.Call(h, uintptr(idx), uintptr(unsafe.Pointer(&info)))
+		ok, _, enumErr := procSetupDiEnumDeviceInfo.Call(h, uintptr(idx), uintptr(unsafe.Pointer(&info)))
 		if ok == 0 {
+			if enumErr != syscall.Errno(259) { // ERROR_NO_MORE_ITEMS is the only complete snapshot.
+				return nil, fmt.Errorf("读取 USB 设备列表中断：%w", enumErr)
+			}
 			break
 		}
 		idBuf := make([]uint16, 512)
 		var needed uint32
-		ok, _, _ = procSetupDiGetInstanceIDW.Call(h, uintptr(unsafe.Pointer(&info)),
+		ok, _, idErr := procSetupDiGetInstanceIDW.Call(h, uintptr(unsafe.Pointer(&info)),
 			uintptr(unsafe.Pointer(&idBuf[0])), uintptr(len(idBuf)), uintptr(unsafe.Pointer(&needed)))
 		if ok == 0 {
-			continue
+			return nil, fmt.Errorf("读取 USB 设备列表时设备变化：%w", idErr)
 		}
 		inst := strings.ToUpper(syscall.UTF16ToString(idBuf))
 		if !strings.Contains(inst, "VID_054C&PID_") || strings.Contains(inst, "&MI_") {
@@ -450,21 +453,9 @@ func (d *WindowsDriver) PrepareAccess(progress func(string)) error {
 	if _, err := d.ensureAPI(); err != nil {
 		return err
 	}
-	devs, err := enumSetupAPISony()
+	msc, err := waitForMSC(enumSetupAPISony, 0, time.Sleep)
 	if err != nil {
 		return err
-	}
-	var msc *DeviceSummary
-	for i := range devs {
-		if devs[i].IsMSC {
-			if msc != nil {
-				return errors.New("检测到多台 Sony MSC 相机，请只连接一台")
-			}
-			msc = &devs[i]
-		}
-	}
-	if msc == nil {
-		return errors.New("未检测到处于大容量存储（MSC）模式的 Sony 相机")
 	}
 	svcNeedsPrep := serviceWinUSBNeedsPrep()
 	if !msc.DriverReady || svcNeedsPrep {
@@ -484,7 +475,11 @@ func (d *WindowsDriver) PrepareAccess(progress func(string)) error {
 				return err
 			}
 		}
-		time.Sleep(1200 * time.Millisecond)
+		if progress != nil {
+			progress("正在等待 Windows 重新识别相机和驱动…")
+		}
+		_, err = waitForMSC(enumSetupAPISony, msc.ProductID, time.Sleep)
+		return err
 	}
 	return nil
 }
@@ -724,7 +719,7 @@ func observeWinNormalMSC() bool {
 	deadline := time.Now().Add(3500 * time.Millisecond)
 	for {
 		devs, err := enumSetupAPISony()
-		if err == nil && len(devs) == 1 && devs[0].ProductID == PIDMassA6700 {
+		if err == nil && normalMSC(devs) {
 			return true
 		}
 		if time.Now().After(deadline) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage and cryptographically verify minimal embedded assets for PowerBox Installer.
 
-Zero camera access. Reproduces the PowerBox 1.0.24 built-in carrier (or accepts an
+Zero camera access. Reproduces the PowerBox 1.1.2 built-in carrier (or accepts an
 explicit pre-signed carrier via --carrier), compiles the two fixed PowerBox helper ELFs,
 collects ONLY the verified read/close/migration profiles & ELFs from release/src/a6700_unlock
 (excluding all 30+ MB of Powerful6700 install carriers), verifies every upstream manifest
@@ -10,16 +10,13 @@ SHA-256, and emits a deterministic tar.gz bundle for Go `//go:embed`.
 from __future__ import annotations
 
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
 import sys
 import struct
 import zlib
 import subprocess
-import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -31,7 +28,7 @@ sys.path[:0] = [
 
 import build_fl23
 import build_powerbox as bp
-import build_powerbox_core_1024 as core24
+import build_powerbox_core_112 as core
 import powerbox_base_installer as pbi
 import rebuild_fl23_runtime as rfl23
 
@@ -45,6 +42,7 @@ INSTALLER_ROOT = ROOT / 'release/powerbox-installer'
 EMBED_DIR = INSTALLER_ROOT / 'internal/assets'
 DATA_ROOT = ROOT / 'release/src/a6700_unlock/data'
 from build_packages import OUT_DIR
+from sign_components import pack_deterministic_targz, read_rules
 OUT_REPORT = OUT_DIR / 'staged-assets.json'
 
 
@@ -232,16 +230,30 @@ def build_powerbox_base_stage0(work: Path) -> tuple[dict, bytes, bytes]:
 
 
 def build_slot_helper(work: Path, carrier: bytes) -> bytes:
-    """Add only the exact released, clean confirmed 1.0.23 -> builtin transition."""
+    """Compile fixed, verified slot pairs. No runtime-supplied paths or hashes."""
     clang, linker = rfl23.tools()
-    runtime = bytes.fromhex('858c1cfd08089174777ea2488a222ad0b0bcefaf4de96278a5453989f624db5e')
-    state = struct.pack('<8sIIIIQIIQQ32s32s', b'PBCST01', 1, 0, 0, 1, 10023,
-                        274732, 0, 0, 0, runtime, bytes(32))
-    state += struct.pack('<II', zlib.crc32(state), 0)
+    slots = json.loads(read_rules(Path(__file__).with_name('compatibility.json')))['slots']
+    if not 1 <= len(slots) <= 64:
+        raise ValueError('Invalid slot table size')
+    def array(value):
+        return '{' + ','.join(map(str, value)) + '}'
     constants = f'static const u64 target_size = {len(carrier)};\n'
-    for name, digest in [('runtime', runtime), ('state', hashlib.sha256(state).digest()),
-                         ('target', hashlib.sha256(carrier).digest())]:
-        constants += 'static const u8 '+name+'_digest[] = {'+','.join(map(str,digest))+'};\n'
+    constants += 'static const u8 target_digest[] = ' + array(hashlib.sha256(carrier).digest()) + ';\n'
+    constants += 'struct Slot {u64 code, bytes; u8 state[32], runtime[32];};\n'
+    constants += 'static const struct Slot slots_approved[] = {\n'
+    last = 0
+    for row in slots:
+        size, code = row['bytes'], row['code']
+        runtime = bytes.fromhex(row['sha256'])
+        if (type(size) is not int or type(code) is not int or len(runtime) != 32
+                or not 0 < size <= 0x200000 or not max(last,9999) < code < core.CODE):
+            raise ValueError('Invalid confirmed slot metadata')
+        last = code
+        state = struct.pack('<8sIIIIQIIQQ32s32s', b'PBCST01', 1, 0, 0, 1, code,
+                            size, 0, 0, 0, runtime, bytes(32))
+        state += struct.pack('<II', zlib.crc32(state), 0)
+        constants += '{%d,%d,%s,%s},\n' % (code, size, array(hashlib.sha256(state).digest()), array(runtime))
+    constants += '};\n'
     path = work/'file-tool.c'
     src = path.read_text()
     anchor = '__attribute__((constructor)) static void run(void)'
@@ -251,7 +263,7 @@ def build_slot_helper(work: Path, carrier: bytes) -> bytes:
     src = src.replace(anchor, constants + Path(__file__).with_name('repair_slot.h').read_text()+anchor)
     path.write_text(src.replace(branch, """    } else if (op == 8 || op == 9) {
         out[3] = op;
-        out[1] = (off || len || rlen != 32) ? (u64)-22 : (u64)confirmed_slot(op == 9, out);
+        out[1] = (len || rlen != 32 || (op == 8 && off) || (op == 9 && !off)) ? (u64)-22 : (u64)confirmed_slot(off, out);
 """ + branch))
     subprocess.run([clang,'-target','aarch64-unknown-elf','-fPIC','-O2','-Wall','-Werror',
                     '-ffreestanding','-fno-builtin','-fno-stack-protector','-mgeneral-regs-only',
@@ -312,14 +324,14 @@ def build_powerbox_assets(carrier_override: Path | None, channel: str) -> tuple[
             version_code = 0
             core_a1_sha = ''
         else:
-            _, core_a1, package = core24.build()
+            _, core_a1, package = core.build()
             # Match the independently tested wireless upgrade package exactly.
-            if sha256_hex(package) != '1fbbc99abf8089a7dce4aaac0809f18d2b7a9092e3be0201f30a4dd68dd54b3b':
-                raise RuntimeError('Rebuilt PBC differs from the tested 1.0.24 candidate')
+            if sha256_hex(package) != 'f15bd176d20eccf38afe3872772c39e7bedbff4a0af8a73d4292a2b0f1211e9f':
+                raise RuntimeError('Rebuilt PBC differs from the tested 1.1.2 candidate')
             _, carrier = bp.build_builtin_carrier(work, clang, linker, core_a1)
             carrier_info = pbi.verify_fl23a1r2_carrier(carrier)
-            version = core24.VERSION
-            version_code = core24.CODE
+            version = core.VERSION
+            version_code = core.CODE
             core_a1_sha = sha256_hex(core_a1)
             setting_elf = build_slot_helper(work, carrier)
 
@@ -369,36 +381,61 @@ def build_powerbox_assets(carrier_override: Path | None, channel: str) -> tuple[
     return pb_files, pb_meta
 
 
-def pack_deterministic_targz(files: dict[str, bytes]) -> bytes:
-    tar_buf = io.BytesIO()
-    with tarfile.open(fileobj=tar_buf, mode='w', format=tarfile.USTAR_FORMAT) as tf:
-        for name in sorted(files):
-            raw = files[name]
-            info = tarfile.TarInfo(name=name)
-            info.size = len(raw)
-            info.mtime = 0
-            info.mode = 0o644
-            info.uid = 0
-            info.gid = 0
-            info.uname = ''
-            info.gname = ''
-            tf.addfile(info, io.BytesIO(raw))
-    gz_buf = io.BytesIO()
-    with gzip.GzipFile(filename='', mode='wb', fileobj=gz_buf, compresslevel=9, mtime=0) as gz:
-        gz.write(tar_buf.getvalue())
-    return gz_buf.getvalue()
+def verify_release_variant(files, doc):
+    """Read-only variants of the existing managed fields, never writer patches."""
+    recipe = files['legacy/fl23/recipe.json']
+    rows = json.loads(recipe)['entries']
+    base = OUT_DIR.parent
+    evidence = json.loads((base/'Issue44卸载残留排查/fields-107.json').read_bytes())
+    candidates = []
+    for filename, ref in evidence['packages'].items():
+        folder = base/('插件卸载回读-20261221' if ('1.6.10-' in filename or '3.3.3-' in filename)
+                       else '核心1023上线-20261221/market/public/artifacts')
+        raw = (folder/filename).read_bytes()
+        assert sha256_hex(raw) == ref['sha256']
+        values = {}
+        for (lo,hi,anchor), digest in zip([(13,16,13),(22,30,24),(31,34,31)],ref['group_sha256'],strict=True):
+            def group(i,key):
+                return b''.join(bytes.fromhex(e[key]) for e in rows[i]['edits'])
+            marker = group(anchor,'disabled') + (group(anchor,'enabled') if anchor != 31 else b'')
+            assert raw.count(marker)==1
+            pos = raw.index(marker)-2*sum(len(group(i,'disabled')) for i in range(lo,anchor))
+            start = pos
+            for i in range(lo,hi+1):
+                src = group(i,'disabled')
+                assert raw[pos:pos+len(src)] == src and rows[i]['scope']=='cp_fl23'
+                observed = raw[pos+len(src):pos+2*len(src)]
+                if observed != group(i,'enabled'):
+                    values[str(i)] = observed.hex()
+                pos += 2*len(src)
+            assert sha256_hex(raw[start:pos]) == digest
+        assert list(values)==['15','22','23','27','31','32','33','34']
+        candidates.append(values)
+    assert len(candidates)==4 and all(v==candidates[0] for v in candidates)
+    assert any(v['fields']==candidates[0] for v in doc['variants'])
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--carrier', type=Path, default=None, help='Optional pre-signed pb_carrier.bin override')
     ap.add_argument('--channel', default='compatibility', help='Trust channel label (compatibility or production)')
+    ap.add_argument('--bind-setting-tool', action='store_true', help='Record the newly compiled setting tool digest in the source rules')
     args = ap.parse_args()
 
     legacy_files = collect_verified_legacy_files()
     pb_files, pb_meta = build_powerbox_assets(args.carrier, args.channel)
 
     all_files = {**legacy_files, **pb_files}
+    policy = Path(__file__).with_name('compatibility.json')
+    doc = json.loads(read_rules(policy))
+    verify_release_variant(legacy_files, doc)
+    if args.bind_setting_tool and args.carrier is None:
+        doc['setting_tool'] = pb_meta['setting_tool_sha256']
+        policy.write_text(json.dumps(doc, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
+    if doc['setting_tool'] != pb_meta['setting_tool_sha256']:
+        raise ValueError('Review the rebuilt setting helper and bind its digest before staging')
+    rules = read_rules(policy)
+    all_files['powerbox/compatibility.json'] = rules
     manifest = {
         'schema': 'powerbox.installer-bundle/v1',
         'powerbox': pb_meta,

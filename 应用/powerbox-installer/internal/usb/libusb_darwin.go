@@ -182,7 +182,7 @@ static int pb_list_sony(pb_usb_info *out, int cap) {
         int vid = pb_number(dev, CFSTR("idVendor"));
         int pid = pb_number(dev, CFSTR("idProduct"));
         IOObjectRelease(dev);
-        if (vid != 0x054c || pid < 0 || pid == 0x0f53 || pid == 0x0f54) continue;
+        if (vid != 0x054c || pid < 0 || pid == 0x0ec2 || pid == 0x0ec3 || pid == 0x0f53 || pid == 0x0f54) continue;
         if (count == cap) { IOObjectRelease(it); return -1; }
         out[count++] = (pb_usb_info){(uint16_t)vid, (uint16_t)pid};
     }
@@ -205,7 +205,7 @@ static int pb_open_sony(uint16_t want_pid, int want_msc, pb_usb_handle *out) {
         struct libusb_device_descriptor d;
         if (p_desc(list[i], &d) != 0) continue;
         if (d.idVendor != 0x054C) continue;
-        if (d.idProduct == 0x0F53 || d.idProduct == 0x0F54) continue;
+        if (d.idProduct == 0x0EC2 || d.idProduct == 0x0EC3 || d.idProduct == 0x0F53 || d.idProduct == 0x0F54) continue;
         if (want_pid != 0) {
             if (d.idProduct != want_pid) continue;
         } else if (want_msc) {
@@ -319,7 +319,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -705,28 +704,15 @@ func (d *DarwinDriver) Shutdown() {
 	d.broker.Close()
 }
 
-var ioregPIDBlock = regexp.MustCompile(`(?s)<key>idProduct</key>\s*<integer>(\d+)</integer>.*?<key>idVendor</key>\s*<integer>1356</integer>|<key>idVendor</key>\s*<integer>1356</integer>.*?<key>idProduct</key>\s*<integer>(\d+)</integer>`)
-
+// Reuse IOKit descriptor pairs. Matching XML across multiple USB devices
+// could associate a Sony vendor with an unrelated device's product.
 func observeDarwinNormalMSC() bool {
 	deadline := time.Now().Add(3500 * time.Millisecond)
+	var d DarwinDriver
 	for {
-		out, err := exec.Command("/usr/sbin/ioreg", "-p", "IOUSB", "-l", "-a").Output()
-		if err == nil {
-			matches := ioregPIDBlock.FindAllStringSubmatch(string(out), -1)
-			var pids []uint16
-			for _, m := range matches {
-				s := m[1]
-				if s == "" {
-					s = m[2]
-				}
-				v, convErr := strconv.Atoi(s)
-				if convErr == nil && !InzoneBudsPIDs[uint16(v)] {
-					pids = append(pids, uint16(v))
-				}
-			}
-			if len(pids) == 1 && pids[0] == PIDMassA6700 {
-				return true
-			}
+		st, err := d.CheckAccess()
+		if err == nil && normalMSC(st.Devices) {
+			return true
 		}
 		if time.Now().After(deadline) {
 			return false

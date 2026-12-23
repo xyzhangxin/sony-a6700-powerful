@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 	"sync"
 )
@@ -27,20 +28,20 @@ type FileEntry struct {
 }
 
 type PowerBoxMeta struct {
-	Schema            string `json:"schema"`
-	TargetModel       string `json:"target_model"`
-	TargetFirmware    string `json:"target_firmware"`
-	CoreVersion       string `json:"core_version"`
-	CoreVersionCode   uint64 `json:"core_version_code"`
-	Channel           string `json:"channel"`
-	CoreA1SHA256      string `json:"core_a1_sha256"`
-	CarrierFormat     string `json:"carrier_format"`
-	CarrierBytes      int    `json:"carrier_bytes"`
-	CarrierSHA256     string `json:"carrier_sha256"`
-	StageBytes        int    `json:"stage_bytes"`
-	StageSHA256       string `json:"stage_sha256"`
-	SettingToolBytes  int    `json:"setting_tool_bytes"`
-	SettingToolSHA256 string `json:"setting_tool_sha256"`
+	Schema              string `json:"schema"`
+	TargetModel         string `json:"target_model"`
+	TargetFirmware      string `json:"target_firmware"`
+	CoreVersion         string `json:"core_version"`
+	CoreVersionCode     uint64 `json:"core_version_code"`
+	Channel             string `json:"channel"`
+	CoreA1SHA256        string `json:"core_a1_sha256"`
+	CarrierFormat       string `json:"carrier_format"`
+	CarrierBytes        int    `json:"carrier_bytes"`
+	CarrierSHA256       string `json:"carrier_sha256"`
+	StageBytes          int    `json:"stage_bytes"`
+	StageSHA256         string `json:"stage_sha256"`
+	SettingToolBytes    int    `json:"setting_tool_bytes"`
+	SettingToolSHA256   string `json:"setting_tool_sha256"`
 	ObserverELFBytes    int    `json:"observer_elf_bytes"`
 	ObserverELFSHA256   string `json:"observer_elf_sha256"`
 	L1ToolELFBytes      int    `json:"l1_tool_elf_bytes"`
@@ -48,12 +49,12 @@ type PowerBoxMeta struct {
 	ColdRebootELFBytes  int    `json:"cold_reboot_elf_bytes"`
 	ColdRebootELFSHA256 string `json:"cold_reboot_elf_sha256"`
 	BaseProfileSHA256   string `json:"base_profile_sha256"`
-	BaseRecipeBytes   int    `json:"base_recipe_bytes"`
-	BaseRecipeSHA256  string `json:"base_recipe_sha256"`
-	BaseReaderBytes   int    `json:"base_reader_bytes"`
-	BaseReaderSHA256  string `json:"base_reader_sha256"`
-	BaseWriterBytes   int    `json:"base_writer_bytes"`
-	BaseWriterSHA256  string `json:"base_writer_sha256"`
+	BaseRecipeBytes     int    `json:"base_recipe_bytes"`
+	BaseRecipeSHA256    string `json:"base_recipe_sha256"`
+	BaseReaderBytes     int    `json:"base_reader_bytes"`
+	BaseReaderSHA256    string `json:"base_reader_sha256"`
+	BaseWriterBytes     int    `json:"base_writer_bytes"`
+	BaseWriterSHA256    string `json:"base_writer_sha256"`
 }
 
 type BundleManifest struct {
@@ -71,9 +72,9 @@ type Store struct {
 }
 
 var (
-	once       sync.Once
-	cached     *Store
-	cachedErr  error
+	once      sync.Once
+	cached    *Store
+	cachedErr error
 )
 
 // Load verifies the embedded bundle SHA-256 and every contained file digest once.
@@ -96,7 +97,8 @@ func loadAndVerify(archive []byte, expectedSHA string) (*Store, error) {
 	}
 	defer gz.Close()
 
-	tr := tar.NewReader(gz)
+	tr := tar.NewReader(io.LimitReader(gz, 18<<20))
+	total := 0
 	files := make(map[string][]byte)
 	for {
 		hdr, err := tr.Next()
@@ -106,9 +108,13 @@ func loadAndVerify(archive []byte, expectedSHA string) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read asset tar: %w", err)
 		}
-		if hdr.Typeflag != tar.TypeReg {
-			continue
+		if hdr.Typeflag != tar.TypeReg || len(files) >= 128 || hdr.Size < 0 || hdr.Size > 8<<20 || int64(total)+hdr.Size > 16<<20 {
+			return nil, errors.New("invalid bundle entry or size")
 		}
+		if _, dup := files[hdr.Name]; dup || hdr.Name == "" || path.Clean(hdr.Name) != hdr.Name || strings.ContainsAny(hdr.Name, "\\:") {
+			return nil, errors.New("duplicate or invalid bundle path")
+		}
+		total += int(hdr.Size)
 		if strings.HasPrefix(hdr.Name, "/") || strings.Contains(hdr.Name, "..") {
 			return nil, fmt.Errorf("unsafe embedded path: %q", hdr.Name)
 		}
@@ -133,10 +139,13 @@ func loadAndVerify(archive []byte, expectedSHA string) (*Store, error) {
 	if manifest.Schema != "powerbox.installer-bundle/v1" {
 		return nil, fmt.Errorf("unsupported bundle schema: %s", manifest.Schema)
 	}
-	if len(manifest.Files) != manifest.FileCount {
+	if len(manifest.Files) != manifest.FileCount || len(files) != manifest.FileCount+1 || total-len(manifestRaw) != manifest.RawTotalBytes {
 		return nil, fmt.Errorf("bundle file count mismatch: %d != %d", len(manifest.Files), manifest.FileCount)
 	}
 	for name, entry := range manifest.Files {
+		if name == "bundle-manifest.json" {
+			return nil, errors.New("recursive bundle manifest")
+		}
 		raw, exists := files[name]
 		if !exists {
 			return nil, fmt.Errorf("missing embedded asset: %s", name)

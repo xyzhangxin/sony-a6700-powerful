@@ -1,0 +1,206 @@
+{
+  "base": [
+    "app-field",
+    "app-target",
+    "cp-partition",
+    "missing-fl23-reader",
+    "superblock-runtime",
+    "unallocated-blocks"
+  ],
+  "carriers": [
+    {
+      "bytes": 270568,
+      "code": 10022,
+      "route": "direct",
+      "sha256": "c97ed33f593c52f2ea37b1dce68f0dd182bb4f4d744f5625843c1fe31ce95588"
+    },
+    {
+      "bytes": 281320,
+      "code": 10023,
+      "route": "standard",
+      "sha256": "fa7ee0a5236d19eed857fbca0c28bb6e01056d8f87a8c554680624311f8c58ca"
+    },
+    {
+      "bytes": 289944,
+      "code": 10024,
+      "route": "archived",
+      "sha256": "4b681cf0a0fc1d1e83dc137bb65e4cc39f1b2e6ab9ec393a8a2c41c3293f4d2f"
+    },
+    {
+      "bytes": 289832,
+      "code": 10100,
+      "route": "archived",
+      "sha256": "eaf1c975d0bdc6686badabe85aba73fabf10d3fdf82e333f9ed7cd0a0b23532b"
+    }
+  ],
+  "choice_state": "7a734f47e93e380389fd05c6554b662c1fb21ce5e726f992eb19150845d9beb3",
+  "close_state": "af23a96acf56c121374526e6b3456f120fd84db46c749c641610596fc5c59793",
+  "guard_catalog": "d2fc809c9a8451966629473e073a40e3746b5f83ab67f719ab41c38b85eeaf17",
+  "recipe": "c3564bcbaac07b42684c9237abb6b3fda29f41cf0a9e2559565fbe6d48053729",
+  "schema": 4,
+  "setting_tool": "c7f267c627440da2a67628cc8a6c620579dc782df3114800823e91711cd05edb",
+  "settings": {
+    "allowed": {
+      "cine_ei": [
+        "off",
+        "flexible-iso"
+      ],
+      "exposure": [
+        "pasm"
+      ],
+      "ftp": [
+        "off"
+      ],
+      "native_english": [
+        "chinese"
+      ],
+      "shutter": [
+        "off"
+      ],
+      "sound": [
+        "on",
+        "off"
+      ]
+    },
+    "blocked_keys": {
+      "cine_ei": [
+        1131
+      ],
+      "exposure": [
+        369,
+        370,
+        371
+      ],
+      "ftp": [
+        1192,
+        1223
+      ]
+    },
+    "derived": [
+      "ftp_function_internal_state",
+      "ftp_current_connecting_method",
+      "ftp_disconnecting_state"
+    ],
+    "look_active": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "look_slots": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "pairs": [
+      {
+        "current": "off",
+        "feature": "sound",
+        "saved": [
+          "on",
+          "off"
+        ],
+        "shadow": "on",
+        "unrelated": true
+      }
+    ],
+    "preserve_languages": [
+      "english",
+      "other"
+    ],
+    "reset": {
+      "cine_ei": [
+        "cine-ei-quick",
+        "cine-ei"
+      ],
+      "exposure": [
+        "flexible"
+      ],
+      "ftp": [
+        "on"
+      ],
+      "native_english": [],
+      "shutter": [
+        "on"
+      ],
+      "sound": [
+        "electronic-only",
+        "except-shutter"
+      ]
+    }
+  },
+  "slots": [
+    {
+      "bytes": 274732,
+      "code": 10023,
+      "sha256": "858c1cfd08089174777ea2488a222ad0b0bcefaf4de96278a5453989f624db5e"
+    },
+    {
+      "bytes": 283356,
+      "code": 10024,
+      "sha256": "9a34414c83098fa51d1c85e62f6808423635065d8eda5c640deb0e070aa5b13a"
+    },
+    {
+      "bytes": 283756,
+      "code": 10101,
+      "sha256": "45f757a7df4bb04e75bef96071d67f0c9354ddd11ce625ce96d0587e1c88610b"
+    }
+  ],
+  "variants": [
+    {
+      "fields": {
+        "15": "707ef94108e6f9410868fa410284fa4102a4fa410866fc410470fc41048e05420496054204dc054204e4054204c20642088eeb730ae0ed730838f173d46cadab029eadab04a6adab04182ec19001706509010a982f8a4291443771cffbc0b5a5dbb5e95bc25639f111f159a4823f92d55e1cab98aa07d8015b8312be853124c37d0c55745dbe72feb1de80a706dc9b74f19bc1c1699be48647beefc69dc10fcca10c246f2ce92daa84744adca9b05cda88f97652513e986dc631a8c82703b0c77f59bff30be0c64791a7d55163ca0667292914850ab72738211b2efc6d2c4d130d385354730a65bb0a6a762ec9c281852c7292a1e8bfa24b661aa8708b4bc2a3516cc719e892d1240699d685350ef470a06a1016c1a419086c371e4c774827b5bcb034b30c1c394aaad84e4fca9c5bf36f2e68ee828f746f63a5781478c8840802c78cfaffbe90eb6c50a4f7a3f9bef27871c65d461acb95cafdbe7e90da4eaed54c06adde77948ca23ba1086c8c1f596b50a467e6096a85ae67bb72f36e3c3af54fa57f520e518c68059babd9831f19cde05b",
+        "22": "dff800f089f11000",
+        "23": "dff800f08ff11000",
+        "27": "484849f20010",
+        "31": "dff804f000bf11f21000",
+        "32": "dff800f071f21000",
+        "33": "cde90200cde90000264e2d02d81826002e00bfd0f59db0ea",
+        "34": "484a00011001"
+      },
+      "id": "pb-fl23-lut-20261221",
+      "retain_cp": [
+        {
+          "first": "7d79f81657ff2143dc620ecb056093d8214f0d6536375cf139807eabd7939d08",
+          "id": "retained-7d79f816-stock-matrix",
+          "second": "64ceb9aa0279493eff598cc37e024b51e1573f678f73bdaf2c878f6147d9b209"
+        }
+      ],
+      "retain_menu": {
+        "features": [
+          [
+            "shutter",
+            "sound"
+          ]
+        ],
+        "profiles": [
+          "1f391a2e068c39f548b5ce1d15caad5c1b301ff95ee113fed7966ab318ae8d87",
+          "7e8fe32ad7ba703e4ec3b4df663edcc31590991640935d4f0627bd1f5a860579",
+          "c50cd97a713312bc22f398cf764817024b6fcaad386c5ca381b9e9a6c5b26245",
+          "d064ad4912bcc413d5feab1658815a16890ccc927305714508450aaf79664554",
+          "a2ca0d64550bcb4adaaa4ba750b1ccc5a3c1a01de6a354ee75211d3cebf244cc",
+          "5497ca510fa5fb4365f4b6d05036b10732c5a138824c7fa08e8075faa458565b"
+        ]
+      }
+    }
+  ]
+}

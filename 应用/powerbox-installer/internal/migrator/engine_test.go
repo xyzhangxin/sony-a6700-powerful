@@ -19,32 +19,50 @@ import (
 	"github.com/sony-a6700-ftp/powerbox-installer/internal/usb"
 )
 
+// Exact released fingerprints. Never infer a writable version from a stale boot log.
+const state111SHA = "30f71eac5856d1318bf55ff92e5850f393e3bf3916e232bd017b04c5694c1cf7"
+const state1024SHA = "1c1d00e9a40153560526251335729c01dd5356af6db56ba5e47a8c858dcaa78e"
+const state1023SHA = "e1a2ffc5cac39f0e2f74e8711609fae502fabc29d6d51871cfc378cb09d094c4"
+const carrier112SHA = "d9dc9c6eb9089d17ca84512c048c93c5b01e3f879e8499e33c614da50d1dc14b"
+const carrier110SHA = "eaf1c975d0bdc6686badabe85aba73fabf10d3fdf82e333f9ed7cd0a0b23532b"
+const carrier1024SHA = "4b681cf0a0fc1d1e83dc137bb65e4cc39f1b2e6ab9ec393a8a2c41c3293f4d2f"
+const carrier1023SHA = "fa7ee0a5236d19eed857fbca0c28bb6e01056d8f87a8c554680624311f8c58ca"
+const carrier1022SHA = "c97ed33f593c52f2ea37b1dce68f0dd182bb4f4d744f5625843c1fe31ce95588"
+
 // mockCamera emulates an ILCE-6700 FW 2.00 camera across all native ELFs, Backup keys, and CP units.
 type mockCamera struct {
-	eng              *Engine
-	mainSectors      [][]byte
-	fl23Sectors      [][]byte
-	menuSectors      [][][]byte
-	cpUnits          [][]byte
-	settingFL23      []byte
-	settingFL23Tmp   []byte
-	simulate1022     bool
-	simulate1023     bool
-	slotMask         uint64
-	valid1023Slot    bool
-	archiveFails     bool
-	archived         int
-	corruptTemp      bool
-	pbCoreSlotsMask  int64
-	pbMenuMounted    bool
-	pbBootLog        bool
-	pbWifiSession    string
-	pbL1Record       []byte
-	pbBootLogRaw     []byte
-	pbPendingRaw     []byte
-	l1CorruptAfter   bool
-	l1WriteCalls     int
-	identityOverride string
+	eng                        *Engine
+	mainSectors                [][]byte
+	fl23Sectors                [][]byte
+	menuSectors                [][][]byte
+	cpUnits                    [][]byte
+	cpReads, cpWrites, cpSaves int
+	cpReadHook                 func(int, []byte) ([]byte, error)
+	settingFL23                []byte
+	settingFL23Tmp             []byte
+	simulate1022               bool
+	simulate1023               bool
+	simulate1024, simulate110  bool
+	valid111Slot               bool
+	audioShadowZero            bool
+	audioChanges               bool
+	audioResetCount            int
+	slotMask                   uint64
+	valid1023Slot              bool
+	valid1024Slot, swapSlot    bool
+	archiveFails               bool
+	archived                   int
+	corruptTemp                bool
+	pbCoreSlotsMask            int64
+	pbMenuMounted              bool
+	pbBootLog                  bool
+	pbWifiSession              string
+	pbL1Record                 []byte
+	pbBootLogRaw               []byte
+	pbPendingRaw               []byte
+	l1CorruptAfter             bool
+	l1WriteCalls               int
+	identityOverride           string
 
 	// Close-state / choice-state simulated registers
 	backupValues  map[uint32][]byte
@@ -447,6 +465,10 @@ func (s *mockSession) ReadCPUnit(key uint32, expectedBytes int) ([]byte, error) 
 		if spec.Key == key && spec.Bytes == expectedBytes {
 			cp := make([]byte, len(s.cam.cpUnits[i]))
 			copy(cp, s.cam.cpUnits[i])
+			s.cam.cpReads++
+			if s.cam.cpReadHook != nil {
+				return s.cam.cpReadHook(s.cam.cpReads, cp)
+			}
 			return cp, nil
 		}
 	}
@@ -454,6 +476,7 @@ func (s *mockSession) ReadCPUnit(key uint32, expectedBytes int) ([]byte, error) 
 }
 
 func (s *mockSession) WriteCPUnit(key uint32, value []byte) error {
+	s.cam.cpWrites++
 	for i, spec := range s.cam.eng.FL23.Recipe.CPUnits {
 		if spec.Key == key {
 			cp := make([]byte, len(value))
@@ -465,7 +488,7 @@ func (s *mockSession) WriteCPUnit(key uint32, value []byte) error {
 	return errors.New("unknown CP unit")
 }
 
-func (s *mockSession) SaveCP() error { return nil }
+func (s *mockSession) SaveCP() error { s.cam.cpSaves++; return nil }
 
 func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 	cam := s.cam
@@ -545,6 +568,9 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 			copy(cam.settingFL23Tmp[off:off+length], cfg[32:32+length])
 			binary.LittleEndian.PutUint64(rep[16:24], length)
 		case 2: // commit
+			if cam.swapSlot {
+				cam.valid1024Slot, cam.valid1023Slot = true, false
+			}
 			cam.settingFL23 = append([]byte(nil), cam.settingFL23Tmp...)
 			cam.settingFL23Tmp = nil
 		case 6:
@@ -552,7 +578,14 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 			binary.LittleEndian.PutUint64(rep[16:24], cam.slotMask)
 		case 8, 9:
 			binary.LittleEndian.PutUint64(rep[24:32], op)
-			if !cam.valid1023Slot || (op == 9 && (cam.archiveFails || cam.slotMask != 3)) {
+			code, proof := uint64(10023), state1023SHA
+			if cam.valid1024Slot {
+				code, proof = 10024, state1024SHA
+			}
+			if cam.valid111Slot {
+				code, proof = 10101, state111SHA
+			}
+			if !(cam.valid1023Slot || cam.valid1024Slot || cam.valid111Slot) || (op == 9 && (off != code || cam.archiveFails || cam.slotMask != 3)) {
 				binary.LittleEndian.PutUint64(rep[8:16], ^uint64(0))
 				break
 			}
@@ -561,7 +594,7 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 				cam.slotMask = 2
 			}
 			binary.LittleEndian.PutUint64(rep[16:24], cam.slotMask)
-			digest, _ := hex.DecodeString(state1023SHA)
+			digest, _ := hex.DecodeString(proof)
 			copy(rep[32:], digest)
 		case 7:
 			h := sha256.Sum256(cam.settingFL23Tmp)
@@ -571,6 +604,18 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 			binary.LittleEndian.PutUint64(rep[16:24], uint64(len(cam.settingFL23Tmp)))
 			copy(rep[32:64], h[:])
 		case 3: // probe
+			if cam.simulate110 && string(cam.settingFL23) == "fixture110" {
+				binary.LittleEndian.PutUint64(rep[16:24], 289832)
+				digest, _ := hex.DecodeString(carrier110SHA)
+				copy(rep[32:64], digest)
+				break
+			}
+			if cam.simulate1024 && string(cam.settingFL23) == "fixture1024" {
+				binary.LittleEndian.PutUint64(rep[16:24], 289944)
+				digest, _ := hex.DecodeString(carrier1024SHA)
+				copy(rep[32:64], digest)
+				break
+			}
 			if cam.simulate1023 && bytes.Equal(cam.settingFL23, []byte("fixture1023")) {
 				binary.LittleEndian.PutUint64(rep[16:24], 281320)
 				digest, _ := hex.DecodeString(carrier1023SHA)
@@ -747,8 +792,13 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 					rep[off+9] = byte(v)
 				} else {
 					binary.LittleEndian.PutUint32(rep[off+8:off+12], v)
-					binary.LittleEndian.PutUint32(rep[off+12:off+16], v)
+					if fld.ID != 0x69a || !cam.audioShadowZero {
+						binary.LittleEndian.PutUint32(rep[off+12:off+16], v)
+					}
 				}
+			}
+			if cam.audioChanges {
+				cam.audioShadowZero = false
 			}
 			return rep, nil
 		case 76:
@@ -758,6 +808,7 @@ func (s *mockSession) Invoke(elf, cfg []byte) ([]byte, error) {
 				cam.runtimeParams[0x5a5] = 1
 				cam.backupValues[0x02cf03e0] = []byte{1}
 			case 2: // sound -> on (0)
+				cam.audioResetCount++
 				cam.runtimeParams[0x69a] = 0
 				cam.backupValues[0x02cf048b] = []byte{0}
 			case 3: // shutter -> off (1)
@@ -1204,6 +1255,7 @@ func TestHostStatusSeparatesUSBFromLockAndRecovers(t *testing.T) {
 }
 
 func TestReleased1023RepairUpgrade(t *testing.T) {
+	t.Setenv("A6700_STATE_DIR", t.TempDir())
 	eng, err := NewEngine(nil, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1218,7 +1270,7 @@ func TestReleased1023RepairUpgrade(t *testing.T) {
 	cam.settingFL23 = []byte("fixture1023")
 	ins, err := eng.Inspect(nil)
 	if err != nil || ins.RecommendedAction != "repair_upgrade" || ins.CarrierMatchesTarget ||
-		ins.TargetCoreVersion != "1.0.24" {
+		ins.TargetCoreVersion != "1.1.2" {
 		t.Fatalf("released 1.0.23 incorrectly classified: %+v %v", ins, err)
 	}
 	r, err := eng.Execute("upgrade_1022", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil)
@@ -1260,8 +1312,9 @@ func TestReleased1023RepairUpgrade(t *testing.T) {
 }
 
 func TestRepairCheckpoints(t *testing.T) {
-	for _, scenario := range []string{"temp", "archive", "readback", "archived", "committed", "ordinary", "confirmed"} {
+	for _, scenario := range []string{"temp", "archive", "readback", "archived", "committed", "ordinary", "confirmed", "confirmed1024", "swap"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Setenv("A6700_STATE_DIR", t.TempDir())
 			eng, err := NewEngine(nil, t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -1286,6 +1339,10 @@ func TestRepairCheckpoints(t *testing.T) {
 			default:
 				cam.settingFL23 = []byte("fixture1023")
 				cam.archiveFails = scenario == "archive"
+				cam.swapSlot = scenario == "swap"
+				if scenario == "confirmed1024" {
+					cam.valid1023Slot, cam.valid1024Slot = false, true
+				}
 				cam.corruptTemp = scenario == "temp"
 				cam.l1CorruptAfter = scenario == "readback"
 				if scenario == "ordinary" {
@@ -1303,14 +1360,14 @@ func TestRepairCheckpoints(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch scenario {
-			case "temp", "archive", "readback":
+			case "temp", "archive", "readback", "swap":
 				if err == nil || r.Verified || r.ColdRebootTriggered || r.Status != "UNCERTAIN" {
 					t.Fatalf("unsafe failure %+v", r)
 				}
 				if scenario == "temp" && string(cam.settingFL23) != "fixture1023" {
 					t.Fatal("committed invalid temporary file")
 				}
-				if scenario == "archive" && (r.SettingFileAfter == nil || cam.archived != 0) {
+				if (scenario == "archive" || scenario == "swap") && (r.SettingFileAfter == nil || cam.archived != 0) {
 					t.Fatal("missing partial result")
 				}
 				if scenario != "readback" && cam.l1WriteCalls != 0 {
@@ -1326,7 +1383,7 @@ func TestRepairCheckpoints(t *testing.T) {
 				if err != nil || !r.Verified || !r.ColdRebootTriggered || !bytes.Equal(cam.settingFL23, eng.PB.Carrier) {
 					t.Fatalf("repair %+v %v", r, err)
 				}
-				if (cam.archived == 1) != (scenario == "committed" || scenario == "confirmed") || (cam.l1WriteCalls == 1) != (scenario != "ordinary") {
+				if (cam.archived == 1) != (scenario == "committed" || scenario == "confirmed" || scenario == "confirmed1024") || (cam.l1WriteCalls == 1) != (scenario != "ordinary") {
 					t.Fatal("unexpected write set")
 				}
 			}
@@ -1335,6 +1392,7 @@ func TestRepairCheckpoints(t *testing.T) {
 }
 
 func TestUpgrade1022(t *testing.T) {
+	t.Setenv("A6700_STATE_DIR", t.TempDir())
 	eng, err := NewEngine(nil, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1403,6 +1461,7 @@ func TestUpgrade1022(t *testing.T) {
 }
 
 func TestMigrateWithExt2FreeBlockResidue(t *testing.T) {
+	t.Setenv("A6700_STATE_DIR", t.TempDir())
 	eng, err := NewEngine(nil, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1610,5 +1669,185 @@ func TestL1WatchdogBypassDetectionRecoveryAndDiagnostics(t *testing.T) {
 	uncRes, err := eng.Execute("recover_l1", ExecuteOptions{ExpectedIdentity: ins.IdentitySHA256}, nil)
 	if err == nil || uncRes.Status != "UNCERTAIN" || uncRes.Verified || uncRes.ColdRebootTriggered {
 		t.Fatalf("expected UNCERTAIN without cold reboot on readback mismatch, got %+v err=%v", uncRes, err)
+	}
+}
+
+func TestSilentModeMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name, feature, want string
+		value, saved        byte
+		shadowZero          bool
+	}{
+		{"unrelated", "shutter", "migrate", 3, 0, true},
+		{"sound", "sound", "migrate", 3, 0, true},
+		{"full", "all", "migrate", 3, 0, true},
+		{"saved-off", "sound", "migrate", 3, 3, true},
+		{"extended", "sound", "prepare_required", 3, 1, true},
+		{"unstable", "sound", "blocked", 3, 0, true},
+		{"invalid", "sound", "blocked", 3, 4, true},
+		{"original-off", "sound", "migrate", 3, 3, false},
+		{"saved-mismatch", "sound", "prepare_required", 3, 0, false},
+		{"not-silent", "shutter", "blocked", 1, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("A6700_STATE_DIR", dir)
+			eng, err := NewEngine(nil, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cam := newPureStockMockCamera(t, eng)
+			eng.Driver = cam
+			if tc.feature == "all" {
+				cam.enableLegacyMainFeatures("ftp", "shutter", "exposure", "native_english", "sound")
+				cam.enableLegacyFL23Full(true)
+				cam.runtimeParams[0x6b2] = 0
+				cam.backupValues[0x02cf04a0] = []byte{0}
+			} else {
+				cam.enableLegacyMainFeatures(tc.feature)
+			}
+			cam.runtimeParams[0x69a] = uint32(tc.value)
+			cam.backupValues[0x02cf048b] = []byte{tc.saved}
+			cam.audioShadowZero = tc.shadowZero
+			cam.audioChanges = tc.name == "unstable"
+			r, err := eng.Inspect(nil)
+			if err != nil || r.RecommendedAction != tc.want {
+				t.Fatal(r, err)
+			}
+			if tc.want != "migrate" {
+				if tc.name == "extended" && r.CloseChecks.Rows[0].ReasonCode != "silent_audio_extended" {
+					t.Fatal(r)
+				}
+				if tc.name == "unstable" {
+					cam.audioShadowZero = true
+				}
+				b, err := eng.Execute("migrate", ExecuteOptions{}, nil)
+				if err == nil || b.WriteAttempted || b.ColdRebootTriggered || cam.audioResetCount != 0 {
+					t.Fatal(b, err)
+				}
+				if _, err := os.Stat(filepath.Join(b.RunDirectory, "write-intent.json")); !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if tc.shadowZero && tc.feature == "sound" {
+				if r.CloseChecks.Rows[0].ReasonCode != "preserve_silent_audio" || r.CloseChecks.Rows[0].Target != r.CloseChecks.Rows[0].Saved || len(r.CloseChecks.NeedsReset) != 0 {
+					t.Fatal(r)
+				}
+				cam.backupValues[0x02cf048b] = []byte{2}
+				blocked, err := eng.Execute("migrate", ExecuteOptions{}, nil)
+				if err == nil || blocked.WriteAttempted {
+					t.Fatal("stale inspection accepted")
+				}
+				cam.backupValues[0x02cf048b] = []byte{tc.saved}
+			}
+			res, err := eng.Execute("migrate", ExecuteOptions{}, nil)
+			if err != nil || !res.Verified || cam.audioResetCount != 0 || cam.backupValues[0x02cf048b][0] != tc.saved {
+				t.Fatal(res, err)
+			}
+		})
+	}
+}
+
+func TestReleased1024Upgrade(t *testing.T) {
+	for _, mask := range []uint64{0, 2, 4} {
+		dir := t.TempDir()
+		t.Setenv("A6700_STATE_DIR", dir)
+		e, err := NewEngine(nil, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := newPureStockMockCamera(t, e)
+		e.Driver = c
+		if _, err = e.Execute("install", ExecuteOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		c.settingFL23 = []byte("fixture1024")
+		c.simulate1024 = true
+		c.slotMask = mask
+		c.valid1023Slot = mask == 2
+		i, err := e.Inspect(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := e.Execute("repair_upgrade", ExecuteOptions{ExpectedIdentity: i.IdentitySHA256}, nil)
+		if mask == 4 {
+			if err == nil || r.WriteAttempted {
+				t.Fatal(r, err)
+			}
+		} else if err != nil || !r.Verified || c.archived != 0 || !bytes.Equal(c.settingFL23, e.PB.Carrier) {
+			t.Fatal(r, err)
+		}
+	}
+}
+
+func TestDesktopOfflinePreference(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("A6700_STATE_DIR", dir)
+	eng, err := NewDesktopEngine(nil, dir, true)
+	if err != nil || eng.ComponentStatus != "内置" || !eng.AutoCheckEnabled() || eng.PB.CarrierInfo.CarrierSHA256 != carrier112SHA {
+		t.Fatal("offline startup", err)
+	}
+	if err = eng.SetAutoCheck(false); err != nil {
+		t.Fatal(err)
+	}
+	next, err := NewDesktopEngine(nil, dir, false)
+	if err != nil || next.ComponentStatus != "内置" || next.AutoCheckEnabled() || next.Store.BundleSHA256 != eng.Store.BundleSHA256 {
+		t.Fatal("offline setting not preserved", err)
+	}
+	if err = next.SetAutoCheck(true); err != nil || !next.AutoCheckEnabled() {
+		t.Fatal("failed to enable updates", err)
+	}
+}
+
+func TestSilentStockStaysInstall(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("A6700_STATE_DIR", dir)
+	e, err := NewEngine(nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newPureStockMockCamera(t, e)
+	e.Driver = c
+	c.runtimeParams[0x69a] = 3
+	c.backupValues[0x02cf048b] = []byte{0}
+	c.audioShadowZero = true
+	r, err := e.Inspect(nil)
+	if err != nil || r.Mode != ModeStock || r.RecommendedAction != "install" || r.CloseChecks != nil {
+		t.Fatal(r, err)
+	}
+}
+
+func TestUpgradeTo112(t *testing.T) {
+	for _, wireless := range []bool{false, true} {
+		dir := t.TempDir()
+		t.Setenv("A6700_STATE_DIR", dir)
+		e, err := NewEngine(nil, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := newPureStockMockCamera(t, e)
+		e.Driver = c
+		if _, err = e.Execute("install", ExecuteOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if wireless {
+			c.settingFL23, c.simulate1024 = []byte("fixture1024"), true
+			c.slotMask, c.valid111Slot = 3, true
+		} else {
+			c.settingFL23, c.simulate110 = []byte("fixture110"), true
+		}
+		i, err := e.Inspect(nil)
+		if err != nil || i.RecommendedAction != "repair_upgrade" || i.TargetCoreVersion != "1.1.2" || (i.slot.Code == 10101) != wireless {
+			t.Fatal(i, err)
+		}
+		r, err := e.Execute("repair_upgrade", ExecuteOptions{ExpectedIdentity: i.IdentitySHA256}, nil)
+		if err != nil || !r.Verified || (c.archived == 1) != wireless || !bytes.Equal(c.settingFL23, e.PB.Carrier) {
+			t.Fatal(r, err)
+		}
+		after, err := e.Inspect(nil)
+		if err != nil || after.RecommendedAction != "open_market" {
+			t.Fatal(after, err)
+		}
 	}
 }

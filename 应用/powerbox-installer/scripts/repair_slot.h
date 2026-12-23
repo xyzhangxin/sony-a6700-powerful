@@ -1,5 +1,5 @@
-/* Included in the installer setting helper only. No caller-supplied path,
- * version or digest. Never reset the A/B directory, shell or menu data. */
+/* Included in the installer setting helper only. No caller-supplied path or
+ * digest. The requested code only selects an approved row. Never reset the A/B directory, shell or menu data. */
 #define CORE_DIR "/setting/pb/core"
 #define STATE CORE_DIR "/state.bin"
 #define BACKUP CORE_DIR "/state.1023.bak"
@@ -32,12 +32,23 @@ static int matches(const char *path, u64 size, const u8 *expected) {
     return ok;
 }
 
-static long confirmed_slot(int retire, u64 *out) {
+/* The historical backup name is part of the on-device format. Never
+ * replace an existing archive, including one made by an older helper. */
+static long confirmed_slot(u64 retire_code, u64 *out) {
     int archived = absent(STATE);
-    if (!absent(CORE_DIR "/pending.a1") || !absent(archived ? STATE : BACKUP) ||
-        !matches(archived ? BACKUP : STATE, 128, state_digest) ||
-        !matches(CORE_DIR "/confirmed.a1", 274732, runtime_digest)) return -74;
-    if (retire) {
+    if (!absent(CORE_DIR "/pending.a1") || !absent(archived ? STATE : BACKUP))
+        return -74;
+    const struct Slot *slot = 0;
+    for (u32 i = 0; i < sizeof(slots_approved) / sizeof(slots_approved[0]); ++i) {
+        const struct Slot *candidate = &slots_approved[i];
+        if (retire_code && candidate->code != retire_code) continue;
+        if (matches(archived ? BACKUP : STATE, 128, candidate->state)) {
+            slot = candidate;
+            break;
+        }
+    }
+    if (!slot || !matches(CORE_DIR "/confirmed.a1", slot->bytes, slot->runtime)) return -74;
+    if (retire_code) {
         if (archived || !matches(DSTP, target_size, target_digest)) return -16;
         long fd = sc(56, -100, (long)CORE_DIR, 0x24000, 0);
         if (fd < 0) return fd;
@@ -48,6 +59,6 @@ static long confirmed_slot(int retire, u64 *out) {
         archived = 1;
     }
     out[2] = archived ? 2 : 3;
-    for (u32 i = 0; i < 32; ++i) rep_buf[32+i] = state_digest[i];
+    for (u32 i = 0; i < 32; ++i) rep_buf[32+i] = slot->state[i];
     return 0;
 }

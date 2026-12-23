@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sony-a6700-ftp/powerbox-installer/internal/assets"
@@ -58,7 +59,15 @@ type CPUnitSpec struct {
 	Edits        []CPUnitEdit `json:"edits"`
 }
 
+type FL23Guard struct {
+	Device         int    `json:"device"`
+	DeviceOffset   uint64 `json:"device_offset"`
+	SHA256         string `json:"sha256"`
+	IgnoredOffsets []int  `json:"ignored_offsets"`
+}
+
 type FL23Recipe struct {
+	Guards        []FL23Guard  `json:"guards"`
 	Model         string       `json:"model"`
 	Firmware      string       `json:"firmware"`
 	ProfileSHA256 string       `json:"profile_sha256"`
@@ -91,13 +100,13 @@ type FL23Manifest struct {
 }
 
 type MenuUIPartManifest struct {
-	Part          string         `json:"part"`
-	ProfileSHA256 string         `json:"profile_sha256"`
-	SectorCount   int            `json:"sector_count"`
-	Devices       []string       `json:"devices"`
-	InodeSize     int            `json:"inode_size,omitempty"`
-	Volatile      [][]int        `json:"volatile_fields,omitempty"`
-	Entries       []MenuUIEntry  `json:"entries"`
+	Part          string            `json:"part"`
+	ProfileSHA256 string            `json:"profile_sha256"`
+	SectorCount   int               `json:"sector_count"`
+	Devices       []string          `json:"devices"`
+	InodeSize     int               `json:"inode_size,omitempty"`
+	Volatile      [][]int           `json:"volatile_fields,omitempty"`
+	Entries       []MenuUIEntry     `json:"entries"`
 	Files         map[string]string `json:"files"`
 }
 
@@ -118,16 +127,18 @@ type MenuUIPart struct {
 }
 
 type FL23Bundle struct {
-	Recipe              FL23Recipe
-	Manifest            FL23Manifest
-	FileSpecs           map[int]CarrierSpec
-	KnownCarrierBySHA   map[string]CarrierSpec
-	ReaderELF           []byte
-	WriterELF           []byte
-	FilesELF            []byte
-	CustomSoundReader   []byte
-	CustomSoundWriter   []byte
-	MenuUIParts         []MenuUIPart
+	LookActive, LookSlots []int
+	Diagnostics           *Diagnostics `json:"-"`
+	Recipe                FL23Recipe
+	Manifest              FL23Manifest
+	FileSpecs             map[int]CarrierSpec
+	KnownCarrierBySHA     map[string]CarrierSpec
+	ReaderELF             []byte
+	WriterELF             []byte
+	FilesELF              []byte
+	CustomSoundReader     []byte
+	CustomSoundWriter     []byte
+	MenuUIParts           []MenuUIPart
 }
 
 func LoadFL23Bundle(store *assets.Store) (*FL23Bundle, error) {
@@ -173,6 +184,9 @@ func LoadFL23Bundle(store *assets.Store) (*FL23Bundle, error) {
 		}
 	}
 
+	if err := validateCPUnits(recipe.CPUnits); err != nil {
+		return nil, err
+	}
 	mRaw, err := store.Read("legacy/fl23/manifest.json")
 	if err != nil {
 		return nil, err
@@ -495,18 +509,23 @@ func (f *FL23Bundle) ReadBlocks(sess usb.CameraSession) ([][]byte, error) {
 	nonce := randomNonce16()
 	req, err := BuildTransactionRequest(f.Recipe.ProfileSHA256, nonce, nil, nil, nil)
 	if err != nil {
+		f.Diagnostics.Native("fl23.read", "request", nil, err)
 		return nil, err
 	}
 	raw, err := sess.Invoke(f.ReaderELF, req)
 	if err != nil {
+		f.Diagnostics.Native("fl23.read", "invoke", nil, err)
 		return nil, err
 	}
-	res, err := ParseTransactionResponse(raw, nonce, len(f.Recipe.Entries))
+	res, err := f.Recipe.ParseResponse(f.Diagnostics, "fl23", raw, nonce, nil)
 	if err != nil {
 		return nil, err
 	}
 	if res.Status != 0 {
 		return nil, fmt.Errorf("读取 68 个 FL23/基座扇区失败：%s", res.ErrorText)
+	}
+	if f.Diagnostics != nil {
+		f.Diagnostics.Recipe("fl23", f.Recipe, f.Masks(), res.Sectors)
 	}
 	return res.Sectors, nil
 }
@@ -515,13 +534,15 @@ func (f *FL23Bundle) WriteBlocks(sess usb.CameraSession, before, after [][]byte)
 	nonce := randomNonce16()
 	req, err := BuildTransactionRequest(f.Recipe.ProfileSHA256, nonce, before, after, f.Masks())
 	if err != nil {
+		f.Diagnostics.Native("fl23.write", "request", nil, err)
 		return err
 	}
 	raw, err := sess.Invoke(f.WriterELF, req)
 	if err != nil {
+		f.Diagnostics.Native("fl23.write", "invoke", nil, err)
 		return err
 	}
-	res, err := ParseTransactionResponse(raw, nonce, 0)
+	res, err := f.Recipe.ParseResponse(f.Diagnostics, "fl23", raw, nonce, before)
 	if err != nil {
 		return err
 	}
@@ -593,36 +614,22 @@ func (f *FL23Bundle) FileOp(sess usb.CameraSession, op uint32, offset, length ui
 	}, nil
 }
 
-// ReadCPUnits reads and double-verifies all FL23 CP parameter groups.
+// ReadCPUnits is the legacy migration path. Install-only exceptions never
+// change the list of valid preimages or the bytes eligible for restoration.
 func (f *FL23Bundle) ReadCPUnits(sess usb.CameraSession) ([][]byte, bool, bool, error) {
-	units := make([][]byte, len(f.Recipe.CPUnits))
-	allOriginal := true
-	allEnabled := true
-	for i, spec := range f.Recipe.CPUnits {
-		a, err := sess.ReadCPUnit(spec.Key, spec.Bytes)
-		if err != nil {
-			return nil, false, false, err
-		}
-		b, err := sess.ReadCPUnit(spec.Key, spec.Bytes)
-		if err != nil {
-			return nil, false, false, err
-		}
-		if !bytes.Equal(a, b) {
-			return nil, false, false, fmt.Errorf("FL23 CP 参数组 %d 连续两次读取不一致", i)
-		}
-		h := sha256Hex(a)
-		if h != spec.BeforeSHA256 && h != spec.AfterSHA256 {
-			return nil, false, false, fmt.Errorf("FL23 CP 参数组 %d 摘要不属于已验证版本 (%s)", i, h[:16])
-		}
-		if h != spec.BeforeSHA256 {
-			allOriginal = false
-		}
-		if h != spec.AfterSHA256 {
-			allEnabled = false
-		}
-		units[i] = a
+	units, pair, err := f.ReadStableCP(sess, "inspect")
+	if err != nil {
+		return nil, false, false, err
 	}
-	return units, allOriginal, allEnabled, nil
+	original, enabled := true, true
+	for i, spec := range f.Recipe.CPUnits {
+		if pair[i] != spec.BeforeSHA256 && pair[i] != spec.AfterSHA256 {
+			return nil, false, false, fmt.Errorf("FL23 CP 参数组 %d 摘要不属于已验证版本 (%s)", i, pair[i][:16])
+		}
+		original = original && pair[i] == spec.BeforeSHA256
+		enabled = enabled && pair[i] == spec.AfterSHA256
+	}
+	return units, original, enabled, nil
 }
 
 // CheckAPStockCreativeLooks verifies neither the active look nor any custom/MR slot selects FL2/FL3.
@@ -647,11 +654,12 @@ func (f *FL23Bundle) CheckAPStockCreativeLooks(sess usb.CameraSession) (map[uint
 		}
 		vals[sp.key] = v
 		if sp.width == 1 {
-			limit := byte(9)
+			allowed := f.LookSlots
 			if sp.key == 0x02cf036f {
-				limit = 15
+				allowed = f.LookActive
 			}
-			if v[0] > limit {
+			if !slices.Contains(allowed, int(v[0])) {
+				f.Diagnostics.Add(Check{Scope: "setting", Kind: "look", State: "out_of_range", Values: map[string]int64{"key": int64(sp.key), "value": int64(v[0]), "approved_count": int64(len(allowed))}})
 				return nil, errors.New("当前创意外观或自定义外观/MR 槽仍选用了 FL2/FL3；请先在相机中切回原厂外观（如 ST），再迁移。")
 			}
 		}
@@ -681,6 +689,7 @@ func (f *FL23Bundle) RestoreCPUnitsToStock(sess usb.CameraSession, units [][]byt
 			continue
 		}
 		fresh, err := sess.ReadCPUnit(spec.Key, spec.Bytes)
+		f.Diagnostics.cp(spec, "prewrite", fresh, err)
 		if err != nil || !bytes.Equal(fresh, cur) {
 			return fmt.Errorf("FL23 CP 参数组 %d 写前发生变化", i)
 		}
@@ -699,6 +708,7 @@ func (f *FL23Bundle) RestoreCPUnitsToStock(sess usb.CameraSession, units [][]byt
 			return err
 		}
 		check, err := sess.ReadCPUnit(spec.Key, spec.Bytes)
+		f.Diagnostics.cp(spec, "readback", check, err)
 		if err != nil || !bytes.Equal(check, target) {
 			return fmt.Errorf("FL23 CP 参数组 %d 写后独立回读失败", i)
 		}
@@ -714,10 +724,15 @@ func (f *FL23Bundle) RestoreCPUnitsToStock(sess usb.CameraSession, units [][]byt
 	if err != nil {
 		return err
 	}
+	var changed bool
 	for k, v := range apBefore {
 		if !bytes.Equal(apAfter[k], v) {
-			return errors.New("FL23 CP 恢复改变了原有外观/MR 设置")
+			f.Diagnostics.Add(Check{Scope: "setting", Kind: "look", Field: fmt.Sprintf("key_%08x", k), State: "changed", Length: len(v)})
+			changed = true
 		}
+	}
+	if changed {
+		return errors.New("FL23 CP 恢复改变了原有外观/MR 设置")
 	}
 	return nil
 }
@@ -730,17 +745,21 @@ func (f *FL23Bundle) InspectMenuUI(sess usb.CameraSession) (string, [][][]byte, 
 		nonce := randomNonce16()
 		req, err := BuildTransactionRequest(part.Manifest.ProfileSHA256, nonce, nil, nil, nil)
 		if err != nil {
+			f.Diagnostics.Native(fmt.Sprintf("menu.%d.read", pi), "request", nil, err)
 			return "", nil, err
 		}
 		raw, err := sess.Invoke(part.ReaderELF, req)
 		if err != nil {
+			f.Diagnostics.Native(fmt.Sprintf("menu.%d.read", pi), "invoke", nil, err)
 			return "", nil, err
 		}
 		res, err := ParseTransactionResponse(raw, nonce, part.Manifest.SectorCount)
+		f.Diagnostics.Native(fmt.Sprintf("menu.%d.read", pi), "response", res, err)
 		if err != nil || res.Status != 0 {
 			return "", nil, fmt.Errorf("读取自定义快门声菜单 UI 分片 %s 失败", part.Name)
 		}
 		snapshots[pi] = res.Sectors
+		var firstErr error
 		for ei, entry := range part.Manifest.Entries {
 			sec := res.Sectors[ei]
 			norm := make([]byte, SectorSize)
@@ -756,8 +775,17 @@ func (f *FL23Bundle) InspectMenuUI(sess usb.CameraSession) (string, [][][]byte, 
 				}
 				norm = zeroInodeTimes(norm, part.Manifest.InodeSize, fields)
 			}
+			if f.Diagnostics != nil {
+				c := position(fmt.Sprintf("menu.%d", pi), "unmanaged", "mismatch", part.Manifest.Devices, entry.Device, ei, entry.DeviceOffset)
+				f.Diagnostics.unmanaged(c, norm, entry.UnmanagedSHA256)
+				f.Diagnostics.edits(c, sec, entry.Edits, false)
+			}
+			if firstErr != nil {
+				continue
+			}
 			if sha256Hex(norm) != entry.UnmanagedSHA256 {
-				return "", nil, fmt.Errorf("自定义快门声菜单 UI 分片 %s 扇区 %d 非目标字节不符", part.Name, ei)
+				firstErr = fmt.Errorf("自定义快门声菜单 UI 分片 %s 扇区 %d 非目标字节不符", part.Name, ei)
+				continue
 			}
 			for _, ed := range entry.Edits {
 				actual := sec[ed.Offset : ed.Offset+len(ed.Disabled)]
@@ -766,9 +794,13 @@ func (f *FL23Bundle) InspectMenuUI(sess usb.CameraSession) (string, [][][]byte, 
 				} else if bytes.Equal(actual, ed.Disabled) {
 					allEn = false
 				} else {
-					return "", nil, fmt.Errorf("自定义快门声菜单 UI 分片 %s 扇区 %d 出现未知状态", part.Name, ei)
+					firstErr = fmt.Errorf("自定义快门声菜单 UI 分片 %s 扇区 %d 出现未知状态", part.Name, ei)
+					break
 				}
 			}
+		}
+		if firstErr != nil {
+			return "", nil, firstErr
 		}
 	}
 	if allDis {
@@ -812,13 +844,16 @@ func (f *FL23Bundle) CloseMenuUIToStock(sess usb.CameraSession) error {
 		nonce := randomNonce16()
 		req, err := BuildTransactionRequest(part.Manifest.ProfileSHA256, nonce, before, after, masks)
 		if err != nil {
+			f.Diagnostics.Native(fmt.Sprintf("menu.%d.write", pi), "request", nil, err)
 			return err
 		}
 		raw, err := sess.Invoke(part.WriterELF, req)
 		if err != nil {
+			f.Diagnostics.Native(fmt.Sprintf("menu.%d.write", pi), "invoke", nil, err)
 			return err
 		}
 		res, err := ParseTransactionResponse(raw, nonce, 0)
+		f.Diagnostics.Native(fmt.Sprintf("menu.%d.write", pi), "response", res, err)
 		if err != nil || res.Status != 0 {
 			return fmt.Errorf("恢复自定义快门声菜单 UI 分片 %s 失败", part.Name)
 		}
@@ -941,9 +976,11 @@ func (f *FL23Bundle) WipeCSND(sess usb.CameraSession) error {
 	copy(req[8:24], nonce)
 	raw, err := sess.Invoke(f.CustomSoundWriter, req)
 	if err != nil {
+		f.Diagnostics.Native("sound.wipe", "invoke", nil, err)
 		return err
 	}
 	res, err := ParseTransactionResponse(raw, nonce, 0)
+	f.Diagnostics.Native("sound.wipe", "response", res, err)
 	if err != nil || res.Status != 0 {
 		return fmt.Errorf("清理 /setting/csnd 失败：%v", err)
 	}
@@ -959,9 +996,11 @@ func (f *FL23Bundle) ClearPendingAutoload(sess usb.CameraSession) error {
 	copy(req[8:24], nonce)
 	raw, err := sess.Invoke(f.CustomSoundWriter, req)
 	if err != nil {
+		f.Diagnostics.Native("sound.clear", "invoke", nil, err)
 		return err
 	}
 	res, err := ParseTransactionResponse(raw, nonce, 0)
+	f.Diagnostics.Native("sound.clear", "response", res, err)
 	if err != nil || res.Status != 0 {
 		return fmt.Errorf("清理自定义快门声开机锁残留失败：%v", err)
 	}

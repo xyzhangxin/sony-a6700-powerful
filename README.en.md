@@ -4,23 +4,21 @@
 
 A personal research project on Sony A6700 firmware, the USB maintenance protocol, and the wireless PowerBox plugin base. Not affiliated with Sony.
 
-[Download PowerBox Installer 1.0.7 (Recommended · Latest)](https://pb.susukele.com/) · [PowerBox Wireless Web Console](https://pb.susukele.com) · [Powerful6700 Website](https://6700.susukele.com/en/) · [Application Guide](应用/README.en.md)
+[Download PowerBox Installer 1.1.0 (Recommended · Latest)](https://pb.susukele.com/) · [PowerBox Wireless Web Console](https://pb.susukele.com) · [Powerful6700 Website](https://6700.susukele.com/en/) · [Application Guide](应用/README.en.md)
 
-## PowerBox Installer 1.0.7 · Core 1.0.24
+## PowerBox Installer 1.1.0 · Core 1.1.2
 
-For **Sony ILCE-6700 firmware 2.00** only. Download the [installer](https://pb.susukele.com/) for Windows 10/11 x64 or Apple Silicon Macs running macOS 13 or later. Extract the archive before opening the app.
+For **Sony ILCE-6700 firmware 2.00**. Download the Windows 10/11 x64 or macOS 13+ Apple Silicon build from the [website](https://pb.susukele.com/) and extract the whole archive.
 
-- If the PowerBox menu disappears or Wi-Fi is unavailable, connect the camera by USB in Mass Storage mode. Once the installer recognizes a supported 1.0.22 or 1.0.23 installation, select the one-click upgrade. Installed plugins and settings are preserved.
-- With a working wireless connection on 1.0.23, you can also update the core in the [web console](https://pb.susukele.com/online/). Use USB for first-time installation or migration from Powerful6700.
-- Wait for the completion screen before disconnecting USB. After restart, check the version and installed plugins under Setup → PowerBox. Recovery may pause plugins for one boot. If so, let startup finish and restart normally.
+- The installer improves USB detection, silent mode compatibility and migration, and checks for signed component updates. If a write is interrupted or service exit is unconfirmed, leave the camera connected and powered. Send a report through Feedback before retrying.
+- Manage features and advanced settings in native seven-row menus. Follow the Wi-Fi guide, use manual connection if discovery fails and check the custom slot after the first LUT write. Follow the on-screen instructions for cold restarts.
+- Copy the agent instructions under [Developer skills](https://pb.susukele.com/#plugin-kit) to build and test plugins locally. Only import trusted plugins in developer mode.
 
-The web console supports custom `.cube` LUT imports. Developer mode supports personally signed plugins. Verify the developer key on the camera before first use. Update plugins separately in the marketplace.
-
-[Release notes and matching source](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
+[Release notes and source](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0)
 
 ## Powerful6700 (Classic USB Desktop App)
 
-Powerful6700 inspects camera state over the USB maintenance interface and enables or restores supported features from a desktop app (previous releases remain available under [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Existing Powerful6700 users can migrate directly to PowerBox 1.0.7 in one click.
+Powerful6700 inspects camera state over the USB maintenance interface and enables or restores supported features from a desktop app (previous releases remain available under [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Existing Powerful6700 users can migrate directly to PowerBox 1.1.0 in one click.
 
 [![Powerful6700 website](图片/官网首页-English.png)](https://6700.susukele.com/en/)
 

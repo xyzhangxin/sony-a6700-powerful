@@ -126,6 +126,7 @@ type MinimalBasePlan struct {
 }
 
 type Installer struct {
+	Diagnostics    *legacy.Diagnostics `json:"-"`
 	Meta           assets.PowerBoxMeta
 	Carrier        []byte
 	CarrierInfo    CarrierInfo
@@ -299,6 +300,17 @@ func (ins *Installer) SettingFileOp(sess usb.CameraSession, op uint64, offset ui
 	}
 	errVal := int64(binary.LittleEndian.Uint64(raw[8:16]))
 	sizeVal := int64(binary.LittleEndian.Uint64(raw[16:24]))
+	if ins.Diagnostics != nil && (errVal != 0 || op == 3 || op == 6 || op == 7 || op == 8 || op == 9) {
+		c := legacy.Check{Scope: "carrier", Kind: "file_op", State: "observed", Values: map[string]int64{"op": int64(op), "offset": int64(offset), "errno": errVal, "result": sizeVal}}
+		if errVal == 0 && (op == 3 || op == 7) {
+			c.Values["expected_bytes"] = int64(len(ins.Carrier))
+			c.State = "different"
+			if hex.EncodeToString(raw[32:64]) == ins.CarrierInfo.CarrierSHA256 {
+				c.State = "target"
+			}
+		}
+		ins.Diagnostics.Add(c)
+	}
 	return SettingFileState{
 		Err:    errVal,
 		Bytes:  sizeVal,
@@ -687,18 +699,23 @@ func (ins *Installer) ReadBaseBlocks(sess usb.CameraSession) ([][]byte, error) {
 	_, _ = rand.Read(nonce)
 	req, err := legacy.BuildTransactionRequest(ins.BaseRecipe.ProfileSHA256, nonce, nil, nil, nil)
 	if err != nil {
+		ins.Diagnostics.Native("base.read", "request", nil, err)
 		return nil, err
 	}
 	raw, err := sess.Invoke(ins.BaseReaderELF, req)
 	if err != nil {
+		ins.Diagnostics.Native("base.read", "invoke", nil, err)
 		return nil, err
 	}
-	res, err := legacy.ParseTransactionResponse(raw, nonce, len(ins.BaseRecipe.Entries))
+	res, err := ins.BaseRecipe.ParseResponse(ins.Diagnostics, "base", raw, nonce, nil)
 	if err != nil {
 		return nil, err
 	}
 	if res.Status != 0 {
 		return nil, fmt.Errorf("PowerBox 基座 13 扇区守卫校验未通过：%s", res.ErrorText)
+	}
+	if ins.Diagnostics != nil {
+		ins.Diagnostics.Recipe("base", ins.BaseRecipe, ins.baseMasks(), res.Sectors)
 	}
 	return res.Sectors, nil
 }
@@ -709,13 +726,15 @@ func (ins *Installer) WriteBaseBlocks(sess usb.CameraSession, before, after [][]
 	_, _ = rand.Read(nonce)
 	req, err := legacy.BuildTransactionRequest(ins.BaseRecipe.ProfileSHA256, nonce, before, after, ins.baseMasks())
 	if err != nil {
+		ins.Diagnostics.Native("base.write", "request", nil, err)
 		return err
 	}
 	raw, err := sess.Invoke(ins.BaseWriterELF, req)
 	if err != nil {
+		ins.Diagnostics.Native("base.write", "invoke", nil, err)
 		return err
 	}
-	res, err := legacy.ParseTransactionResponse(raw, nonce, 0)
+	res, err := ins.BaseRecipe.ParseResponse(ins.Diagnostics, "base", raw, nonce, before)
 	if err != nil {
 		return err
 	}
@@ -881,6 +900,7 @@ func (ins *Installer) InstallBase(sess usb.CameraSession, before13 [][]byte, pro
 			}
 			rb, err := ins.ReadBaseBlocks(sess)
 			if err != nil || !sectorsEqual(rb, inert) {
+				ins.Diagnostics.Readback("base", ins.BaseRecipe.Devices, ins.BaseRecipe.Entries, rb, inert)
 				return nil, SettingFileState{}, errors.New("启动入口暂停后独立回读失败")
 			}
 			cur = inert
@@ -901,6 +921,7 @@ func (ins *Installer) InstallBase(sess usb.CameraSession, before13 [][]byte, pro
 		}
 		rb, err := ins.ReadBaseBlocks(sess)
 		if err != nil || !sectorsEqual(rb, after) {
+			ins.Diagnostics.Readback("base", ins.BaseRecipe.Devices, ins.BaseRecipe.Entries, rb, after)
 			return nil, fileAfter, errors.New("PowerBox Stage-0 扇区写后独立回读不一致")
 		}
 	}
@@ -922,6 +943,7 @@ func (ins *Installer) UninstallBase(sess usb.CameraSession, before13 [][]byte, p
 		}
 		rb, err := ins.ReadBaseBlocks(sess)
 		if err != nil || !sectorsEqual(rb, after) {
+			ins.Diagnostics.Readback("base", ins.BaseRecipe.Devices, ins.BaseRecipe.Entries, rb, after)
 			return nil, SettingFileState{}, errors.New("纯原厂恢复后独立回读不一致")
 		}
 	}

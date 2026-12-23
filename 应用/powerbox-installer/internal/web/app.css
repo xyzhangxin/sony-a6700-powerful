@@ -287,3 +287,76 @@ html, body {
   .hero-title { font-size: 18px; }
 }
 
+
+.components { display: grid; justify-items: end; gap: 3px; }
+.components .link { font-size: 11px; }
+
+.tools { display:flex; align-items:center; gap:8px; }
+#support { font-size:12px; color:#225999; }
+#privacyDialog { width:min(390px,94vw); max-height:94vh; background:white; border:0; border-radius:16px; padding:0; color:var(--text); margin:auto; box-shadow:0 8px 36px #0f172a26; }
+#privacyDialog::backdrop { background:#101a2c55; }
+#privacyDialog header { display:flex; justify-content:space-between; padding:14px 18px; border-bottom:1px solid #edf0f4; }
+.settingsBody { padding:14px 18px; max-height:calc(94vh - 58px); overflow:auto; font-size:13px; }
+.settingsBody label, #reportBox { display:block; margin-top:14px; font-weight:600; }
+.settingsBody p { font-weight:400; margin:5px 0; font-size:12px; line-height:1.6; color:var(--muted); overflow-wrap:anywhere; }
+#reportPreview { white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.4 monospace; padding:9px; background:#f5f7fa; max-height:130px; overflow:auto; }
+#privacyError { color:#b34b25; }
+#privacyDialog [hidden] { display:none; }
+#reportBox { user-select:text; -webkit-user-select:text; }
+
+/* Feedback and status share the desktop layout and stay usable at small sizes. */
+.app { max-width: 680px; position:relative; }
+#feedback { color:#225999; font-size:12px; }
+#updateWarning { border:0; border-radius:9px; cursor:pointer; font:inherit; font-size:12px; color:#914104; background:#fff2d8; padding:7px 12px; }
+.app:has(#updateWarning:not(.hidden)) {grid-template-rows:auto auto minmax(0,1fr)}
+@media(min-height:460px) {
+  .app {padding:20px 24px;gap:16px}
+  .card {padding:30px 24px;row-gap:16px;grid-template-rows:32px auto minmax(0,1fr) 46px 20px}
+  .hero-desc {font-size:14px;line-height:1.7;max-width:500px}
+  .hero-title {font-size:22px}
+  .toast,.warn-line,.list{font-size:13px;line-height:1.65}
+  .components .link,#feedback,#support {font-size:13px}
+  .tools{gap:13px}
+  .btn.lg {min-width:176px}
+}
+@media (max-height:459px) {
+  #updateWarning:not(.hidden) {position:absolute;right:98px;top:34px;padding:0 3px;font-size:11px}
+  .app:has(#updateWarning:not(.hidden)){grid-template-rows:auto minmax(248px,1fr)}
+}
+@media (max-width:480px) {
+  .tools {gap:7px}
+  .tools .ver {display:none}
+  .actions {gap:4px}
+  .actions .btn.lg {min-width:0;padding-inline:10px;font-size:13px}
+}
+.copy:has(.warn-line:not(.hidden)) .hero-desc {display:block}
+#privacyDialog,#feedbackDialog{width:min(534px,94vw);max-height:94vh;overflow:hidden;background:white;color:var(--text);border:0;border-radius:16px;padding:0;margin:auto;box-shadow:0 8px 36px #0f172a26}
+#feedbackDialog[open],#privacyDialog[open]{display:flex;flex-direction:column}
+#feedbackDialog::backdrop{background:#101a2c55}
+#feedbackDialog header,#feedbackDialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 20px}
+#feedbackDialog header{border-bottom:1px solid var(--border)}
+#feedbackDialog footer{border-top:1px solid var(--border)}
+.formBody{padding:14px 20px;overflow:auto;min-height:0}
+.formBody label{font-size:13px;font-weight:550}
+.formBody .hint{font-size:12px;margin:6px 0}
+#formReason{margin:0 0 12px;padding:10px 12px}
+#description{display:block;width:100%;margin:6px 0 10px;border:1px solid #d2d8e1;border-radius:9px;resize:vertical;padding:9px 11px;font:inherit;font-size:13px}
+.attachments,#tiles{display:flex;align-items:center;gap:9px}
+.attachments .btn{padding:6px 12px;white-space:nowrap}
+#tiles button{position:relative;padding:0;cursor:pointer;border:1px solid var(--border);border-radius:7px;overflow:hidden;margin-top:8px}
+#tiles img{display:block;width:72px;height:48px;object-fit:cover}
+#tiles button::after{content:"×";position:absolute;top:0;right:0;background:#152033da;color:white;padding:0 4px}
+#formLog{margin-top:12px;padding:10px 12px;background:#f5f7fb;border-radius:9px}
+#formStatus,#formNote{font-size:12px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#formNote{color:var(--err-fg)}
+#formNote.ok{color:var(--ok-fg)}
+#submitFeedback{white-space:nowrap}
+#logDetails{font-size:12px;color:#225999;cursor:pointer}
+#formPreview{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;max-height:148px;overflow:auto;color:var(--text)}
+#feedbackDialog [hidden]{display:none}
+#updateNote.failure{display:block;color:#a34c02;background:#fff5dd;padding:9px;border-radius:8px}
+@media(max-height:459px){
+  .app:has(#updateWarning:not(.hidden)) #updatePref{visibility:visible;font-size:0}
+  .app:has(#updateWarning:not(.hidden)) #updatePref::after{font-size:11px;content:"自动检查开"}
+  .app:has(#updateWarning:not(.hidden)) #updatePref[aria-pressed=false]::after{content:"自动检查关"}
+}

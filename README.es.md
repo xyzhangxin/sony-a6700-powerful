@@ -4,23 +4,21 @@
 
 Proyecto personal de investigación sobre el firmware, el protocolo de mantenimiento USB y la base inalámbrica de complementos PowerBox para la Sony A6700. El proyecto no tiene relación con Sony.
 
-[Descargar PowerBox Installer 1.0.7 (Recomendado · Última versión)](https://pb.susukele.com/) · [Consola Web Inalámbrica PowerBox](https://pb.susukele.com) · [Sitio de Powerful6700](https://6700.susukele.com) · [Guía completa de la aplicación](应用/README.es.md)
+[Descargar PowerBox Installer 1.1.0 (Recomendado · Última versión)](https://pb.susukele.com/) · [Consola Web Inalámbrica PowerBox](https://pb.susukele.com) · [Sitio de Powerful6700](https://6700.susukele.com) · [Guía completa de la aplicación](应用/README.es.md)
 
-## PowerBox Installer 1.0.7 · Núcleo 1.0.24
+## PowerBox Installer 1.1.0 · Núcleo 1.1.2
 
-Solo para **Sony ILCE-6700 con firmware 2.00**. Descarga el [instalador](https://pb.susukele.com/) para Windows 10/11 x64 o Mac con Apple Silicon y macOS 13 o posterior. Extrae el archivo antes de abrir la aplicación.
+Para **Sony ILCE-6700 con firmware 2.00**. Descarga la versión para Windows 10/11 x64 o macOS 13+ con Apple Silicon desde la [web](https://pb.susukele.com/) y descomprime el archivo completo.
 
-- Si desaparece el menú PowerBox o no hay conexión inalámbrica, conecta la cámara por USB en modo de almacenamiento masivo. Cuando el instalador reconozca una versión compatible de 1.0.22 o 1.0.23, selecciona la actualización en un clic. Se conservan los complementos y los ajustes.
-- Si usas la versión 1.0.23 y la conexión funciona, también puedes actualizar el núcleo en la [consola web](https://pb.susukele.com/online/). Usa USB para la primera instalación o para migrar desde Powerful6700.
-- Espera a que el instalador indique que puedes desconectar el cable. Tras el reinicio, revisa la versión y los complementos en Ajustes → PowerBox. Si la recuperación pausa los complementos durante un arranque, espera a que termine y reinicia la cámara normalmente.
+- El asistente mejora la detección USB, la compatibilidad con el modo silencioso y la migración. Comprueba las actualizaciones firmadas. Si la escritura se interrumpe o no se confirma la salida del servicio, mantén la alimentación y la conexión. Envía un informe antes de volver a intentarlo.
+- Los menús nativos de funciones y ajustes avanzados tienen siete filas. Sigue la guía de Wi-Fi y usa la conexión manual si no se detecta la cámara. Tras cargar la primera LUT, consulta la posición personalizada. Sigue las instrucciones en pantalla para el reinicio en frío.
+- Copia las instrucciones para el agente en [Herramientas de desarrollo](https://pb.susukele.com/#plugin-kit) para crear y probar complementos en el ordenador. En modo de desarrollador importa solo complementos de confianza.
 
-La consola web permite importar LUT en formato `.cube`. El modo de desarrollador admite complementos firmados con una clave personal. Verifica la clave en la cámara antes del primer uso. Los complementos se actualizan por separado en el catálogo.
-
-[Notas de la versión y código fuente](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
+[Notas y código fuente](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0)
 
 ## Powerful6700 (Aplicación clásica de escritorio por USB)
 
-Powerful6700 inspecciona el estado de la cámara por USB y permite activar o restaurar funciones desde el escritorio (las versiones anteriores siguen disponibles en [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Quienes ya usan Powerful6700 pueden migrar directamente a PowerBox 1.0.7 en un clic.
+Powerful6700 inspecciona el estado de la cámara por USB y permite activar o restaurar funciones desde el escritorio (las versiones anteriores siguen disponibles en [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases)). Quienes ya usan Powerful6700 pueden migrar directamente a PowerBox 1.1.0 en un clic.
 
 Modificar el firmware puede causar pérdida de datos o impedir que la cámara arranque, y puede afectar la garantía. Lee el [Aviso legal y límites de uso](声明与使用边界.es.md) antes de usar la herramienta. Extrae todo el archivo antes de abrir la aplicación. Una reinstalación confirmada de funciones anteriores borra las ranuras de sonidos personalizados y sus ajustes; conserva los archivos de audio originales.
 

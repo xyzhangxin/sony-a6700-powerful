@@ -4,23 +4,21 @@
 
 Sony A6700 固件、USB 维护协议与无线插件基座的个人研究项目。
 
-[下载 PowerBox 助手 1.0.7（推荐 · 最新版）](https://pb.susukele.com/) · [PowerBox 在线无线控制台](https://pb.susukele.com) · [Powerful6700 官网](https://6700.susukele.com) · [应用源码](应用/) · [Pico 接线](硬件说明.md) · [Pico 源码](源码/)
+[下载 PowerBox 助手 1.1.0（推荐 · 最新版）](https://pb.susukele.com/) · [PowerBox 在线无线控制台](https://pb.susukele.com) · [Powerful6700 官网](https://6700.susukele.com) · [应用源码](应用/) · [Pico 接线](硬件说明.md) · [Pico 源码](源码/)
 
-## PowerBox 助手 1.0.7 · 核心 1.0.24
+## PowerBox 助手 1.1.0 · 核心 1.1.2
 
-仅适用于 **Sony ILCE-6700 固件 2.00**。从[官网](https://pb.susukele.com/)下载 Windows 10/11 x64 或 macOS 13 及以上 Apple Silicon 版本，完整解压后运行。
+适用于 **Sony ILCE-6700 固件 2.00**。从[官网](https://pb.susukele.com/)下载 Windows 10/11 x64 或 macOS 13 及以上 Apple Silicon 版本，完整解压后运行。
 
-- **菜单消失或无线连接不可用**时，用 USB 数据线连接相机，选择大容量存储。助手识别到受支持的 1.0.22 或 1.0.23 后，点击「一键升级」。无需先卸载，原有插件和配置会保留。
-- **已安装 1.0.23 且无线连接正常**时，也可在[在线控制台](https://pb.susukele.com/online/)升级核心。首次安装或从 Powerful6700 迁移请使用 USB 助手。
-- **升级后**按完成页提示拔线并等待重启。在「设置 → PowerBox」核对版本和已装插件。恢复启动可能暂停插件一次，请在启动完成后正常关机再开机复查。
+- 助手改进 USB 连接、静音设置和旧版本迁移兼容性，支持在线检查签名组件。写入中断或未确认退出服务时请保持供电与连接，不要重试写入，通过「意见反馈」提交日志。
+- 功能管理和高级设置采用原生七行菜单。安装后跟随首页的 Wi-Fi 指引，找不到相机时点击「手动连接」。首次写入 LUT 后可查看本次自订位置。需要冷重启时按网页提示操作。
+- 在[开发 Skill](https://pb.susukele.com/#plugin-kit)复制 Agent 指令，使用开发包和验收包在电脑上构建、测试插件。开启开发者模式后只导入可信的第三方插件。
 
-网页支持导入自定义 `.cube` LUT。开发者模式支持个人签名插件，首次登记需要在机身核对开发密钥。插件可从功能市场分别更新。
-
-[查看发行说明和对应源码](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.0.7)
+[发行说明与源码](https://github.com/xyzhangxin/sony-a6700-powerful/releases/tag/powerbox-v1.1.0)
 
 ## Powerful6700（传统 USB 桌面版）
 
-Powerful6700 通过 USB 维护接口读取相机状态，并按机型和固件校验结果在电脑端开启或还原受支持的功能（历史版本可在 [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases) 获取）。已安装 Powerful6700 的用户可直接使用 PowerBox 助手 1.0.7 一键迁移到无线基座。另有基于 Pico 与 Fastboot 的独立研究路线。
+Powerful6700 通过 USB 维护接口读取相机状态，并按机型和固件校验结果在电脑端开启或还原受支持的功能（历史版本可在 [Releases](https://github.com/xyzhangxin/sony-a6700-powerful/releases) 获取）。已安装 Powerful6700 的用户可直接使用 PowerBox 助手 1.1.0 一键迁移到无线基座。另有基于 Pico 与 Fastboot 的独立研究路线。
 
 [![Powerful6700 官网首页](图片/官网首页.png)](https://6700.susukele.com/zh-CN/)
 

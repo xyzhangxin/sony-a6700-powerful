@@ -31,13 +31,13 @@ const (
 	PFuncProductInfo   uint16 = 0x0010
 	PFuncAdjustControl uint16 = 0x0040
 
-	JiritsuCategory    uint16 = 0x1001
-	JiritsuMountCode   uint16 = 0x4002
-	JiritsuSetFile     uint16 = 0x4007
-	JiritsuGetFile     uint16 = 0x4008
-	JiritsuFileDelete  uint16 = 0x4009
-	JiritsuSetAlias    uint16 = 0x400F
-	JiritsuSetFile2    uint16 = 0x4010
+	JiritsuCategory   uint16 = 0x1001
+	JiritsuMountCode  uint16 = 0x4002
+	JiritsuSetFile    uint16 = 0x4007
+	JiritsuGetFile    uint16 = 0x4008
+	JiritsuFileDelete uint16 = 0x4009
+	JiritsuSetAlias   uint16 = 0x400F
+	JiritsuSetFile2   uint16 = 0x4010
 
 	// JiritsuStatusFileNotFound is returned by adj_cmd_get_file (0x4008) when
 	// CFileAccess::stat fails ("adj_cmd_get_file: file non-existent", wire 06000010).
@@ -53,6 +53,8 @@ const (
 
 // InzoneBudsPIDs are Sony audio devices that must never be confused with cameras.
 var InzoneBudsPIDs = map[uint16]bool{
+	0x0EC2: true,
+	0x0EC3: true,
 	0x0F53: true,
 	0x0F54: true,
 }

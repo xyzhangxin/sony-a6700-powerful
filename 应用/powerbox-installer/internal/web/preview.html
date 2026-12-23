@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerBox 助手 · 开发调试</title>
+<style>
+*{box-sizing:border-box}
+:root{font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#182538;background:#f3f6fa}
+body{margin:0;display:grid;grid-template-columns:242px minmax(552px,1fr);height:100vh;min-height:614px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #dce3ec;border-radius:7px;background:white}
+button{padding:6px 11px;white-space:nowrap;font-weight:500}
+button:hover:not(:disabled){background:#edf4ff;color:#1259cb}
+button:disabled{opacity:.39;cursor:default}
+:focus-visible{outline:3px solid #5e9eff;outline-offset:2px}
+aside{background:#172339;color:#fff;display:flex;flex-direction:column;padding:22px 19px;gap:15px;min-height:0;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:1px}
+.brand img{width:38px;height:38px}
+h1{font-size:16px;font-weight:650;margin:0;letter-spacing:.15px}
+.small{font-size:11px;color:#b3c2dc}
+aside label{display:block;color:#c6d2e5;font-size:12px}
+select{display:block;width:100%;padding:7px 9px}
+aside select{margin-top:5px;background:#25344e;border-color:#41516a;color:#fff;font-size:13px;height:35px;color-scheme:dark}
+aside label+label{margin-top:13px}
+aside button{background:#25344e;border-color:#40516d;color:#fff}
+aside .reset{background:#3478ef;border-color:#3478ef;width:100%;padding:9px}
+aside .reset:hover:not(:disabled){background:#468cfb;color:#fff}
+aside .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#description{margin:12px 0 0;color:#bfcee7;font-size:12px;line-height:1.65;min-height:40px}
+.safe{border-top:1px solid #35435a;padding-top:13px;margin-top:auto;font-size:12px;color:#b5c5dc}
+.safe strong{display:flex;align-items:center;gap:7px;font-weight:600;color:#82e2c2;margin-bottom:4px}
+.safe strong:before{content:"";width:7px;height:7px;background:#5ce2b9;border-radius:50%}
+section{min-height:0;display:grid;grid-template-rows:54px minmax(392px,1fr) 123px}
+header,footer{background:white;padding:0 20px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:9px}
+header{border-bottom:1px solid #dfe5ee}
+nav{display:flex;gap:3px}
+nav button,.clear{border:0;background:transparent;color:#64748b}
+nav button[aria-current=true]{background:#eaf2ff;color:#1259cb;font-weight:600}
+#size{width:119px;font-size:12px;padding:5px 7px;color:#53657e}
+.stage{display:grid;place-items:center;overflow:auto;background:radial-gradient(#d7dfe9 .8px,transparent .9px) 0 0/15px 15px,#eef2f7;padding:12px}
+.window{border-radius:13px;overflow:hidden;box-shadow:0 13px 34px #273c5c20,0 2px 5px #233e5e0b;outline:1px solid #c4cddb}
+.bar{height:30px;background:#fff;display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid #e7eaf0;font-size:12px;font-weight:550;color:#506076}
+.bar:before{content:"";position:absolute;left:12px;width:9px;height:9px;border-radius:50%;background:#fa7067;box-shadow:15px 0 #ffc24d,30px 0 #44c787}
+iframe{display:block;border:0;background:#f6f7f9}
+footer{border-top:1px solid #dfe5ee;min-height:0;display:grid;grid-template-rows:39px 1fr;padding-bottom:8px}
+.row b{font-size:13px}
+#count{font:11px ui-monospace,monospace;background:#edf2fa;color:#49617e;padding:2px 6px;border-radius:5px;margin-left:6px}
+.clear{font-size:12px;padding:3px 6px}
+#history{overflow:auto;min-height:0;line-height:23px;font-size:12px}
+.entry{display:grid;grid-template-columns:70px 68px 1fr;gap:4px;border-top:1px solid #f0f3f8;overflow-wrap:anywhere}
+time{font:11px/23px ui-monospace,monospace;color:#78879b}
+.entry span{color:#2365c6}
+.entry[data-level="error"] span{color:#c83c35}
+.entry[data-level="success"] span{color:#008361}
+@media(max-width:810px){body{grid-template-columns:218px minmax(538px,1fr)}header{padding:0 12px}aside{padding:16px}}
+</style>
+</head>
+<body>
+<aside>
+ <div class="brand"><img id="logo" alt=""><div><h1>PowerBox 助手</h1><div class="small">开发调试　·　1.1.0</div></div></div>
+ <div>
+  <label>模拟流程<select id="scene"></select></label>
+  <label><input type="checkbox" id="silent"> 静音模式</label>
+  <label>USB 连接<select id="usb">
+   <option value="ready">已就绪 · MSC</option><option value="absent">未连接相机</option><option value="slow">点击时识别到相机</option>
+   <option value="scan">系统枚举失败</option><option value="busy">其他程序占用</option><option value="bench">调试台占用</option>
+   <option value="multiple">连接多台相机</option><option value="service">相机仍在服务模式</option>
+   <option value="driver">Windows · 需安装驱动</option><option value="win">Windows · 驱动已就绪</option>
+  </select></label>
+  <label>模拟结果<select id="outcome">
+   <option value="ok">正常完成</option><option value="inspect">连接超时</option><option value="write">写入回读失败</option>
+   <option value="exit">服务退出未确认</option><option value="reboot">重启未触发</option>
+   <option value="restore">Windows 读卡驱动恢复失败</option><option value="update">在线组件检查失败</option><option value="upload">报告上传失败</option>
+  </select></label>
+  <label>演示速度<select id="speed">
+   <option value="650">标准</option><option value="150">快速</option><option value="1600">慢速</option>
+  </select></label>
+  <p id="description"></p>
+ </div>
+ <div>
+  <button type="button" id="reset" class="reset">从连接页重新开始</button>
+  <div class="controls"><button type="button" id="pause">暂停</button><button type="button" id="step">下一步</button></div>
+ </div>
+ <div class="safe"><strong>独立模拟环境</strong>不访问相机和驱动，不上传数据。<br>外部链接仅在下方记录。</div>
+</aside>
+<section>
+ <header>
+  <nav aria-label="跳转页面">
+   <button data-page="prepare">连接</button><button data-page="features">检测结果</button>
+   <button data-page="progress">进度</button><button data-page="result">完成</button><button data-page="feedback">意见反馈</button><button data-page="privacy">诊断与更新</button>
+  </nav>
+  <select id="size" aria-label="预览窗口尺寸">
+   <option>640 × 560</option><option>480 × 336</option><option>440 × 336</option><option>360 × 420</option><option>480 × 420</option>
+  </select>
+ </header>
+ <div class="stage"><div class="window"><div class="bar">PowerBox 助手</div><div id="preview"></div></div></div>
+ <footer>
+  <div class="row"><div><b>调试记录</b><span id="count">0</span></div><button class="clear" id="clear">清空</button></div>
+  <div id="history" role="log" aria-live="polite"></div>
+ </footer>
+</section>
+<script>
+const documentHTML=/*__DOCUMENT__*/;
+ /*__PREVIEW_JS__*/
+</script>
+</body></html>

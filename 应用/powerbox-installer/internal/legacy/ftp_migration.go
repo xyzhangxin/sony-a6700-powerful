@@ -53,6 +53,7 @@ func LoadFTPMigrationBundle(store *assets.Store) (*FTPMigrationBundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	prof.ftpProfile = true
 	return &FTPMigrationBundle{Profile: prof}, nil
 }
 
@@ -84,6 +85,7 @@ func (m *FTPMigrationBundle) CloseLegacyFTPToStock(sess usb.CameraSession) (bool
 	if err != nil {
 		return false, err
 	}
+	m.Profile.ObserveReadback(readback, after)
 	for i := range after {
 		if !bytes.Equal(readback[i], after[i]) {
 			return false, fmt.Errorf("历史 FTP 还原后扇区 %d 独立回读不一致", i)

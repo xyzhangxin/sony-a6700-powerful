@@ -6,7 +6,7 @@ extern void goOnAppWillTerminate(void);
 
 static WKWebView *g_webView = nil;
 
-@interface PBBridgeDelegate : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate>
+@interface PBBridgeDelegate : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, copy) NSString *initialTitle;
 @property (nonatomic, copy) NSString *initialHTML;
@@ -54,6 +54,7 @@ static WKWebView *g_webView = nil;
     WKWebView *wv = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:cfg];
     wv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     wv.navigationDelegate = self;
+    wv.UIDelegate = self;
     g_webView = wv;
 
     [[self.window contentView] addSubview:wv];
@@ -61,6 +62,17 @@ static WKWebView *g_webView = nil;
 
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+ initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))completionHandler {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = YES;
+    panel.canChooseDirectories = NO;
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection;
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+        completionHandler(result == NSModalResponseOK ? panel.URLs : nil);
+    }];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {

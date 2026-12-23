@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/sony-a6700-ftp/powerbox-installer/internal/assets"
@@ -113,6 +115,8 @@ type closeSettingManifest struct {
 }
 
 type CloseObserver struct {
+	Diagnostics    *Diagnostics `json:"-"`
+	policy         SettingPolicy
 	closeStateELF  []byte
 	closeStateMan  closeStateManifest
 	choiceStateELF []byte
@@ -228,6 +232,7 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 	nonce := randomNonce16()
 	cameraIdle := true
 	type obsFeat struct {
+		pair               *SettingPair
 		current            string
 		saved              string
 		verified           bool
@@ -249,20 +254,34 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 		if err != nil {
 			return nil, err
 		}
-		runtimeRows, ftpMeta, err := o.parseCloseStateReply(raw, nonce)
+		runtimeRows, runtimeMeta, err := o.parseCloseStateReply(raw, nonce)
 		if err != nil {
 			return nil, err
 		}
 		if runtimeRows[0x17] != 0 || runtimeRows[0x18] != 0 {
 			cameraIdle = false
 		}
+		var matched []*SettingPair
+		for _, pair := range runtimeMeta.pairs {
+			if pair == nil {
+				continue
+			}
+			if !needSet[pair.Feature] && pair.Shadow != pair.Current && !pair.Unrelated {
+				return nil, fmt.Errorf("非迁移字段 %s 双槽不一致", pair.Feature)
+			}
+			if needSet[pair.Feature] {
+				matched = append(matched, pair)
+			}
+		}
 		for _, f := range origFeatures {
 			meta := settingsMeta[f]
 			a, err := sess.ReadBackup(meta.backupKey)
+			o.Diagnostics.setting(meta.fieldName, "saved_first", meta.backupKey, a, err)
 			if err != nil || len(a) != 1 || int(a[0]) >= len(meta.values) {
 				return nil, fmt.Errorf("保存状态读取失败：%s", f)
 			}
 			b, err := sess.ReadBackup(meta.backupKey)
+			o.Diagnostics.setting(meta.fieldName, "saved_second", meta.backupKey, b, err)
 			if err != nil || len(b) != 1 || b[0] != a[0] {
 				return nil, fmt.Errorf("保存状态读取不稳定：%s", f)
 			}
@@ -280,11 +299,29 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 					runtimeRows[0x377] == 0 && runtimeRows[0x1171] == 0
 			}
 			if f == "ftp" {
-				q := ftpMeta.quiescent
-				mr := ftpMeta.quiescent && ftpMeta.resourcesIdle
+				q := runtimeMeta.quiescent
+				mr := runtimeMeta.quiescent && runtimeMeta.resourcesIdle
 				entry.transferIdle = &q
 				entry.connectionIdle = &q
 				entry.mediaReleased = &mr
+			}
+		}
+		// Re-read the whole model with an independent request after every Backup sample.
+		if len(matched) > 0 {
+			fresh := randomNonce16()
+			verify, err := sess.Invoke(o.closeStateELF, buildA67PRequest(fresh, o.closeStateMan.Kind, 0, o.closeStateMan.ResponseBytes))
+			if err != nil {
+				return nil, err
+			}
+			rows, meta2, err := o.parseCloseStateReply(verify, fresh)
+			if err != nil {
+				return nil, err
+			}
+			if meta2 != runtimeMeta || !maps.Equal(rows, runtimeRows) {
+				return nil, errors.New("检查期间机身状态发生变化，请待相机空闲后重新检测。")
+			}
+			for _, pair := range matched {
+				obsMap[pair.Feature].pair = pair
 			}
 		}
 	}
@@ -315,10 +352,12 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 				continue
 			}
 			r1, err := sess.ReadBackup(fld.BackupKey)
+			o.Diagnostics.setting(fld.Name, "saved_first", fld.BackupKey, r1, err)
 			if err != nil || len(r1) != fld.BackupWidth {
 				return nil, fmt.Errorf("自定义键/语言保存值读取失败 (0x%x)", fld.ID)
 			}
 			r2, err := sess.ReadBackup(fld.BackupKey)
+			o.Diagnostics.setting(fld.Name, "saved_second", fld.BackupKey, r2, err)
 			if err != nil || !bytes.Equal(r1, r2) {
 				return nil, fmt.Errorf("自定义键/语言保存值读取期间发生变化 (0x%x)", fld.ID)
 			}
@@ -330,6 +369,7 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 				}
 				val = mapped
 			}
+			o.Diagnostics.Add(Check{Scope: "setting", Kind: "choice", State: "compared", Field: fld.Name, Values: map[string]int64{"id": int64(fld.ID), "current": int64(vals1[fld.ID]), "saved": int64(val)}})
 			if val != vals1[fld.ID] {
 				return nil, fmt.Errorf("自定义键/语言运行值与保存值不一致，请等待机身保存完成后重新检查")
 			}
@@ -344,6 +384,11 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 			return nil, err
 		}
 		if idle2 != idle1 || !mapsEqual(vals1, vals2) {
+			for _, fld := range o.choiceStateMan.Fields {
+				if vals1[fld.ID] != vals2[fld.ID] {
+					o.Diagnostics.Add(Check{Scope: "setting", Kind: "choice", State: "unstable", Field: fld.Name, Values: map[string]int64{"id": int64(fld.ID), "first": int64(vals1[fld.ID]), "second": int64(vals2[fld.ID])}})
+				}
+			}
 			return nil, errors.New("检查期间相机设置发生变化，请重新检查")
 		}
 		if needSet["native_english"] {
@@ -361,7 +406,7 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 		if needSet["ftp"] {
 			released := true
 			for id, v := range savedChoices {
-				if id > 0x5ea && (v == 0x4a8 || v == 0x4c7) {
+				if id > 0x5ea && slices.Contains(o.policy.BlockedKeys["ftp"], v) {
 					released = false
 					break
 				}
@@ -372,7 +417,7 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 			released := true
 			for id := range exposureKeyIDs {
 				v := savedChoices[id]
-				if v == 0x171 || v == 0x172 || v == 0x173 {
+				if slices.Contains(o.policy.BlockedKeys["exposure"], v) {
 					released = false
 					break
 				}
@@ -382,7 +427,7 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 		if needSet["cine_ei"] {
 			released := true
 			for id := range exposureKeyIDs {
-				if savedChoices[id] == 0x46b {
+				if slices.Contains(o.policy.BlockedKeys["cine_ei"], savedChoices[id]) {
 					released = false
 					break
 				}
@@ -418,6 +463,22 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 			row.Status = "blocked"
 			row.ReasonCode = id + "_keys_bound"
 			row.Reason = "仍有自定义键绑定该功能，请先在相机自定义键设置中解除绑定，再重新检查。"
+		case st.pair != nil:
+			row.Automatic = false
+			if !containsStr(st.pair.Saved, st.saved) {
+				row.Status, row.ReasonCode, row.Reason = "blocked", "saved_mismatch", "保存值未通过兼容检查，已保留原设置。"
+				if id == "sound" {
+					row.ReasonCode = "silent_audio_extended"
+				}
+			} else if id == "ftp" && (st.mediaReleased == nil || !*st.mediaReleased) {
+				row.Status, row.ReasonCode, row.Reason = "blocked", "ftp_busy", rule.Instruction
+			} else {
+				row.Status, row.Target, row.TargetLabel = "safe", st.saved, "保持原设置"
+				row.ReasonCode, row.Reason = "preserve_setting", "保留原有设置。"
+				if id == "sound" {
+					row.ReasonCode, row.Reason = "preserve_silent_audio", "保留静音模式和原有音频信号设置。"
+				}
+			}
 		case st.current != st.saved:
 			row.Status = "blocked"
 			row.ReasonCode = "saved_mismatch"
@@ -435,14 +496,15 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 				}
 			}
 			if row.Status == "" {
-				if containsStr(rule.Safe, st.current) && stopped {
+				if containsStr(o.policy.Allowed[id], st.current) && stopped {
 					row.Status = "safe"
-				} else if rule.AutoCapable {
+				} else if rule.AutoCapable && containsStr(o.policy.Reset[id], st.current) {
 					row.Status = "needs-reset"
 					row.ReasonCode = "active_setting"
 					row.Reason = fmt.Sprintf("当前为 %s，迁移时将自动复位为「%s」。", st.current, rule.TargetLabel)
 				} else {
 					row.Status = "blocked"
+					row.Automatic = false
 					row.ReasonCode = "manual_reset_required"
 					row.Reason = rule.Instruction
 				}
@@ -454,6 +516,7 @@ func (o *CloseObserver) Observe(sess usb.CameraSession, features []string) (*Clo
 			report.Blocked = append(report.Blocked, id)
 			report.Ready = false
 		}
+		o.Diagnostics.Add(Check{Scope: "setting", Kind: "decision", State: row.Status, Field: row.Target, Feature: id, Rule: row.ReasonCode})
 		report.Rows = append(report.Rows, row)
 	}
 	return report, nil
@@ -479,7 +542,7 @@ func (o *CloseObserver) AutoResetSetting(sess usb.CameraSession, feature, curren
 			break
 		}
 	}
-	if orderIdx < 0 || oldIdx < 0 {
+	if orderIdx < 0 || oldIdx < 0 || !containsStr(o.policy.Reset[feature], currentVal) {
 		return fmt.Errorf("无效自动复位状态：%s=%s", feature, currentVal)
 	}
 	nonce := randomNonce16()
@@ -504,6 +567,7 @@ func (o *CloseObserver) AutoResetSetting(sess usb.CameraSession, feature, curren
 	}
 	status := binary.LittleEndian.Uint32(raw[24:28])
 	if status != 0 {
+		o.Diagnostics.Add(Check{Scope: "setting", Kind: "reset", State: "native_status", Field: meta.fieldName, Values: map[string]int64{"status": int64(status), "old": int64(oldIdx)}})
 		return fmt.Errorf("自动复位被原生守卫拒绝（status=%d）", status)
 	}
 	if binary.LittleEndian.Uint64(raw[44+20*8:44+21*8]) != 1 || binary.LittleEndian.Uint64(raw[44+21*8:44+22*8]) != 1 {
@@ -512,29 +576,33 @@ func (o *CloseObserver) AutoResetSetting(sess usb.CameraSession, feature, curren
 	return nil
 }
 
-type ftpRuntimeMeta struct {
+type closeRuntimeMeta struct {
+	pairs         [32]*SettingPair
 	quiescent     bool
 	resourcesIdle bool
 }
 
-func (o *CloseObserver) parseCloseStateReply(raw, nonce []byte) (map[uint32]uint32, ftpRuntimeMeta, error) {
-	if len(raw) != 1068 {
-		return nil, ftpRuntimeMeta{}, fmt.Errorf("关闭状态回复长度不符 (%d)", len(raw))
+func (o *CloseObserver) parseCloseStateReply(raw, nonce []byte) (map[uint32]uint32, closeRuntimeMeta, error) {
+	if len(raw) != 1068 || len(o.closeStateMan.Fields) > 32 {
+		return nil, closeRuntimeMeta{}, fmt.Errorf("关闭状态回复长度不符 (%d)", len(raw))
 	}
 	if string(raw[0:4]) != "A67B" || binary.LittleEndian.Uint32(raw[4:8]) != 1 || !bytes.Equal(raw[8:24], nonce) {
-		return nil, ftpRuntimeMeta{}, errors.New("关闭状态回复身份不匹配")
+		return nil, closeRuntimeMeta{}, errors.New("关闭状态回复身份不匹配")
 	}
 	status := binary.LittleEndian.Uint32(raw[24:28])
 	if status != 0 {
-		return nil, ftpRuntimeMeta{}, fmt.Errorf("关闭状态读取未通过（status=%d）", status)
+		o.Diagnostics.Add(Check{Scope: "setting", Kind: "runtime", State: "native_status", Values: map[string]int64{"status": int64(status)}})
+		return nil, closeRuntimeMeta{}, fmt.Errorf("关闭状态读取未通过（status=%d）", status)
 	}
 	var w [32]uint64
 	for i := 0; i < 32; i++ {
 		w[i] = binary.LittleEndian.Uint64(raw[44+i*8 : 44+(i+1)*8])
 	}
 	if w[0] != 1 || w[4] != 2 || int(w[5]) != len(o.closeStateMan.Fields) || int(w[6]) != len(o.closeStateMan.Guards) || w[7] != 0 || w[13] > 2 {
-		return nil, ftpRuntimeMeta{}, errors.New("关闭状态双读或代码身份验证未通过")
+		return nil, closeRuntimeMeta{}, errors.New("关闭状态双读或代码身份验证未通过")
 	}
+	var firstErr error
+	var pairs [32]*SettingPair
 	vals := make(map[uint32]uint32, len(o.closeStateMan.Fields))
 	byName := make(map[string]uint32, len(o.closeStateMan.Fields))
 	for i, fld := range o.closeStateMan.Fields {
@@ -542,19 +610,37 @@ func (o *CloseObserver) parseCloseStateReply(raw, nonce []byte) (map[uint32]uint
 		id := binary.LittleEndian.Uint32(row[0:4])
 		width := binary.LittleEndian.Uint32(row[4:8])
 		if id != fld.ID || width != fld.Width || (width != 1 && width != 4) {
-			return nil, ftpRuntimeMeta{}, fmt.Errorf("关闭状态字段不匹配: %s", fld.Name)
+			o.Diagnostics.Add(Check{Scope: "setting", Kind: "layout", State: "mismatch", Field: fld.Name, Values: map[string]int64{"id": int64(fld.ID), "width": int64(fld.Width), "returned_id": int64(id), "returned_width": int64(width)}})
+			if firstErr == nil {
+				firstErr = fmt.Errorf("关闭状态字段不匹配: %s", fld.Name)
+			}
+			continue
 		}
 		cur := decodeLittleUint(row[8 : 8+width])
 		shd := decodeLittleUint(row[8+width : 8+2*width])
-		// Derived runtime FTP fields whose +4 slot is not a synchronized saved-setting shadow
-		// (matching release/src/a6700_unlock/close_state.py).
-		if cur != shd && fld.Name != "ftp_function_internal_state" &&
-			fld.Name != "ftp_current_connecting_method" &&
-			fld.Name != "ftp_disconnecting_state" {
-			return nil, ftpRuntimeMeta{}, fmt.Errorf("字段 %s 双槽不一致 (%d != %d)", fld.Name, cur, shd)
+		pairs[i] = o.pair(id, cur, shd)
+		state := "equal"
+		if cur != shd {
+			switch {
+			case pairs[i] != nil:
+				state = "known_pair"
+			case containsStr(o.policy.Derived, fld.Name):
+				state = "derived"
+			default:
+				state = "mismatch"
+				if firstErr == nil {
+					firstErr = fmt.Errorf("字段 %s 双槽不一致 (%d != %d)", fld.Name, cur, shd)
+				}
+			}
+		}
+		if o.Diagnostics != nil {
+			o.Diagnostics.Add(Check{Scope: "setting", Kind: "runtime", State: state, Field: fld.Name, Values: map[string]int64{"id": int64(id), "current": int64(cur), "shadow": int64(shd)}})
 		}
 		vals[id] = cur
 		byName[fld.Name] = cur
+	}
+	if firstErr != nil {
+		return nil, closeRuntimeMeta{}, firstErr
 	}
 	pendingZero := true
 	for name, v := range byName {
@@ -580,7 +666,7 @@ func (o *CloseObserver) parseCloseStateReply(raw, nonce []byte) (map[uint32]uint
 			resIdle = false
 		}
 	}
-	return vals, ftpRuntimeMeta{quiescent: quiescent, resourcesIdle: resIdle}, nil
+	return vals, closeRuntimeMeta{pairs: pairs, quiescent: quiescent, resourcesIdle: resIdle}, nil
 }
 
 func (o *CloseObserver) parseChoiceReply(raw, nonce []byte) (bool, map[uint32]uint32, error) {
@@ -591,6 +677,7 @@ func (o *CloseObserver) parseChoiceReply(raw, nonce []byte) (bool, map[uint32]ui
 		return false, nil, errors.New("选择状态回复身份不匹配")
 	}
 	if status := binary.LittleEndian.Uint32(raw[24:28]); status != 0 {
+		o.Diagnostics.Add(Check{Scope: "setting", Kind: "choice", State: "native_status", Values: map[string]int64{"status": int64(status)}})
 		return false, nil, fmt.Errorf("选择状态原生读取未通过（status=%d）", status)
 	}
 	var w [32]uint64

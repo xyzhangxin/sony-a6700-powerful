@@ -19,9 +19,13 @@
           <span class="sub">A6700 · FW 2.00</span>
         </div>
       </div>
-      <span class="ver" id="coreBadge">PowerBox</span>
+      <div class="components">
+        <div class="tools"><button type="button" class="link" id="feedback">意见反馈</button><button type="button" class="link" id="support" title="管理使用统计、故障报告和组件更新">诊断与更新</button><span class="ver" id="coreBadge">PowerBox</span></div>
+        <button id="updatePref" class="link hidden" type="button" title="点击切换下次启动时是否联网检查组件"></button>
+      </div>
     </header>
 
+    <button class="hidden" id="updateWarning" type="button"></button>
     <!-- 1. Connect -->
     <main class="card center-card" id="viewConnect">
       <div class="usb-pill" id="usbStatusPill" role="status">
@@ -83,6 +87,44 @@
 
     <div class="toast hidden" id="errorToast" role="alert"></div>
   </div>
+  <dialog id="privacyDialog" aria-labelledby="privacyTitle">
+    <header><strong id="privacyTitle">诊断与更新</strong><button id="closePrivacy" class="link">关闭</button></header>
+    <div class="settingsBody">
+      <button class="btn" id="checkUpdates">检查组件更新</button>
+      <span class="hint" id="updateNote"></span>
+      <div><button class="btn" id="checkJournal">检查本地记录</button> <span class="hint">仅检查此电脑上的记录，无需连接相机</span></div>
+      <p id="journalNote" role="status"></p>
+      <label><input type="checkbox" id="usage"> 发送使用统计（首次默认开启）</label>
+      <p>通过随机安装编号统计页面访问、操作失败、写入并回读成功次数，以及助手版本和系统平台。关闭后清空待发送事件。</p>
+      <label><input type="checkbox" id="automatic"> 自动上传故障报告（首次默认开启）</label>
+      <p>自动报告仅发送脱敏日志，不包含手动填写的内容或附图。报告含版本、USB 和驱动状态、操作耗时、错误码、校验差异的位置与摘要、相关设置值及回读结果。通过 Powerful6700 的 Cloudflare 服务接收，保留 30 天。不含序列号、电脑路径、照片、网络凭据或备份。</p>
+      <section id="reportBox">
+        <strong>最近一次故障</strong>
+        <p id="reportNote" role="status"></p>
+        <pre id="reportPreview" tabindex="0"></pre>
+        <button class="btn primary" id="sendReport">上传失败日志</button> <button id="moreFeedback" class="btn">意见反馈</button>
+      </section>
+      <p id="privacyError" role="alert"></p>
+    </div>
+  </dialog>
+  <dialog id="feedbackDialog" aria-labelledby="formTitle">
+    <header><strong id="formTitle">意见反馈</strong><button id="closeFeedback" class="link">关闭</button></header>
+    <div class="formBody">
+      <div id="formReason" class="warn-line" hidden></div>
+      <label for="description">问题描述</label>
+      <textarea id="description" maxlength="1800" rows="3" placeholder="请描述遇到的问题、操作步骤和期望结果。请勿填写密码或设备序列号。"></textarea>
+      <div class="attachments"><button id="chooseImages" class="btn">添加截图</button><span class="hint">可选，最多 3 张。请遮挡隐私信息。</span></div>
+      <input type="file" id="images" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <div id="tiles"></div>
+      <section id="formLog">
+        <label><input id="attachLog" type="checkbox"> <span id="logLabel">附上失败日志</span></label>
+        <p class="hint" id="formStatus" role="status"></p>
+        <details id="logDetails"><summary>预览脱敏日志</summary><pre id="formPreview"></pre></details>
+      </section>
+      <p class="hint">仅在点击上传后提交文字和所选截图。由 Powerful6700 的 Cloudflare 服务接收，保留 30 天。</p>
+    </div>
+    <footer><span role="status" id="formNote"></span><button id="submitFeedback" class="btn primary">上传意见反馈</button></footer>
+  </dialog>
   <script>
 /*__INLINE_JS__*/
   </script>

@@ -18,21 +18,21 @@ import (
 	"fmt"
 	"runtime"
 	"unsafe"
-
-	"github.com/sony-a6700-ftp/powerbox-installer/internal/migrator"
-	"github.com/sony-a6700-ftp/powerbox-installer/internal/web"
 )
 
 func init() {
 	runtime.LockOSThread()
 }
 
-func runGUI(eng *migrator.Engine) error {
-	title := C.CString("PowerBox 助手")
-	html := C.CString(web.BundledHTML())
+var nativeWindow desktopWindow
+
+func runGUI(ui desktopWindow) error {
+	nativeWindow = ui
+	title := C.CString(ui.title)
+	html := C.CString(ui.html)
 	defer C.free(unsafe.Pointer(title))
 	defer C.free(unsafe.Pointer(html))
-	C.pb_macos_run_window(title, html, 480, 336)
+	C.pb_macos_run_window(title, html, C.int(ui.width), C.int(ui.height))
 	return nil
 }
 
@@ -52,7 +52,7 @@ func goHandleWebMessage(rawC *C.char) {
 			enc, _ := json.Marshal(line)
 			evalJS(fmt.Sprintf("window.__pbOnProgress && window.__pbOnProgress(%s);", string(enc)))
 		}
-		res, err := HandleRPC(globalEng, msg.Method, msg.Params, progress)
+		res, err := nativeWindow.dispatch(msg.Method, msg.Params, progress)
 		if err != nil {
 			errJSON, _ := json.Marshal(err.Error())
 			evalJS(fmt.Sprintf("window.__pbOnReply && window.__pbOnReply(%d, false, %s);", msg.ID, string(errJSON)))
@@ -65,8 +65,8 @@ func goHandleWebMessage(rawC *C.char) {
 
 //export goOnAppWillTerminate
 func goOnAppWillTerminate() {
-	if globalEng != nil && globalEng.Driver != nil {
-		globalEng.Driver.Shutdown()
+	if nativeWindow.shutdown != nil {
+		nativeWindow.shutdown()
 	}
 }
 

@@ -21,7 +21,7 @@ func TestParseCloseStateDerivedFTPFields(t *testing.T) {
 	]}`), &man); err != nil {
 		t.Fatal(err)
 	}
-	obs := &CloseObserver{closeStateMan: man}
+	obs := &CloseObserver{closeStateMan: man, policy: SettingPolicy{Derived: []string{"ftp_function_internal_state", "ftp_current_connecting_method", "ftp_disconnecting_state"}}}
 	nonce := []byte("0123456789abcdef")
 	makeRaw := func(settingShadow uint32, methodCur, methodShd uint32) []byte {
 		raw := make([]byte, 1068)

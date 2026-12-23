@@ -160,7 +160,7 @@ func GuardPendingTransactions(stateDir string) error {
 			resultPath := filepath.Join(runDir, "result.json")
 			raw, err := os.ReadFile(resultPath)
 			if err != nil {
-				return fmt.Errorf("检测到未闭合的前序写入记录（缺少终态 result.json）：%s；请先核对状态，不自动重发", runDir)
+				return pending(runDir, "missing")
 			}
 			var res struct {
 				Status           string `json:"status"`
@@ -172,7 +172,7 @@ func GuardPendingTransactions(stateDir string) error {
 				} `json:"native_result"`
 			}
 			if err := json.Unmarshal(raw, &res); err != nil {
-				return fmt.Errorf("前序写入结果文件损坏：%s；已停止自动写入", runDir)
+				return pending(runDir, "damaged")
 			}
 			safe := (res.Verified && (res.Status == "completed" || res.Status == "no-op" ||
 				res.Status == "INSTALLED" || res.Status == "MIGRATED" || res.Status == "UNINSTALLED" ||
@@ -181,7 +181,16 @@ func GuardPendingTransactions(stateDir string) error {
 				(res.Status == "rolled-back" && ((res.NativeResult != nil && res.NativeResult.RolledBack) || res.RollbackVerified)) ||
 				(res.Status == "rejected" && res.NativeResult != nil && res.NativeResult.Touched == 0)
 			if !safe {
-				return fmt.Errorf("检测到未确认结束的前序写入（status=%s）：%s；请保留记录并先核对机身状态", res.Status, runDir)
+				state := "unverified"
+				switch res.Status {
+				case "STARTED":
+					state = "started"
+				case "UNCERTAIN":
+					state = "uncertain"
+				case "ERROR", "BLOCKED":
+					state = "failed"
+				}
+				return pending(runDir, state)
 			}
 		}
 	}

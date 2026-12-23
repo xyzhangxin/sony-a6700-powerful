@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build relocatable lightweight macOS (.app + .zip) and Windows x64 (.zip) packages.
 
-Zero camera access. Uses the single Go core + embedded verified assets (PowerBox 1.0.24 +
+Zero camera access. Uses the single Go core + embedded verified assets (PowerBox 1.1.2 +
 Powerful6700 legacy cleaner), compiles mac_capture from release/src/a6700_unlock/native/mac_capture.m,
 bundles verified libusb & wdi-simple.exe, and writes exact sizes & SHA-256 sums to release-manifest.json.
 """
@@ -20,8 +20,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / 'release/powerbox-installer'
 RELEASE = ROOT / 'release'
-VERSION = '1.0.7'
-OUT_DIR = ROOT / 'output/运行/PowerBox/助手107核心1024一键升级-20261221'
+VERSION = '1.1.0'
+CORE_VERSION, CORE_CODE = '1.1.2', 10102
+OUT_DIR = ROOT / 'output/运行/PowerBox/助手110核心112发布候选-20261223'
 
 
 def sha256_file(path: Path) -> str:
@@ -246,7 +247,7 @@ def build_windows() -> dict:
         '===================================\n\n'
         '1. 解压整个文件夹后，双击运行 PowerBoxInstaller.exe。\n'
         '2. 相机开机并保持 USB 连接模式为「大容量存储 (MSC)」，使用数据线连接电脑。\n'
-        '3. 新用户可直接一键写入 PowerBox 1.0.24 基座；Powerful6700 老用户可一键安全清理并迁移。\n'
+        '3. 新用户可直接一键写入 PowerBox 1.1.2 基座；Powerful6700 老用户可一键安全清理并迁移。\n'
         '4. 写入完成重启相机后，打开 https://pb.susukele.com 即可全程无线安装功能与后续核心更新。\n'
         '5. 写入/迁移完成后会自动恢复 Windows 原生读卡驱动（USBSTOR），确保后续插线可正常访问 SD 卡；\n'
         '   若此前使用过旧版工具导致无法读卡，也可在连接页直接点击「恢复 Windows 正常读卡驱动」一键修复。\n',
@@ -277,9 +278,9 @@ def main() -> int:
     report = json.loads((OUT_DIR / 'staged-assets.json').read_bytes())
     bundle = INSTALLER / 'internal/assets/bundle.tar.gz'
     if (report['bundle_sha256'] != sha256_file(bundle) or
-            report['powerbox']['core_version'] != '1.0.24' or
-            report['powerbox']['core_version_code'] != 10024):
-        raise RuntimeError('Stage the 1.0.24 assets before building the installer')
+            report['powerbox']['core_version'] != CORE_VERSION or
+            report['powerbox']['core_version_code'] != CORE_CODE):
+        raise RuntimeError('Stage the 1.1.2 assets before building the installer')
     # Clean up earlier loose scratch binaries if present
     for loose in ('PowerBoxInstaller-macos-arm64', 'PowerBoxInstaller-windows-x64.exe'):
         p = OUT_DIR / loose
