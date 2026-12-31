@@ -61,7 +61,7 @@
 
 - [@zhuorantiancheng](https://github.com/zhuorantiancheng) 修复了文件时间戳变化引起的兼容性误报，并完善了 Windows 移植和跨平台测试（[#7](https://github.com/xyzhangxin/sony-a6700-powerful/pull/7)、[#8](https://github.com/xyzhangxin/sony-a6700-powerful/pull/8)）。
 - [@wanghm105](https://github.com/wanghm105) 提供了相机重启后兼容性检查失败的实机报告，还分享了自定义快门声的编码研究（[#9](https://github.com/xyzhangxin/sony-a6700-powerful/issues/9)）。
-- [@Binceenigne](https://github.com/Binceenigne) 分享了照片 PPLUT 研究（[#22](https://github.com/xyzhangxin/sony-a6700-powerful/pull/22)），还提交了 Pico 镜像回写验证（[#37](https://github.com/xyzhangxin/sony-a6700-powerful/pull/37)）和 LUT 色偏改进方案（[#48](https://github.com/xyzhangxin/sony-a6700-powerful/pull/48)）。后两项仍在评审中。
+- 感谢 [@Binceenigne](https://github.com/Binceenigne) 分享照片 PPLUT 研究（[#22](https://github.com/xyzhangxin/sony-a6700-powerful/pull/22)），并提供基于 α6700 实测色彩响应的 LUT 色偏改进方案（[#48](https://github.com/xyzhangxin/sony-a6700-powerful/pull/48)）。相关成果已应用于官方 LUT 色彩优化。其提交的 Pico 镜像回写验证（[#37](https://github.com/xyzhangxin/sony-a6700-powerful/pull/37)）仍在评审中。
 - [@dentikit](https://github.com/dentikit) 为早期 README 和使用声明提供了英语和西班牙语翻译（[#28](https://github.com/xyzhangxin/sony-a6700-powerful/pull/28)）。
 
 感谢每一位参与实机测试、提交问题和分享复现步骤的用户。上游项目与第三方代码的来源见[项目声明](NOTICE)和[第三方致谢](legacy/powerful6700/THIRD_PARTY_NOTICES.md)。
